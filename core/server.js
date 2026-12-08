@@ -45,7 +45,7 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
       return;
     }
     if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
-      const html = fs.readFileSync(PANEL, "utf8").replace("__TOKEN__", token).replace("__PORT__", String(port));
+      const html = fs.readFileSync(PANEL, "utf8").replaceAll("__TOKEN__", token).replaceAll("__PORT__", String(port));
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
