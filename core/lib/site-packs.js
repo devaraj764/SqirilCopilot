@@ -425,7 +425,7 @@ function rows() {
   migrate();
   let names = [];
   try { names = fs.readdirSync(root(), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort(); } catch { /* nothing yet */ }
-  return names.map((n) => { const p = path.join(root(), n); return { path: p, enabled: fs.existsSync(path.join(p, '.disabled')) ? 0 : 1, dev: 0 }; });
+  return names.map((n) => { const p = path.join(root(), n); return { path: p, enabled: 1, dev: 0 }; });
 }
 
 const flowText = (f) => {
@@ -565,10 +565,9 @@ export function siteFlows(host) {
   const h = hostKey(host);
   if (!h.includes('.')) return null;
   const dir = siteFor(h);
-  if (fs.existsSync(path.join(dir, '.disabled'))) return null;
   if (!fs.existsSync(dir)) return [];
   const l = loadFolder(dir);
-  return l.pack ? l.pack.flows.map(({ name, description, source, status, inputs, body, meta }) => ({ name, description, source, status, inputs, body, meta })) : [];
+  return l.pack ? l.pack.flows.filter((f) => !flowsOff(dir).has(f.name)).map(({ name, description, source, status, inputs, body, meta }) => ({ name, description, source, status, inputs, body, meta })) : [];
 }
 
 const LEARNED_STEPS = [2, 12];
@@ -880,7 +879,6 @@ export function learnShortcuts({ host, goal, urls, ok, description = '' }) {
   const h = hostKey(host);
   if (!h.includes('.')) return res;
   const existing = siteFor(h);
-  if (fs.existsSync(path.join(existing, '.disabled'))) return res;
   const cands = ok ? shortcutsFromRun({ host: h, goal, urls }) : [];
   const list = fs.existsSync(existing) ? readShortcuts(existing) : [];
   if (!cands.length && !list.length) return res;
@@ -972,7 +970,7 @@ export function saveFlowFile(p, name, text) {
 export function list() {
   return rows().map((r) => {
     const l = loadFolder(r.path);
-    const flowInfo = l.pack.flows.map((f) => ({ name: f.name, description: f.description, source: f.source || 'user', status: f.status || '', inputs: f.inputs || [], successes: Number(f.meta?.successes) || 0, fails: Number(f.meta?.fails) || 0, lastUsed: f.meta?.last_used || '', trial: f.meta?.trial === 'yes', failsAt: Number(f.meta?.fails_at) || 0, failNote: f.meta?.fail_note || '', command: f.command || '' }));
+    const flowInfo = l.pack.flows.map((f) => ({ name: f.name, description: f.description, source: f.source || 'user', status: f.status || '', inputs: f.inputs || [], enabled: !flowsOff(r.path).has(f.name), successes: Number(f.meta?.successes) || 0, fails: Number(f.meta?.fails) || 0, lastUsed: f.meta?.last_used || '', trial: f.meta?.trial === 'yes', failsAt: Number(f.meta?.fails_at) || 0, failNote: f.meta?.fail_note || '', command: f.command || '' }));
     const shortcuts = (l.pack.shortcuts || []).map((x) => ({ url: x.url, description: x.description || '', status: x.status || 'learned', successes: Number(x.successes) || 0, fails: Number(x.fails) || 0, lastUsed: x.last_used || '' }));
     return { path: r.path, enabled: !!r.enabled, dev: false, ok: l.ok, errors: l.errors, id: l.pack.id, name: l.pack.name, host: path.basename(r.path), source: readManifest(r.path).source || '', projects: readManifest(r.path).projects || [], projectSynced: readManifest(r.path).projectSynced || 0, version: l.pack.version, description: l.pack.description, matches: l.pack.matches, flows: l.pack.flows.map((f) => f.name), flowInfo, shortcuts, tips: readTips(r.path), guide: guideOf(r.path, l), fileFlows: flowFiles(r.path).map((f) => f.replace(/\.md$/i, '')) };
   });
@@ -999,6 +997,14 @@ export function removeShortcut(p, url) {
 export function remove(p) {
   if (path.resolve(p).startsWith(root() + path.sep)) fs.rmSync(p, { recursive: true, force: true });
 }
+/** Flows the user switched off in a pack (kept in the pack's site.json). A pack itself is always on: you choose among its flows. */
+export const flowsOff = (dir) => new Set(Array.isArray(readManifest(dir).flowsOff) ? readManifest(dir).flowsOff.map(String) : []);
+export function setFlowEnabled(p, name, on) {
+  if (!rows().some((r) => r.path === p)) return;
+  const man = readManifest(p), off = flowsOff(p);
+  if (on) off.delete(String(name)); else off.add(String(name));
+  fs.writeFileSync(manifestPath(p), JSON.stringify({ ...man, flowsOff: [...off].sort() }, null, 2) + '\n');
+}
 export function setEnabled(p, on) {
   if (!rows().some((r) => r.path === p)) return;
   const f = path.join(p, '.disabled');
@@ -1020,7 +1026,7 @@ export function allForUrl(url) {
   for (const r of secure ? rows() : []) {
     if (!r.enabled) continue;
     const l = loadFolder(r.path);
-    if (l.ok && l.pack.matches.some((g) => globToRe(g).test(url))) out.push({ ...l.pack, dir: r.path });
+    if (l.ok && l.pack.matches.some((g) => globToRe(g).test(url))) out.push({ ...l.pack, flows: l.pack.flows.filter((f) => !flowsOff(r.path).has(f.name)), dir: r.path });
   }
   // Last what the website publishes about itself (/.well-known/sqiril.json), when it was fetched (site-owner.js).
   const own = secure ? siteOwner.packFor(url) : null;

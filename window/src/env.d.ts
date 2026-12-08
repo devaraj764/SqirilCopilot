@@ -293,7 +293,7 @@ export type MoreState = { web: boolean; bookmarked: boolean; canReopen: boolean;
 
 export type ProfList = { current: string; names: string[]; default: string; ask: boolean; colors: Record<string, string> }
 
-export type FlowInfo = { name: string; description: string; source: string; status: string; inputs: string[]; successes: number; fails: number; lastUsed: string; trial: boolean; failsAt: number; failNote: string; command: string }
+export type FlowInfo = { name: string; enabled: boolean; description: string; source: string; status: string; inputs: string[]; successes: number; fails: number; lastUsed: string; trial: boolean; failsAt: number; failNote: string; command: string }
 export type ShortcutInfo = { url: string; description: string; status: string; successes: number; fails: number; lastUsed: string }
 /** What Sqiril knows about one site (a folder in site-packs/). */
 export type SiteGuide = { host: string; name: string; flows: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }

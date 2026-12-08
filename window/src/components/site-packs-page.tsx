@@ -44,7 +44,7 @@ export function SiteKnowledgePage() {
   const [sel, setSel] = useState("") // site folder path, "" = the list
   const [tab, setTab] = useState<Tab>("overview")
   const [filter, setFilter] = useState("")
-  const [view, setView] = useState<"enabled" | "mine" | "explore">("enabled")
+  const [view, setView] = useState<"mine" | "explore">("mine")
   const [ok, setOk] = useState("")
   const [err, setErr] = useState("")
   const [res, setRes] = useState<Record<string, PackTestResult[]>>({})
@@ -112,10 +112,9 @@ export function SiteKnowledgePage() {
 
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase()
-    const base = view === "enabled" ? rows.filter((r) => r.enabled && r.ok) : rows
+    const base = rows
     return f ? base.filter((r) => `${r.name} ${r.host} ${r.flows.join(" ")}`.toLowerCase().includes(f)) : base
   }, [rows, filter, view])
-  const enabledCount = rows.filter((r) => r.enabled && r.ok).length
 
   const listView = sel === ""
   return (
@@ -147,7 +146,7 @@ export function SiteKnowledgePage() {
 
           {listView && (
             <nav className="flex gap-1 border-b" role="tablist" aria-label="Site packs">
-              {([["enabled", "Enabled", enabledCount], ["mine", "My Packs", rows.length], ["explore", "Explore", null]] as const).map(([id, label, n]) => (
+              {([["mine", "My Packs", rows.length], ["explore", "Explore", null]] as const).map(([id, label, n]) => (
                 <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`-mb-px border-b-2 px-3 py-2 text-sm ${view === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}{n !== null && <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px]">{n}</span>}</button>
               ))}
             </nav>
@@ -157,7 +156,7 @@ export function SiteKnowledgePage() {
               {shown.map((x) => {
                 const verified = x.flowInfo.filter((f) => f.source === "learned" && f.status === "verified").length
                 return (
-                  <div key={x.path} className={`grid content-between gap-3 rounded-xl border p-4 ${x.enabled && x.ok ? "" : "opacity-80"}`}>
+                  <div key={x.path} className={`grid content-between gap-3 rounded-xl border p-4`}>
                     <div className="flex gap-3">
                       <PackIcon name={x.name || x.id} icon={icons[x.path]} />
                       <div className="grid min-w-0 flex-1 content-start gap-1">
@@ -176,12 +175,11 @@ export function SiteKnowledgePage() {
                       <Button variant="outline" size="sm" onClick={() => { setSel(x.path); setTab("overview") }}>Open</Button>
                       <span className="flex-1" />
                       <Button variant="ghost" size="icon-sm" aria-label="Delete what Sqiril knows about this site" title="Delete what Sqiril knows about this site" onClick={() => removeSite(x)}><Trash2 /></Button>
-                      {x.ok && <Switch on={x.enabled} label={x.enabled ? "On: turn off" : "Off: turn on"} onChange={(v) => window.sqiril.packsEnable(x.path, v)} />}
                     </div>
                   </div>
                 )
               })}
-              {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? (filter.trim() ? "No site matches your search." : view === "enabled" ? "No pack is switched on. Turn one on in My Packs." : "No site matches your search.") : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
+              {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? (filter.trim() ? "No site matches your search." : "No site matches your search.") : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
             </div>
           )}
           {listView && view === "explore" && <SiteGuides filter={filter} />}
@@ -192,9 +190,8 @@ export function SiteKnowledgePage() {
                 <PackIcon name={cur.name || cur.id} icon={icons[cur.path]} size={48} />
                 <div className="grid min-w-0 flex-1">
                   <h2 className="truncate text-lg font-semibold">{cur.name || cur.host}</h2>
-                  <p className="truncate text-xs text-muted-foreground" title={cur.path}>{cur.ok ? (cur.enabled ? "On" : "Off") + ` · ${cur.host} · ${sourceOf(cur)}` : "Has problems and is not used."}</p>
+                  <p className="truncate text-xs text-muted-foreground" title={cur.path}>{cur.ok ? `${cur.host} · ${sourceOf(cur)}` : "Has problems and is not used."}</p>
                 </div>
-                {cur.ok && <Switch on={cur.enabled} label={cur.enabled ? "On: turn off" : "Off: turn on"} onChange={(v) => window.sqiril.packsEnable(cur.path, v)} />}
                 <Button variant="ghost" size="icon-sm" aria-label="Show folder" title="Show the folder" onClick={() => window.sqiril.packsReveal(cur.path)}><FolderOpen /></Button>
                 <Button variant="ghost" size="icon-sm" aria-label="Delete what Sqiril knows about this site" title="Delete what Sqiril knows about this site" onClick={() => removeSite(cur)}><Trash2 /></Button>
               </header>
@@ -268,11 +265,13 @@ function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
   return (
     <section className="grid gap-3">
       {x.flowInfo.map((f) => (
-        <div key={f.name} className="grid gap-2 rounded-lg border p-3 text-sm">
+        <div key={f.name} className={`grid gap-2 rounded-lg border p-3 text-sm ${f.enabled ? "" : "opacity-60"}`}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{f.name}</span><Badge source={f.source} status={f.status} />
             {f.command && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">/{f.command}</span>}
+            {!f.enabled && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">off</span>}
             <span className="flex-1" />
+            <Switch on={f.enabled} label={f.enabled ? "On: Sqiril may use this flow. Turn off" : "Off: Sqiril ignores this flow. Turn on"} onChange={(v) => { void core.rpc("packs:flowEnable", [x.path, f.name, v], true) }} />
             {canEdit(f) && <Button variant="ghost" size="icon-sm" aria-label="Edit" title="Edit the steps" onClick={() => edit(f)}><Pencil /></Button>}
             {canEdit(f) && <Button variant="ghost" size="icon-sm" aria-label="Delete" title="Delete this flow" onClick={() => del(f)}><Trash2 /></Button>}
           </div>
