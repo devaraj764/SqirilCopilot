@@ -210,6 +210,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:reveal": () => {},
     // /flows in the side panel: your flows for the page, and flows its site publishes that you can add
     "flows:forUrl": (url) => { try { return siteKnowledge.flowsForUrl(String(url || "")); } catch (e) { return { ok: false, reason: String(e.message || e), mine: [], available: [] }; } },
+    "flows:find": (url, text) => { try { return { ok: true, ...siteKnowledge.findFlows(String(url || ""), String(text || "")) }; } catch (e) { return { ok: false, here: [], other: [], error: String(e.message || e) }; } },
     "flows:add": (url, name) => { try { const r = { ok: true, ...siteKnowledge.addPublishedFlow(String(url), String(name)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
     // What the chat shows for the page you are on: the pack name and its flows with their commands
     "nav:pack": (url) => { try { const p = siteKnowledge.forUrl(String(url || "")); if (!p) return null; const list = p.flows.filter((f) => f.status !== "broken" && siteKnowledge.flowShownOn(f, url)).map((f) => ({ command: f.command || "", flow: f.name, description: f.description || "", asks: f.asks || [] })); return { name: p.name, flows: list.length, list, commands: list.filter((f) => f.command) }; } catch { return null; } },

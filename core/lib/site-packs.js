@@ -573,6 +573,33 @@ export function flowsForUrl(url) {
   return { ok: true, host, mine, available };
 }
 
+/**
+ * /find-flow: rank flows by how well they fit a description of the task. Looks at this site first (your pack, then what the site
+ * publishes), and when nothing fits, at the flows of your packs for other sites. Returns { host, here: [], other: [] } with
+ * { name, description, inputs, kind: 'mine' | 'new' | 'other', host, enabled, score }.
+ */
+export function findFlows(url, text) {
+  const q = [...flowWords(text)];
+  if (!q.length) return { host: '', here: [], other: [] };
+  const score = (f) => {
+    const w = [...flowWords(`${f.name.replace(/-/g, ' ')} ${f.description} ${f.name.replace(/-/g, ' ')}`)];
+    if (!w.length) return 0;
+    const hit = q.filter((x) => w.some((y) => y === x || (x.length >= 4 && y.length >= 4 && (y.startsWith(x.slice(0, 5)) || x.startsWith(y.slice(0, 5)))))).length;
+    return hit / q.length;
+  };
+  const rank = (list) => list.map((f) => ({ ...f, score: score(f) })).filter((f) => f.score >= 0.34).sort((a, b) => b.score - a.score).slice(0, 5);
+  const here = isPackUrl(url) ? flowsForUrl(url) : { host: '', mine: [], available: [] };
+  const h = here.host || '';
+  const own = rank([...here.mine.map((f) => ({ ...f, kind: 'mine', host: h })), ...here.available.map((f) => ({ ...f, kind: 'new', host: h }))]);
+  let other = [];
+  if (!own.length) {
+    const all = [];
+    for (const r of rows()) { const l = loadFolder(r.path), off = flowsOff(r.path); if (l.ok && path.basename(r.path) !== h) for (const f of l.pack.flows) if (f.status !== 'broken') all.push({ name: f.name, description: f.description, inputs: f.inputs || [], kind: 'other', host: path.basename(r.path), enabled: !off.has(f.name) }); }
+    other = rank(all);
+  }
+  return { host: h, here: own, other };
+}
+
 /** Add a flow a site publishes to your pack for that site (the pack is created when there is none). Returns { host, name }. */
 export function addPublishedFlow(url, name) {
   const own = isPackUrl(url) ? siteOwner.packFor(url) : null;

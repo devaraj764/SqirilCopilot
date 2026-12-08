@@ -328,7 +328,7 @@ function SubModelPick({ provider, models, disabled }: { provider?: Provider; mod
   )
 }
 
-const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings"]) // a flow command may not take these names
+const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings"]) // a flow command may not take these names
 export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
   // Sqiril Copilot runs on a coding agent already installed on this computer. If there is none, say so up front.
@@ -524,6 +524,23 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
         const mine = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "mine" && hit(f)), fresh2 = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "new" && hit(f))
         if (!mine.length && !fresh2.length) return say(items.length ? `No flow for ${host} matches "${t}". /flows lists them all.` : `No flows for ${host} yet. Do a task here and Sqiril saves one, or record one with /record. If the site publishes flows for Sqiril they appear here.`)
         say([`**Flows for ${host}**`, mine.length ? `\nIn your pack (/flows run <number>)\n${mine.map(([f, i]) => line(f, i)).join("\n")}` : "", fresh2.length ? `\nPublished by the site, not in your pack yet (/flows add <number>, or /flows run <number> to add and run)\n${fresh2.map(([f, i]) => line(f, i)).join("\n")}` : ""].filter(Boolean).join("\n"))
+      } catch (e) { say(String((e as Error).message ?? e), "error") }
+    } },
+    { name: "find-flow", hint: "/find-flow <what you want to do>: find the flow for a task", info: "Describe the task in your own words, e.g. /find-flow check where my order is. Sqiril ranks the flows of this site (yours, then ones the site publishes) by how well they fit, and says how to run or add the best one. If nothing here fits, it looks at your flows for other sites.", run: async (a) => {
+      const t = a.trim()
+      if (!t) return say("Say what you want to do, for example /find-flow create an issue.", "error")
+      if (!/^https:/i.test(url ?? "")) return say("Open a secure (https) website in this tab first. Site packs are only for https sites.", "error")
+      try {
+        type F = { name: string; description: string; inputs: string[]; kind: "mine" | "new" | "other"; host: string; enabled?: boolean; score: number }
+        const r = await core.rpc("flows:find", [url, t], true) as { ok: boolean; error?: string; host: string; here: F[]; other: F[] }
+        if (!r.ok) return say(r.error ?? "Could not search the flows.", "error")
+        const row = (f: F, i: number) => `${i + 1}. **${f.name.replace(/-/g, " ")}**${f.inputs.length ? ` (${f.inputs.join(", ")})` : ""}${f.enabled === false ? " · off" : ""}${f.description ? `: ${f.description}` : ""}`
+        if (r.here.length) {
+          const best = r.here[0]
+          return say(`**Flows for "${t}" on ${r.host}**\n\n${r.here.map(row).join("\n")}\n\nBest fit: ${best.kind === "new" ? `published by the site, not in your pack yet. \`/flows run ${best.name}\` adds it and runs it, or \`/flows add ${best.name}\` only adds it` : best.enabled === false ? `**${best.name}**, but it is switched off in Site packs` : `**${best.name}**. Run it with \`/flows run ${best.name}\``}.`)
+        }
+        if (r.other.length) return say(`No flow for ${r.host} fits "${t}". You have ${r.other.length === 1 ? "one" : "some"} for other sites:\n\n${r.other.map((f, i) => `${i + 1}. **${f.name.replace(/-/g, " ")}** (${f.host})${f.description ? `: ${f.description}` : ""}`).join("\n")}\n\nThey are written for those sites, so open the site first and use /flows there.`)
+        say(`No flow fits "${t}" on ${r.host}. Just ask for it: Sqiril does the task and saves a flow for next time, or show it once with /record.`)
       } catch (e) { say(String((e as Error).message ?? e), "error") }
     } },
     { name: "help", hint: "List the commands", info: "Lists every command available on this page, including flow commands from what Sqiril knows about this site.", run: () => say(commands.map((c) => `- \`/${c.name}\`: ${c.hint}`).join("\n")) },
