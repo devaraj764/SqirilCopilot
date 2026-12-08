@@ -13,7 +13,7 @@ Sibling of SqirilBrowser. No built-in browser: it drives your real Chrome, where
 - **core/**: headless Node. No Electron imports. Local WebSocket on 127.0.0.1 with a pairing token and origin check.
 - **window/**: the full UI (brain, site knowledge, recorder, flows, settings, chat). Thin shell, swappable.
 - **extension/**: chat view in a side panel plus a background bridge that acts on allowed tabs.
-- **docs/**: plan and decisions.
+- **docs/**: decisions and tasks (`docs/tasks.md`).
 
 Requirements agreed so far
 - The chat behaves exactly as in SqirilBrowser (approvals, attachments, tool activity): moved over, not rewritten.
