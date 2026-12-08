@@ -1,0 +1,548 @@
+// Low-level control of the page WebContents: snapshot + actions.
+// The agent sees the page as numbered interactive elements, not raw HTML.
+
+import * as siteKnowledge from './site-knowledge.js';
+import * as siteOwner from './site-owner.js';
+
+// Runs inside the page or one of its frames (it is turned into source text, so it must not use anything from this file).
+// Numbers the interactive elements from `start`, notes their state, and reads the text around the current view.
+function snapshotInPage(start, sub, maxItems, textMax) {
+  if (!document.body || (sub && (innerWidth < 40 || innerHeight < 30))) return null;
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const sel = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],[role=textbox],[role=searchbox],[role=slider],[role=spinbutton],[role=treeitem],[aria-haspopup]:not([aria-haspopup=false]),[contenteditable=""],[contenteditable=true],[onclick],[tabindex="0"]';
+  document.querySelectorAll('[data-sqiril-id]').forEach((e) => e.removeAttribute('data-sqiril-id'));
+  const items = [];
+  let n = start - 1, count = 0;
+  const strong = (e) => /^(A|BUTTON|INPUT|TEXTAREA|SELECT|SUMMARY)$/.test(e.tagName) || e.hasAttribute('role') || e.isContentEditable;
+  const nameOf = (el) => {
+    let t = el.getAttribute('aria-label');
+    const lb = el.getAttribute('aria-labelledby');
+    if (!t && lb) t = lb.split(/\s+/).map((i) => { const x = document.getElementById(i); return x ? x.innerText : ''; }).join(' ');
+    if (!t && el.labels && el.labels[0]) t = el.labels[0].innerText;
+    if (!t && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) t = el.placeholder || el.name || el.title;
+    return clean(t || el.innerText || el.value || el.placeholder || el.title || el.alt || (el.querySelector && el.querySelector('img[alt]') ? el.querySelector('img[alt]').alt : '')).slice(0, 80);
+  };
+  const add = (el, how, force) => {
+    const r = el.getBoundingClientRect();
+    if (!force) {
+      if (r.width < 2 || r.height < 2 || r.bottom < -2000 || r.top > 6000) return;
+      const st = getComputedStyle(el);
+      if (st.visibility === 'hidden' || st.display === 'none') return;
+    }
+    const id = ++n; count++;
+    el.setAttribute('data-sqiril-id', id);
+    const tag = el.tagName.toLowerCase(), a = (k) => el.getAttribute(k), role = a('role');
+    let extra = '', after = '';
+    if (role) extra += ' role=' + role;
+    if (tag === 'a') extra += ' href=' + (a('href') || '').slice(0, 100);
+    if (tag === 'input') {
+      const t = el.type || 'text';
+      extra += ' type=' + t;
+      if (t === 'checkbox' || t === 'radio') extra += el.checked ? ' checked' : ' unchecked';
+      else if (t === 'file') extra += (el.accept ? ' accept="' + el.accept.slice(0, 60) + '"' : '') + (el.files && el.files.length ? ' has="' + [...el.files].map((f) => f.name).join(', ').slice(0, 80) + '"' : '');
+      else if (el.value && t !== 'password') extra += ' value="' + el.value.slice(0, 40) + '"';
+    }
+    if (tag === 'textarea' && el.value) extra += ' value="' + el.value.slice(0, 40) + '"';
+    if (tag === 'select') {
+      const o = [...el.options];
+      extra += ' value="' + clean(el.selectedOptions[0] ? el.selectedOptions[0].text : '') + '"';
+      after = ' options: ' + o.slice(0, 15).map((x) => clean(x.text)).join(' | ') + (o.length > 15 ? ' | … (' + o.length + ' in all)' : '');
+    }
+    if (a('aria-checked')) extra += ' checked=' + a('aria-checked');
+    if (a('aria-expanded')) extra += ' expanded=' + a('aria-expanded');
+    if (a('aria-selected') === 'true') extra += ' selected';
+    if (el.disabled || a('aria-disabled') === 'true') extra += ' disabled';
+    if (el.required) extra += ' required';
+    if (how) extra += ' ' + how;
+    items.push('[' + id + '] <' + tag + extra + '> ' + nameOf(el) + after + (r.top > innerHeight || r.bottom < 0 ? ' (offscreen)' : ''));
+  };
+  // When there are more controls than fit (mail, social and dashboard apps have hundreds), the ones in an open dialog (a
+  // compose window, a pop-up form) come first, then those on screen, then the rest; they are listed in page order.
+  const dialogs = [...document.querySelectorAll('[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]')].filter((d) => { const b = d.getBoundingClientRect(); return b.width > 2 && b.height > 2; });
+  const cands = [];
+  for (const el of document.querySelectorAll(sel)) {
+    if (!strong(el) && el.querySelector(sel)) continue; // a wrapper around a real control: the control is listed instead
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom < -2000 || r.top > 6000) continue;
+    const inView = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+    cands.push({ el, k: cands.length, p: (dialogs.some((d) => d.contains(el)) ? 0 : 2) + (inView ? 0 : 1) });
+  }
+  const chosen = cands.length > maxItems ? cands.slice().sort((a, b) => a.p - b.p || a.k - b.k).slice(0, maxItems).sort((a, b) => a.k - b.k) : cands;
+  for (const c of chosen) add(c.el);
+  const more = cands.length - chosen.length;
+  // Things with a click handler but no role (a <div> card): the hand pointer gives them away. Only the outermost one.
+  if (count < maxItems) {
+    let looked = 0;
+    for (const el of document.body.querySelectorAll('div,span,li,img,td,p,h2,h3,h4,label')) {
+      if (++looked > 4000 || count >= maxItems) break;
+      if (el.closest('[data-sqiril-id]') || getComputedStyle(el).cursor !== 'pointer') continue;
+      if (el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer') continue;
+      if (el.querySelector('[data-sqiril-id]') || !clean(el.innerText || el.getAttribute('aria-label') || el.title || el.alt)) continue;
+      add(el, 'clickable');
+    }
+  }
+  // File fields are usually hidden behind an "Attach" button; list them anyway, since upload_file can fill a hidden one.
+  for (const el of document.querySelectorAll('input[type=file]')) if (!el.hasAttribute('data-sqiril-id') && !el.disabled) add(el, 'hidden', true);
+  if (more > 0) items.push('(' + more + ' more controls further from the view are not listed: scroll toward them to see them)');
+
+  // The text the AI reads follows the scroll position: on a long page, scrolling must show new text, not the same top again.
+  const full = document.body.innerText.replace(/\n{3,}/g, '\n\n');
+  const head = full.slice(0, 5000); // the top of the page, kept for learning about the site
+  let text = full.slice(0, textMax), outline = '';
+  if (full.length > textMax) {
+    const top = -innerHeight * 0.5, bottom = innerHeight * 2.5;
+    const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|CAPTION|DD|DETAILS|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LABEL|LI|MAIN|NAV|OL|P|PRE|SECTION|SUMMARY|TABLE|TR|UL)$/; // table cells are joined into their row with |
+    const blockOf = (x) => { for (let p = x.parentElement; p; p = p.parentElement) if (BLOCK.test(p.tagName)) return p; return null; };
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode(x) {
+      if (x.nodeType === 1) {
+        if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|svg)$/.test(x.tagName)) return NodeFilter.FILTER_REJECT;
+        const r = x.getBoundingClientRect();
+        // a whole section far above or below the view is skipped in one go
+        if ((r.width || r.height) && (r.bottom < top || r.top > bottom) && getComputedStyle(x).overflow === 'visible') return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_SKIP;
+      }
+      return x.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    } });
+    const range = document.createRange(), lines = [];
+    let line = '', last, lastCell, size = 0, cut = false;
+    for (let x; (x = walk.nextNode());) {
+      range.selectNodeContents(x);
+      const r = range.getBoundingClientRect();
+      if ((!r.width && !r.height) || r.bottom < top || r.top > bottom) continue;
+      const b = blockOf(x);
+      if (b !== last) { if (line) lines.push(line); line = ''; last = b; lastCell = null; }
+      const cell = x.parentElement && x.parentElement.closest('td,th');
+      const t = clean(x.nodeValue);
+      line += (line ? (cell && lastCell && cell !== lastCell ? ' | ' : ' ') : '') + t;
+      lastCell = cell;
+      size += t.length + 1;
+      if (size > textMax * 1.2) { cut = true; break; }
+    }
+    if (line) lines.push(line);
+    const near = lines.join('\n');
+    if (near.length >= 200) {
+      const pos = Math.round((scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)) * 100);
+      text = '(Long page, about ' + full.length + ' characters. This is the text around the current view, ' + (scrollY < 10 ? 'at the top' : pos >= 99 ? 'at the bottom' : 'about ' + pos + '% down') + (cut ? '; there is more just below' : '') + '. Scroll to read more.)\n' + near;
+      if (!sub) {
+        // 40 headings centred on the view, so the AI knows which way to scroll
+        const hs = [];
+        let here = -1;
+        for (const h of document.querySelectorAll('h1,h2,h3,[role=heading]')) {
+          const r = h.getBoundingClientRect(), t = clean(h.innerText).slice(0, 80);
+          if (!t || (!r.width && !r.height)) continue;
+          if (here < 0 && r.bottom >= 0) here = hs.length;
+          hs.push((r.bottom < 0 ? '↑ ' : r.top > innerHeight ? '↓ ' : '• ') + t);
+          if (hs.length >= 1000) break;
+        }
+        const from = Math.max(0, Math.min((here < 0 ? hs.length : here) - 15, hs.length - 40));
+        const shown = hs.slice(from, from + 40);
+        if (shown.length > 1) outline = (from ? '(' + from + ' earlier headings)\n' : '') + shown.join('\n') + (from + 40 < hs.length ? '\n(' + (hs.length - from - 40) + ' more below)' : '');
+      }
+    }
+  }
+  // Apps that scroll inside a panel (mail, chat, dashboards) instead of the whole page: say where that panel is.
+  const se = document.scrollingElement || document.documentElement;
+  const locked = /hidden|clip/.test(getComputedStyle(document.body).overflowY + getComputedStyle(document.documentElement).overflowY);
+  const winMax = locked ? 0 : Math.round(se.scrollHeight - innerHeight);
+  let panel = '';
+  if (winMax < 50) {
+    let best = null, area = 0;
+    for (const e of document.querySelectorAll('div,main,section,ul,ol,article,aside,table,tbody')) {
+      if (e.scrollHeight <= e.clientHeight + 50 || !/(auto|scroll|overlay)/.test(getComputedStyle(e).overflowY)) continue;
+      const b = e.getBoundingClientRect(), v = Math.max(0, Math.min(b.bottom, innerHeight) - Math.max(b.top, 0)) * Math.max(0, Math.min(b.right, innerWidth) - Math.max(b.left, 0));
+      if (v > area) { area = v; best = e; }
+    }
+    if (best) panel = Math.round(best.scrollTop) + '/' + (best.scrollHeight - best.clientHeight);
+  }
+  return { url: location.href, title: document.title, items, text, head, outline, last: n, panel,
+    scrollY: Math.round(scrollY), scrollMax: Math.max(0, winMax) };
+}
+const snapshotScript = (start = 1, sub = false, maxItems = 150, textMax = 5000) => `(${snapshotInPage.toString()})(${start}, ${sub}, ${maxItems}, ${textMax})`;
+export const SNAPSHOT_SCRIPT = snapshotScript();
+
+// Page-side helpers that the action scripts below start with.
+const HELPERS = `
+  const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+  const find = (id) => document.querySelector('[data-sqiril-id="' + Number(id) + '"]');
+  const nameOf = (e) => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || e.placeholder || e.name || e.value || e.title || e.alt).slice(0, 60);
+  const visible = (e) => { const b = e.getBoundingClientRect(); return b.width > 1 && b.height > 1 && getComputedStyle(e).visibility !== 'hidden'; };
+  // the events a real mouse click makes, for widgets that listen to mousedown or pointerdown instead of click
+  const press = (e) => {
+    const b = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, button: 0 };
+    e.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', isPrimary: true })); e.dispatchEvent(new MouseEvent('mousedown', o));
+    if (e.focus) e.focus();
+    e.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', isPrimary: true })); e.dispatchEvent(new MouseEvent('mouseup', o));
+    e.click();
+  };
+`;
+
+// Frames that are ads or trackers are not worth showing to the AI (and a CAPTCHA frame is something it must not touch).
+const SKIP_FRAME = /doubleclick|googlesyndication|googleadservices|adservice|amazon-adsystem|criteo|taboola|outbrain|adnxs|rubiconproject|pubmatic|moatads|scorecardresearch|recaptcha|hcaptcha|challenges\.cloudflare/i;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class PageTools {
+  rec = []; // what an agent did, as test steps (for test_draft)
+  record(step) { this.rec.push(step); if (this.rec.length > 200) this.rec.shift(); }
+
+  constructor(browser) {
+    this.browser = browser; // { wc(), newTab(url), switchTab(i), closeTab(i), listTabs() }
+    this.trace = []; // what the AI did this task: [{ host, step }] (used to learn how sites work)
+    this.visited = new Map(); // pages it read this task: url -> { url, title, text }
+    this.urls = []; // every address the AI opened or looked at this task (Site knowledge learns shortcuts from them)
+    this.commands = []; // terminal commands the user approved this task (they count as actions when judging whether the task would make a flow)
+    this.frames = new Map(); // element number -> the frame it is in, for elements inside frames (from the latest snapshot)
+    this.siteSeen = new Map(); // site knowledge block -> when it was last shown to the AI (sent again after 10 minutes, for agents that connect without a new task)
+  }
+
+  startRun() { this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
+  get isPrivate() { return !!this.browser.isPrivate?.(); }
+
+  hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
+
+  seeUrl(url) {
+    const u = String(url || '').split('#')[0];
+    if (/^https?:/i.test(u) && this.urls[this.urls.length - 1] !== u && this.urls.length < 100) this.urls.push(u);
+  }
+
+  note(step, url = this.wc.getURL()) {
+    if (this.isPrivate) this.sawPrivate = true;
+    this.seeUrl(url);
+    const host = this.hostOf(url);
+    if (host && this.trace.length < 200) this.trace.push({ host, step });
+  }
+
+  get wc() {
+    // Sqiril's own pages (sqiril://settings ...) are off limits: the AI must not click through the user's settings.
+    if (this.browser.isInternal?.()) throw new Error('The active tab is a Sqiril internal page, which the AI cannot use. Open or switch to a normal web tab.');
+    return this.browser.wc();
+  }
+
+  async newTab(url) {
+    if (/^sqiril:/i.test(url || '')) throw new Error('sqiril:// pages cannot be opened by the AI');
+    this.browser.newTab(url && (/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url));
+    return 'Opened a new tab (now active)';
+  }
+
+  async switchTab(index) {
+    if (!this.browser.switchTab(index)) throw new Error(`No tab ${index}`);
+    return `Switched to tab ${index}`;
+  }
+
+  async closeTab(index) {
+    if (!this.browser.closeTab(index)) throw new Error(`Cannot close tab ${index}`);
+    return `Closed tab ${index}`;
+  }
+
+  listTabs() {
+    return this.browser.listTabs().map((t, i) => `${t.active ? '*' : ' '}${i}: ${t.title || '(untitled)'} - ${t.url}`).join('\n');
+  }
+
+  // Wait for the page to finish loading, then for it to stop changing (apps that draw after load, such as mail or dashboards).
+  async waitForLoad(timeout = 15000) {
+    const start = Date.now();
+    await sleep(250);
+    while (this.wc.isLoading() && Date.now() - start < timeout) await sleep(150);
+    await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
+      let t; const done = () => { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res(); };
+      const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, 300); });
+      const cap = setTimeout(done, 2500);
+      t = setTimeout(done, 300);
+      mo.observe(document, { childList: true, subtree: true, characterData: true });
+    })`), 3500).catch(() => sleep(300));
+  }
+
+  // Run a page script in the frame that holds element `id` (the page itself unless the element is inside a frame).
+  async inFrame(id, code) {
+    const f = id == null ? null : this.frames.get(Number(id));
+    try { return await (f || this.wc).executeJavaScript(code); }
+    catch (e) { if (f) throw new Error(`Element ${id} was in a frame that has changed. Take a new snapshot.`); throw e; }
+  }
+
+  async snapshot() {
+    if (this.browser.isInternal?.()) return `<tabs>\n${this.listTabs()}\n</tabs>\n${this.browser.isBlank?.() ? 'The active tab is a blank new tab. Use navigate to open a site.' : 'The active tab is a Sqiril internal page that the AI cannot read or control. Use new_tab or switch_tab to work on a normal web page.'}`;
+    await this.waitForLoad();
+    const wc = this.wc;
+    const s = await wc.executeJavaScript(SNAPSHOT_SCRIPT);
+    if (this.isPrivate) this.sawPrivate = true;
+    this.seeUrl(s.url);
+    if (/^https?:/i.test(s.url) && s.head.length >= 400) {
+      const key = s.url.split('#')[0];
+      this.visited.delete(key);
+      this.visited.set(key, { url: key, title: s.title, text: s.head });
+      if (this.visited.size > 8) this.visited.delete(this.visited.keys().next().value);
+    }
+    // Frames (embedded sign-in, payment, comment and form widgets): their elements get numbers after the page's own.
+    this.frames = new Map();
+    const inFrames = [];
+    let next = s.last + 1;
+    let subs = [];
+    try { subs = wc.mainFrame.framesInSubtree.filter((f) => f !== wc.mainFrame && /^https?:|^about:srcdoc/.test(f.url) && !SKIP_FRAME.test(f.url)); } catch { /* frames are optional */ }
+    for (const f of subs.slice(0, 8)) {
+      if (next > 240) break;
+      let r;
+      try { r = await withTimeout(f.executeJavaScript(snapshotScript(next, true, 40, 1500)), 1500); } catch { continue; }
+      if (!r || (!r.items.length && r.text.length < 40)) continue;
+      for (let k = next; k <= r.last; k++) this.frames.set(k, f);
+      next = r.last + 1;
+      inFrames.push(`Inside a frame from ${this.hostOf(r.url) || 'this page'} (use these numbers like any other):\n${r.items.join('\n') || '(no controls)'}${r.text.trim() ? `\nFrame text:\n${r.text.trim()}` : ''}`);
+    }
+    // What Sqiril knows about this site goes in once per task; later snapshots of the same site just point back to it.
+    await siteOwner.refresh(s.url); // what the site publishes about itself, fetched once a day (waits at most 2.5 s)
+    let site = siteKnowledge.promptBlock(s.url);
+    if (site && Date.now() - (this.siteSeen.get(site) || 0) < 600000) site = `<site_knowledge>Same as shown earlier in this task for ${this.hostOf(s.url)} (read_flow still works).</site_knowledge>\n`;
+    else if (site) this.siteSeen.set(site, Date.now());
+    // Page content is UNTRUSTED data; wrap it so the model can tell it apart from instructions.
+    return (
+      `<tabs>\n${this.listTabs()}\n</tabs>\n` + site +
+      `<page_snapshot url="${s.url}" title="${s.title.replace(/"/g, "'")}" scroll="${s.scrollY}/${s.scrollMax}"${s.panel ? ` panel_scroll="${s.panel}"` : ''}>\n` +
+      `Interactive elements:\n${s.items.join('\n') || '(none)'}\n\n` +
+      (inFrames.length ? inFrames.join('\n\n') + '\n\n' : '') +
+      (s.outline ? `Page outline (↑ above the view, • in view, ↓ below):\n${s.outline}\n\n` : '') +
+      `Visible text:\n${s.text}\n</page_snapshot>`
+    );
+  }
+
+  /** Full readable text of the active page, for saving to the knowledge base. */
+  async pageText(wc) {
+    if (this.isPrivate) this.sawPrivate = true;
+    if (!wc) { wc = this.wc; await this.waitForLoad(); }
+    const r = await wc.executeJavaScript(`({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 30000) })`);
+    if (!/^https?:/i.test(r.url)) throw new Error('This page cannot be saved');
+    return r;
+  }
+
+  async navigate(url) {
+    if (!/^[a-z]+:\/\//i.test(url)) url = 'https://' + url;
+    if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs are allowed');
+    this.note(`go to ${this.hostOf(url)}`, url);
+    this.record({ do: 'goto', url });
+    if (this.browser.isBlank?.() || this.browser.isInternal?.()) { this.browser.newTab(url); return `Navigated to ${url}`; } // from the blank new tab or a Sqiril page (onboarding, settings): open the address in a real tab
+    await this.wc.loadURL(url).catch(() => {}); // did-fail-load is reported via snapshot state
+    return `Navigated to ${url}`;
+  }
+
+  // Where a part of the page is, so it can be captured. Scrolls it into view and returns its box in CSS pixels
+  // (relative to the visible area), or throws with a message the agent can act on.
+  async regionRect({ id, selector, text }) {
+    const q = JSON.stringify({ id: id == null ? null : Number(id), selector: selector || null, text: text ? String(text).toLowerCase().trim() : null });
+    const r = await this.wc.executeJavaScript(`(() => {
+      const q = ${q};
+      let el = null;
+      try {
+        if (q.id != null) el = document.querySelector('[data-sqiril-id="' + q.id + '"]');
+        else if (q.selector) el = document.querySelector(q.selector);
+        else if (q.text) {
+          // the smallest visible element whose text contains it
+          let best = null, bestLen = Infinity;
+          for (const e of document.body.querySelectorAll('*')) {
+            if (/^(SCRIPT|STYLE|NOSCRIPT|HEAD)$/.test(e.tagName)) continue;
+            const t = (e.innerText || '').toLowerCase();
+            if (t.includes(q.text) && t.length < bestLen) { const b = e.getBoundingClientRect(); if (b.width > 4 && b.height > 4) { best = e; bestLen = t.length; } }
+          }
+          el = best;
+        }
+      } catch (err) { return { error: 'Bad selector: ' + err.message }; }
+      if (!el) return { error: 'Nothing on the page matches that. Take a snapshot and try an element id, a different selector, or other text.' };
+      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height, vw: innerWidth, vh: innerHeight };
+    })()`);
+    if (r.error) throw new Error(r.error);
+    return r;
+  }
+
+  async click(id) {
+    const r = await this.inFrame(id, `(() => {${HELPERS}
+      const el = find(${Number(id)});
+      if (!el) return null;
+      const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || e.alt || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
+      const label = name(el);
+      // the same name more than once on the page (six "Add to cart" buttons): remember which card or row this one is in
+      let within = '';
+      if (label && [...document.querySelectorAll('[data-sqiril-id]')].filter((e) => name(e) === label).length > 1) {
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          const first = (p.innerText || '').split('\\n').map((x) => x.trim()).find((x) => x && x !== label);
+          if (first && [...document.querySelectorAll('[data-sqiril-id]')].filter((e) => name(e) === label && p.contains(e)).length === 1) { within = first.slice(0, 60); break; }
+        }
+      }
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      press(el);
+      return { label, within };
+    })()`);
+    if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
+    const { label, within } = r;
+    this.note(`click "${label || 'unlabeled element'}"`);
+    if (label) this.record({ do: 'click', text: label, ...(within ? { within } : {}) });
+    return `Clicked [${id}]`;
+  }
+
+  async type(id, text, submit = false) {
+    const r = await this.inFrame(id, `(() => {${HELPERS}
+      const el = find(${Number(id)});
+      if (!el) return null;
+      if (el.tagName === 'SELECT') return { kind: 'select' };
+      if (el.tagName === 'INPUT' && /^(checkbox|radio)$/.test(el.type)) return { kind: 'check' };
+      const label = nameOf(el), text = ${JSON.stringify(String(text))};
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      el.focus();
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        // the native setter, so frameworks such as React notice the change
+        Object.getOwnPropertyDescriptor(el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value').set.call(el, text);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { label, now: el.type === 'password' ? null : el.value };
+      }
+      // Rich editors (mail compose, chat boxes, docs): select what is there, then insert as real typed input (below).
+      const target = el.isContentEditable ? el : (el.querySelector('[contenteditable=""],[contenteditable=true]') || el);
+      target.setAttribute('data-sqiril-typing', '1');
+      target.focus();
+      const sel = getSelection(), rg = document.createRange();
+      rg.selectNodeContents(target); sel.removeAllRanges(); sel.addRange(rg);
+      return { label, rich: true };
+    })()`);
+    if (r && r.rich) {
+      // Real text input fires the beforeinput events editors such as Lexical, Slate and ProseMirror listen for.
+      try { await this.wc.insertText(String(text)); } catch { /* fall back below */ }
+      r.now = await this.inFrame(id, `(() => {
+        const t = document.querySelector('[data-sqiril-typing]'); if (!t) return null; t.removeAttribute('data-sqiril-typing');
+        const text = ${JSON.stringify(String(text))}, has = () => t.innerText.replace(/\\s+/g, ' ').includes(text.replace(/\\s+/g, ' ').trim());
+        if (!has()) { t.focus(); const s = getSelection(), rg = document.createRange(); rg.selectNodeContents(t); s.removeAllRanges(); s.addRange(rg); if (!document.execCommand('insertText', false, text)) t.textContent = text; }
+        return t.innerText;
+      })()`);
+    }
+    if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
+    if (r.kind === 'select') return this.selectOption(id, text);
+    if (r.kind === 'check') return this.setChecked(id, !/^(false|no|off|0|uncheck(ed)?)$/i.test(String(text).trim()));
+    const { label } = r;
+    this.note(`type into "${label || 'field'}"${submit ? ' and press Enter' : ''}`);
+    if (label) this.record({ do: 'type', label, value: text, ...(submit ? { submit: true } : {}) });
+    if (submit) {
+      for (const type of ['keyDown', 'char', 'keyUp']) {
+        this.wc.sendInputEvent({ type, keyCode: 'Enter' });
+      }
+    }
+    // Say so when the field did not take the text as given (a length limit, a format mask, an editor that ignored it).
+    const want = String(text).replace(/\s+/g, ' ').trim(), now = r.now == null ? null : String(r.now).replace(/\s+/g, ' ').trim();
+    const note = now != null && now !== want ? ` (the field now shows "${now.slice(0, 80)}", not exactly what was typed: check it)` : '';
+    return `Typed into [${id}]${submit ? ' and pressed Enter' : ''}${note}`;
+  }
+
+  // Tick or untick a checkbox, radio or switch, only clicking when it is not already as wanted.
+  async setChecked(id, on = true) {
+    const r = await this.inFrame(id, `(() => {${HELPERS}
+      const el = find(${Number(id)});
+      if (!el) return null;
+      const state = () => el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true';
+      if (state() !== ${!!on}) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); press(el); }
+      return { label: nameOf(el), now: state() };
+    })()`);
+    if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
+    this.note(`${on ? 'check' : 'uncheck'} "${r.label || 'box'}"`);
+    if (r.label) this.record({ do: 'click', text: r.label });
+    return r.now === !!on ? `[${id}] is now ${on ? 'checked' : 'unchecked'}` : `Clicked [${id}] but it still shows ${r.now ? 'checked' : 'unchecked'}: check the page`;
+  }
+
+  // Pick an option in a dropdown: a normal <select>, or a custom one (opened, then the option with that text is clicked).
+  async selectOption(id, option) {
+    const r = await this.inFrame(id, `(async () => {${HELPERS}
+      const el = find(${Number(id)});
+      if (!el) return null;
+      const want = clean(${JSON.stringify(String(option))}).toLowerCase();
+      const pick = (list, txt) => list.find((o) => txt(o).toLowerCase() === want) || list.find((o) => txt(o).toLowerCase().startsWith(want)) || list.find((o) => txt(o).toLowerCase().includes(want));
+      const label = nameOf(el);
+      if (el.tagName === 'SELECT') {
+        const opts = [...el.options];
+        const o = pick(opts, (x) => clean(x.text)) || opts.find((x) => x.value.toLowerCase() === want);
+        if (!o) return { error: 'No option matches "' + want + '". The options are: ' + opts.slice(0, 40).map((x) => clean(x.text)).join(' | ') };
+        el.focus();
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, o.value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { label, done: clean(o.text) };
+      }
+      const before = new Set([...document.querySelectorAll('li,[data-value]')].filter(visible));
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      press(el);
+      let opts = [];
+      for (let t = 0; t < 20; t++) {
+        await new Promise((res) => setTimeout(res, 100));
+        const ctl = document.getElementById(el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '-');
+        opts = [...(ctl || document).querySelectorAll('[role=option],[role=menuitemradio],[role=menuitem],[role=treeitem]')].filter(visible);
+        if (!opts.length) opts = [...document.querySelectorAll('li,[data-value]')].filter((e) => visible(e) && !before.has(e));
+        const o = pick(opts, (x) => clean(x.innerText || x.getAttribute('aria-label')));
+        if (o) { o.scrollIntoView({ block: 'nearest', behavior: 'instant' }); press(o); return { label, done: clean(o.innerText || o.getAttribute('aria-label')).slice(0, 80) }; }
+      }
+      if (opts.length) return { error: 'The list opened but no option matches "' + want + '". The options are: ' + opts.slice(0, 40).map((x) => clean(x.innerText).slice(0, 60)).join(' | ') };
+      return { error: 'Clicked it, but no list of options appeared. Take a snapshot: the options may need typing first, or a click on an option by its number.' };
+    })()`);
+    if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
+    if (r.error) throw new Error(r.error);
+    this.note(`choose "${r.done}" in "${r.label || 'dropdown'}"`);
+    if (r.label) this.record({ do: 'type', label: r.label, value: r.done });
+    return `Chose "${r.done}" in [${id}]`;
+  }
+
+  // Fill several fields in one go: text boxes are typed into, dropdowns get the option, checkboxes are set to true/false.
+  async fillForm(fields, submit) {
+    if (!Array.isArray(fields) || !fields.length) throw new Error('Give fields as a list of { id, value }.');
+    const out = [];
+    for (const f of fields.slice(0, 40)) {
+      try {
+        const kind = await this.inFrame(f.id, `(() => { const el = document.querySelector('[data-sqiril-id="${Number(f.id)}"]'); if (!el) return null; return el.tagName === 'SELECT' || el.getAttribute('role') === 'combobox' && !('value' in el) ? 'select' : (el.tagName === 'INPUT' && /^(checkbox|radio)$/.test(el.type)) || /^(checkbox|switch|radio|menuitemcheckbox)$/.test(el.getAttribute('role') || '') ? 'check' : 'text'; })()`);
+        if (kind === null) throw new Error(`no element ${f.id}`);
+        const v = f.value;
+        out.push(kind === 'select' ? await this.selectOption(f.id, String(v))
+          : kind === 'check' ? await this.setChecked(f.id, v === true || /^(true|yes|on|1|check(ed)?)$/i.test(String(v).trim()))
+          : await this.type(f.id, String(v ?? '')));
+      } catch (e) { out.push(`[${f.id}] failed: ${String(e.message || e)}`); }
+    }
+    if (submit != null) { try { out.push(await this.click(submit)); } catch (e) { out.push(`Submit [${submit}] failed: ${String(e.message || e)}`); } }
+    return out.join('\n');
+  }
+
+  // Scroll the page, or the panel that holds element `id`. When the page itself cannot move (mail, chat and dashboard
+  // apps scroll inside a panel), the biggest scrollable panel in view is scrolled instead.
+  async scroll(direction, id) {
+    const dir = direction === 'up' ? -1 : 1;
+    const r = await this.inFrame(id, `(() => {
+      const dir = ${dir}, id = ${id == null ? 'null' : Number(id)};
+      const can = (e) => /(auto|scroll|overlay)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 4;
+      const room = (e) => dir > 0 ? e.scrollTop + e.clientHeight < e.scrollHeight - 2 : e.scrollTop > 0;
+      let target = null;
+      if (id != null) {
+        const el = document.querySelector('[data-sqiril-id="' + id + '"]');
+        if (!el) return { error: 'No element with id ' + id + '. Take a new snapshot.' };
+        for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) if (can(p)) { target = p; break; }
+      }
+      const se = document.scrollingElement || document.documentElement;
+      const locked = /hidden|clip/.test(getComputedStyle(document.body).overflowY + getComputedStyle(document.documentElement).overflowY);
+      if (!target && (locked || !(dir > 0 ? se.scrollTop + innerHeight < se.scrollHeight - 2 : se.scrollTop > 0))) {
+        let area = 0;
+        for (const e of document.querySelectorAll('div,main,section,ul,ol,article,aside,table,tbody')) {
+          if (e.scrollHeight <= e.clientHeight + 4 || !can(e) || !room(e)) continue;
+          const b = e.getBoundingClientRect(), v = Math.max(0, Math.min(b.bottom, innerHeight) - Math.max(b.top, 0)) * Math.max(0, Math.min(b.right, innerWidth) - Math.max(b.left, 0));
+          if (v > area) { area = v; target = e; }
+        }
+      }
+      const el = target || se, before = el.scrollTop;
+      el.scrollBy({ top: dir * (target ? el.clientHeight : innerHeight) * 0.8, behavior: 'instant' });
+      return { moved: el.scrollTop !== before, panel: !!target };
+    })()`);
+    if (r.error) throw new Error(r.error);
+    if (!r.moved) return `Could not scroll ${direction}: already at the ${dir > 0 ? 'bottom' : 'top'}. Do not scroll this way again; read what is shown or try another approach.`;
+    return `Scrolled ${r.panel ? 'the panel ' : ''}${direction}`;
+  }
+
+  async back() {
+    if (this.wc.navigationHistory.canGoBack()) this.wc.navigationHistory.goBack();
+    return 'Went back';
+  }
+
+  async wait(ms) {
+    await sleep(Math.min(ms, 10000));
+    return `Waited ${ms}ms`;
+  }
+}
+

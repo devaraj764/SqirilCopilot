@@ -1,0 +1,155 @@
+// Stands in for an Electron WebContents, but drives a real Chrome tab through the extension and Chrome's debugger API.
+// This lets the page tools copied from SqirilBrowser (page-tools.js, input.js, upload.js) run unchanged.
+// Only the small part of the WebContents surface those files use is here.
+import { parseKey } from './key-names.js';
+
+const MOD = { alt: 1, control: 2, meta: 4, shift: 8 };
+const KEYS = {
+  Enter: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' }, Tab: { key: 'Tab', code: 'Tab', vk: 9 }, Escape: { key: 'Escape', code: 'Escape', vk: 27 },
+  Backspace: { key: 'Backspace', code: 'Backspace', vk: 8 }, Delete: { key: 'Delete', code: 'Delete', vk: 46 }, Space: { key: ' ', code: 'Space', vk: 32, text: ' ' },
+  Up: { key: 'ArrowUp', code: 'ArrowUp', vk: 38 }, Down: { key: 'ArrowDown', code: 'ArrowDown', vk: 40 }, Left: { key: 'ArrowLeft', code: 'ArrowLeft', vk: 37 },
+  Right: { key: 'ArrowRight', code: 'ArrowRight', vk: 39 }, Home: { key: 'Home', code: 'Home', vk: 36 }, End: { key: 'End', code: 'End', vk: 35 },
+  PageUp: { key: 'PageUp', code: 'PageUp', vk: 33 }, PageDown: { key: 'PageDown', code: 'PageDown', vk: 34 }, Insert: { key: 'Insert', code: 'Insert', vk: 45 },
+};
+for (let i = 1; i <= 12; i++) KEYS['F' + i] = { key: 'F' + i, code: 'F' + i, vk: 111 + i };
+
+function keyInfo(keyCode) {
+  if (KEYS[keyCode]) return KEYS[keyCode];
+  if (keyCode === '\r') return KEYS.Enter;
+  if (keyCode === '\t') return KEYS.Tab;
+  const ch = String(keyCode);
+  const up = ch.toUpperCase();
+  const letter = /^[a-z]$/i.test(ch), digit = /^[0-9]$/.test(ch);
+  return { key: ch, code: letter ? 'Key' + up : digit ? 'Digit' + ch : '', vk: letter || digit ? up.charCodeAt(0) : ch.charCodeAt(0), text: ch };
+}
+const bits = (mods = []) => mods.reduce((n, m) => n | (MOD[m] || 0), 0);
+
+/** A PNG the way Electron's NativeImage is used by tools.js. */
+function image(b64) {
+  const buf = Buffer.from(b64 || '', 'base64');
+  const size = buf.length > 24 ? { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) } : { width: 0, height: 0 };
+  return { isEmpty: () => buf.length < 100, toPNG: () => buf, getSize: () => size };
+}
+
+export class ChromeWc {
+  constructor(ext, tabId) {
+    this.ext = ext; this.tabId = tabId; const self = this;
+    this.state = { url: '', title: '', loading: false };
+    this.q = Promise.resolve(); // input events are sent in order
+    this.listeners = new Map();
+    this.session = { fetch: (url, opts) => fetch(url, opts) };
+    this.navigationHistory = { canGoBack: () => this.canBack, goBack: () => this.cmd('Page.getNavigationHistory').then((h) => h.currentIndex > 0 && this.cmd('Page.navigateToHistoryEntry', { entryId: h.entries[h.currentIndex - 1].id })) };
+    this.canBack = true;
+    // Like Electron: the main frame is the first of its own subtree. Frames inside the page are not listed yet.
+    const main = { get url() { return self.state.url; }, executeJavaScript: (c) => self.executeJavaScript(c), framesInSubtree: [] };
+    main.framesInSubtree.push(main);
+    this.mainFrame = main;
+    // What the upload code expects of Electron's debugger. The extension already holds the debugger session for this tab.
+    this.debugger = {
+      isAttached: () => true, attach() {}, detach() {},
+      sendCommand: (method, params = {}, sessionId) => this.cmd(method, params, sessionId),
+      on: (ev, fn) => { const h = (...a) => fn(null, ...a); (fn.__h = h); this.on('cdp', h); },
+      removeListener: (ev, fn) => { if (fn.__h) this.removeListener('cdp', fn.__h); },
+    };
+  }
+  cmd(method, params = {}, sessionId) { return this.ext.call('cdp', { tabId: this.tabId, method, params, ...(sessionId ? { sessionId } : {}) }); }
+  /** Refresh the cached address, title and loading flag (the page tools read them synchronously). */
+  async refresh() {
+    const t = await this.ext.call('tabs.get', { tabId: this.tabId });
+    this.state = { url: t.url || '', title: t.title || '', loading: t.status === 'loading' };
+    return this.state;
+  }
+  getURL() { return this.state.url; }
+  getTitle() { return this.state.title; }
+  isLoading() { return this.state.loading; }
+  getZoomFactor() { return 1; }
+  isDestroyed() { return false; }
+  focus() {}
+  setAudioMuted() {}
+  on(ev, fn) { (this.listeners.get(ev) || this.listeners.set(ev, new Set()).get(ev)).add(fn); }
+  removeListener(ev, fn) { this.listeners.get(ev)?.delete(fn); }
+  emit(ev, ...a) { this.listeners.get(ev)?.forEach((f) => f(...a)); }
+
+  async executeJavaScript(code) {
+    await this.q;
+    const r = await this.cmd('Runtime.evaluate', { expression: String(code), awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'script failed');
+    return r.result?.value;
+  }
+  async loadURL(url) {
+    await this.q;
+    const r = await this.cmd('Page.navigate', { url });
+    if (r.errorText) throw new Error(`${r.errorText} (${url})`);
+    this.state.loading = true; this.state.url = url;
+  }
+  async capturePage(rect) {
+    await this.q;
+    const p = { format: 'png' };
+    if (rect) p.clip = { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1 };
+    return image((await this.cmd('Page.captureScreenshot', p)).data);
+  }
+  insertText(text) { this.q = this.q.then(() => this.cmd('Input.insertText', { text })); }
+
+  /** Electron's sendInputEvent, mapped to Chrome's Input domain. Queued so events keep their order. */
+  sendInputEvent(e) {
+    const modifiers = bits(e.modifiers);
+    let call;
+    if (e.type === 'mouseMove') call = ['Input.dispatchMouseEvent', { type: 'mouseMoved', x: e.x, y: e.y, modifiers }];
+    else if (e.type === 'mouseDown' || e.type === 'mouseUp') call = ['Input.dispatchMouseEvent', { type: e.type === 'mouseDown' ? 'mousePressed' : 'mouseReleased', x: e.x, y: e.y, button: e.button || 'left', clickCount: e.clickCount || 1, modifiers }];
+    else if (e.type === 'mouseWheel') call = ['Input.dispatchMouseEvent', { type: 'mouseWheel', x: e.x, y: e.y, deltaX: e.deltaX || 0, deltaY: e.deltaY || 0, modifiers }];
+    else if (e.type === 'keyDown' || e.type === 'keyUp' || e.type === 'char') {
+      const k = keyInfo(e.keyCode);
+      const typed = !(modifiers & (MOD.control | MOD.meta)) && k.text;
+      const text = typed ? (modifiers & MOD.shift && /^[a-z]$/.test(k.text) ? k.text.toUpperCase() : k.text) : undefined;
+      if (e.type === 'char') { if (text) call = ['Input.dispatchKeyEvent', { type: 'char', text, key: k.key, modifiers }]; }
+      else call = ['Input.dispatchKeyEvent', { type: e.type === 'keyDown' ? 'rawKeyDown' : 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, modifiers }];
+    } else return;
+    if (call) this.q = this.q.then(() => this.cmd(call[0], call[1])).catch(() => {});
+  }
+}
+
+/** The tab list and tab actions the page tools expect, backed by the extension. One tab is "current" for the agent. */
+export class ChromeBrowser {
+  constructor(ext) {
+    this.ext = ext;
+    this.tabs = []; // allowed tabs: { id, title, url }
+    this.current = null; // tab id
+    this.wcs = new Map();
+  }
+  isPrivate() { return false; }
+  isInternal() { return false; }
+  isBlank() { return !this.current; }
+  background() { return false; }
+  front() {}
+  wc() {
+    if (this.current == null) throw new Error('No tab is open for Sqiril yet. Use navigate or new_tab to open a page, or allow a tab in the side panel.');
+    let wc = this.wcs.get(this.current);
+    if (!wc) this.wcs.set(this.current, (wc = new ChromeWc(this.ext, this.current)));
+    return wc;
+  }
+  /** Re-read the allowed tabs. Called before every snapshot so listTabs() can stay synchronous. */
+  async sync() {
+    const all = await this.ext.call('tabs.list');
+    this.tabs = all.filter((t) => t.allowed);
+    if (this.current != null && !this.tabs.some((t) => t.id === this.current)) this.current = this.tabs[0]?.id ?? null;
+    if (this.current == null && this.tabs.length) this.current = (this.tabs.find((t) => t.active) || this.tabs[0]).id;
+    if (this.current != null) await this.wc().refresh().catch(() => {});
+  }
+  listTabs() { return this.tabs.map((t) => ({ title: t.title, url: t.url, active: t.id === this.current })); }
+  async newTab(url) {
+    const r = await this.ext.call('tabs.open', { url: url || 'about:blank' });
+    this.current = r.tabId;
+    await this.sync();
+    return true;
+  }
+  switchTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.current = t.id; return true; }
+  closeTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.ext.call('tabs.close', { tabId: t.id }).catch(() => {}); this.wcs.delete(t.id); if (this.current === t.id) this.current = null; return true; }
+  async readTabs(max = 2500) {
+    await this.sync();
+    const out = [];
+    for (const t of this.tabs.slice(0, 12)) {
+      try { const wc = this.wcs.get(t.id) || new ChromeWc(this.ext, t.id); out.push({ index: this.tabs.indexOf(t), title: t.title, url: t.url, text: String(await wc.executeJavaScript('document.body ? document.body.innerText : ""')).slice(0, max) }); } catch { /* skip */ }
+    }
+    return out;
+  }
+}

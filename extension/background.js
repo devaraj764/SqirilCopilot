@@ -1,5 +1,5 @@
 // Sqiril extension bridge. Connects to the local core and runs commands on allowed tabs.
-const PORT = 17871;
+let PORT = 17871; // can be changed with chrome.storage.local { port } if 17871 is taken
 let ws = null;
 let pingTimer = null;
 
@@ -84,7 +84,64 @@ const run = async (tabId, func, args = []) => {
   return r?.result;
 };
 
+// Chrome's debugger API: lets the core run scripts, real mouse and keys, and screenshots on an allowed tab.
+// Chrome shows a "started debugging this browser" bar on the tab while it is attached.
+const attached = new Set();
+// Chrome shows its "started debugging this browser" bar on a tab for as long as we are attached. So only stay attached while
+// the copilot is working: the core releases when a task ends, and a tab nobody has used for a while is let go too.
+const lastUse = new Map();
+async function release(tabId) {
+  const ids = tabId == null ? [...attached] : [tabId];
+  for (const id of ids) { attached.delete(id); lastUse.delete(id); await chrome.debugger.detach({ tabId: id }).catch(() => {}); }
+}
+async function cdp(tabId, method, params, sessionId) {
+  await requireAllowed(tabId);
+  lastUse.set(tabId, Date.now());
+  setTimeout(() => { if (attached.has(tabId) && Date.now() - (lastUse.get(tabId) || 0) >= 14000) release(tabId); }, 15000);
+  if (!attached.has(tabId)) {
+    await chrome.debugger.attach({ tabId }, "1.3");
+    attached.add(tabId);
+    // Listen to the page's console, requests and navigations so the copilot can read them (console_log, network_log).
+    for (const d of ["Runtime.enable", "Network.enable", "Log.enable", "Page.enable"]) await chrome.debugger.sendCommand({ tabId }, d).catch(() => {});
+  }
+  return chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params || {});
+}
+// A few debugger events the core needs: the file chooser a page opens, and frames that get their own session (for uploads).
+const FORWARD = new Set(["Page.fileChooserOpened", "Target.attachedToTarget", "Target.detachedFromTarget"]);
+const dev = (m) => ws?.readyState === 1 && ws.send(JSON.stringify({ type: "dev-event", ...m }));
+const argText = (a) => (a.value !== undefined ? (typeof a.value === "string" ? a.value : JSON.stringify(a.value)) : a.description || a.type);
+chrome.debugger.onEvent.addListener((src, method, p) => {
+  const tabId = src.tabId;
+  if (src.sessionId) { /* frames get their own session: only the main page is logged */ }
+  else if (method === "Runtime.consoleAPICalled") dev({ tabId, k: "console", level: p.type === "warning" ? "warn" : p.type, text: (p.args || []).map(argText).join(" ") });
+  else if (method === "Runtime.exceptionThrown") dev({ tabId, k: "console", level: "error", text: p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || "exception" });
+  else if (method === "Log.entryAdded") dev({ tabId, k: "console", level: p.entry.level === "warning" ? "warn" : p.entry.level, text: p.entry.text + (p.entry.url ? ` (${p.entry.url})` : "") });
+  else if (method === "Network.requestWillBeSent") dev({ tabId, k: "req", id: p.requestId, method: p.request.method, url: p.request.url, type: p.type });
+  else if (method === "Network.responseReceived") dev({ tabId, k: "res", id: p.requestId, status: p.response.status, cached: !!p.response.fromDiskCache });
+  else if (method === "Network.loadingFinished") dev({ tabId, k: "done", id: p.requestId });
+  else if (method === "Network.loadingFailed") dev({ tabId, k: "fail", id: p.requestId, error: p.errorText, canceled: !!p.canceled });
+  else if (method === "Page.frameNavigated" && !p.frame.parentId) dev({ tabId, k: "nav" });
+  if (!FORWARD.has(method) || ws?.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "cdp-event", tabId: src.tabId, sessionId: src.sessionId, method, params: p }));
+});
+chrome.debugger.onDetach.addListener((src) => attached.delete(src.tabId));
+chrome.tabs.onRemoved.addListener((id) => attached.delete(id));
+
 const methods = {
+  async "debug.release"({ tabId }) { await release(tabId ?? null); return { ok: true }; },
+  async "cdp"({ tabId, method, params, sessionId }) {
+    return cdp(tabId, method, params, sessionId);
+  },
+  async "tabs.get"({ tabId }) {
+    await requireAllowed(tabId);
+    const t = await chrome.tabs.get(tabId);
+    return { id: t.id, url: t.url, title: t.title, status: t.status };
+  },
+  async "tabs.close"({ tabId }) {
+    await requireAllowed(tabId);
+    await chrome.tabs.remove(tabId);
+    return { ok: true };
+  },
   async "tabs.list"() {
     const ok = await allowed();
     return (await chrome.tabs.query({})).map((t) => ({
@@ -95,9 +152,19 @@ const methods = {
     await allow(tabId);
     return { ok: true };
   },
+  // The tab the user is looking at when they send a task. Allowed automatically, unless it is a browser page.
+  async "tabs.useActive"() {
+    const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!t || !/^https?:\/\//i.test(t.url || "")) return { tabId: null };
+    await allow(t.id);
+    return { tabId: t.id, url: t.url, title: t.title };
+  },
   async "tabs.open"({ url }) {
-    const tab = await chrome.tabs.create({ url, active: false });
+    // Open blank, attach the debugger, then go to the address, so the first load is logged too.
+    const tab = await chrome.tabs.create({ url: "about:blank", active: false });
     await allow(tab.id);
+    await cdp(tab.id, "Page.enable");
+    await chrome.tabs.update(tab.id, { url });
     await waitLoaded(tab.id);
     return { tabId: tab.id };
   },
@@ -123,8 +190,9 @@ const methods = {
 
 async function connect() {
   if (ws && ws.readyState <= 1) return;
-  const { token } = await chrome.storage.local.get("token");
+  const { token, port } = await chrome.storage.local.get(["token", "port"]);
   if (!token) return;
+  if (Number.isInteger(port) && port > 1023) PORT = port;
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ext?token=${encodeURIComponent(token)}`);
   ws.onopen = () => {
     clearInterval(pingTimer);
@@ -134,6 +202,7 @@ async function connect() {
   ws.onmessage = async (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === "rpc-result") { const w = coreWaiting.get(m.id); if (w) { coreWaiting.delete(m.id); m.error ? w.bad(new Error(m.error)) : w.ok(m.result); } return; }
     if (!m.method) return;
     try {
       const fn = methods[m.method];
@@ -163,3 +232,92 @@ chrome.storage.onChanged.addListener((c, area) => {
   if (area === "local" && c.token) { ws?.close(); connect(); }
 });
 connect();
+
+// ---- Ask the core for something (settings, an answer about selected text...) over the same socket ----
+const coreWaiting = new Map();
+let coreSeq = 0;
+// Chrome puts this worker to sleep when idle; a message wakes it, but the socket to the core takes a moment to come back.
+async function coreReady() {
+  if (ws?.readyState === 1) return;
+  connect();
+  for (let i = 0; i < 20 && ws?.readyState !== 1; i++) await new Promise((r) => setTimeout(r, 200));
+}
+async function coreRpc(ch, ...args) {
+  await coreReady();
+  return new Promise((ok, bad) => {
+    if (ws?.readyState !== 1) return bad(new Error("Sqiril is not running. Start it with npm start."));
+    const id = ++coreSeq;
+    const t = setTimeout(() => { coreWaiting.delete(id); bad(new Error("The Sqiril app did not answer")); }, 120000);
+    coreWaiting.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, bad: (e) => { clearTimeout(t); bad(e); } });
+    ws.send(JSON.stringify({ type: "rpc", id, ch, args }));
+  });
+}
+
+// ---- Selected text, links and images: a question for the chat in the side panel ----
+const LANGS = ["English", "Hindi", "Telugu", "Tamil", "Spanish", "French", "German", "Japanese", "Chinese", "Arabic"];
+const clip = (t, n = 60) => (t.length > n ? t.slice(0, n) + "…" : t);
+const TASKS = {
+  ask: (sel, p) => [`About: “${clip(sel)}”`, `I selected this on the page "${p.title}" (${p.url}). Answer my question about it, or if I did not ask one, explain it briefly:\n\n"${sel}"`],
+  explain: (sel) => [`Explain: “${clip(sel)}”`, `Explain this text from the current page simply, with any background needed to understand it:\n\n"${sel}"`],
+  summarize: (sel) => [`Summarize: “${clip(sel)}”`, `Summarize this text from the current page in a few short bullet points:\n\n"${sel}"`],
+  define: (sel, p) => [`Define: “${clip(sel)}”`, `Define "${sel}" as used on this page (${p.title}). Give the meaning in one or two lines, then one example.`],
+  translate: (sel, p, x) => [`Translate to ${x || "English"}: “${clip(sel)}”`, `Translate this text to ${x || "English"} (reply with just the translation):\n\n"${sel}"`],
+  factcheck: (sel, p) => [`Fact-check: “${clip(sel)}”`, `Fact-check this claim from ${p.url}. Say what is right, what is wrong or unclear, and how sure you are:\n\n"${sel}"`],
+};
+/** Put a question in the chat and open the side panel. Opening needs a recent click: if Chrome refuses, the badge says so. */
+async function askChat(shown, task, tabId) {
+  const opening = chrome.sidePanel.open({ tabId }); // first: it needs the click that started this
+  await chrome.storage.session.set({ ask: { id: Date.now() + Math.random(), shown, task } });
+  try { await opening; chrome.action.setBadgeText({ text: "" }); return true; }
+  catch { chrome.action.setBadgeText({ text: "1" }); chrome.action.setBadgeBackgroundColor({ color: "#6d4aff" }); return false; }
+}
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type !== "sel") return;
+  const p = m.page || {}, tabId = sender.tab?.id;
+  (async () => {
+    const [a0, a1, a2] = m.args || [];
+    if (m.ch === "sel:enabled") return (await coreRpc("settings:get")).selectionBar !== false;
+    if (m.ch === "sel:answer") return coreRpc("sel:answer", { ...a0, title: p.title, url: p.url });
+    if (m.ch === "sel:off") { await coreRpc("settings:set", { selectionBar: false }); return null; }
+    if (m.ch === "sel:act") {
+      const act = a0, text = String(a1 || "").trim();
+      if (!text) return null;
+      if (TASKS[act]) { const [shown, task] = TASKS[act](text, p, LANGS.includes(a2) ? a2 : ""); const ok = await askChat(shown, task, tabId); return ok ? null : { toast: "Click the Sqiril icon to open the chat" }; }
+      if (act === "search") { const url = await coreRpc("sel:searchUrl", text); chrome.tabs.create({ url }); return null; }
+      if (act === "brain") { const r = await coreRpc("sel:brain", { text, title: p.title, url: p.url }); return { toast: r.ok ? "Saved to Brain" : "Could not save: " + r.error }; }
+    }
+    return null;
+  })().then(reply, (e) => reply({ ok: false, error: String(e.message || e) }));
+  return true;
+});
+
+// ---- The right-click menu ----
+const MENU = [
+  ["sq-ask", "Ask Sqiril about “%s”", ["selection"]], ["sq-explain", "Explain", ["selection"]], ["sq-summarize", "Summarize", ["selection"]],
+  ["sq-translate", "Translate to", ["selection"]], ["sq-factcheck", "Fact-check", ["selection"]], ["sq-brain", "Save selection to Brain", ["selection"]],
+  ["sq-link-sum", "Summarize the linked page", ["link"]], ["sq-link-safe", "Is this link safe?", ["link"]],
+  ["sq-image", "Ask Sqiril about this image", ["image"]],
+  ["sq-page", "Summarize this page", ["page"]], ["sq-page-tr", "Translate this page", ["page"]],
+];
+function buildMenu() {
+  chrome.contextMenus.removeAll(() => {
+    for (const [id, title, contexts] of MENU) chrome.contextMenus.create({ id, title: id === "sq-ask" ? title : title, contexts });
+    for (const l of LANGS) chrome.contextMenus.create({ id: "sq-tr-" + l, parentId: "sq-translate", title: l, contexts: ["selection"] });
+  });
+}
+chrome.runtime.onInstalled.addListener(buildMenu);
+chrome.runtime.onStartup.addListener(buildMenu);
+chrome.contextMenus.onClicked.addListener(async (i, tab) => {
+  const id = String(i.menuItemId), tabId = tab?.id, send = (act, extra = "") => chrome.tabs.sendMessage(tabId, { type: "page", ch: "sel:inline", data: { act, extra } }).catch(() => {});
+  if (id === "sq-ask") return send("ask");
+  if (id === "sq-explain") return send("explain");
+  if (id === "sq-summarize") return send("summarize");
+  if (id === "sq-factcheck") return send("factcheck");
+  if (id.startsWith("sq-tr-")) return send("translate", id.slice(6));
+  if (id === "sq-brain") { const r = await coreRpc("sel:brain", { text: i.selectionText || "", title: tab?.title, url: tab?.url }).catch((e) => ({ ok: false, error: e.message })); return chrome.tabs.sendMessage(tabId, { type: "page", ch: "page:toast", data: { text: r.ok ? "Saved to Brain" : "Could not save: " + r.error } }).catch(() => {}); }
+  if (id === "sq-link-sum") return askChat(`Summarize link: ${clip(i.linkUrl)}`, `Open ${i.linkUrl} in a new tab, read it, and summarize it in a few short bullet points. Then switch back to the page I was on.`, tabId);
+  if (id === "sq-link-safe") return askChat(`Check link: ${clip(i.linkUrl)}`, `Without opening it, tell me where this link really goes and whether anything about it looks suspicious (look-alike domain, tracking, shortener, download): ${i.linkUrl}`, tabId);
+  if (id === "sq-image") return askChat("About this image", `Look at the image on the current page at ${i.srcUrl} and describe what it shows. Take a screenshot if you need to see it in context.`, tabId);
+  if (id === "sq-page") return askChat("What is this page about?", "Summarize the current page in a few short bullet points.", tabId);
+  if (id === "sq-page-tr") return askChat("Translate this page", "Translate the current page to English. Read it, then give me the translation.", tabId);
+});

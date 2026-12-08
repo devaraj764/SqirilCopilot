@@ -10,10 +10,14 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { createRunner } from "./agent-run.js";
+import { createRpc } from "./rpc.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PANEL = path.join(HERE, "..", "window", "panel.html");
+const DIST = path.join(HERE, "..", "window", "dist");
+const OLD_PANEL = path.join(HERE, "..", "window", "panel.html");
+const TYPES = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png" };
 const DIR = path.join(os.homedir(), ".sqiril-copilot");
 const TOKEN_FILE = path.join(DIR, "token");
 
@@ -44,8 +48,11 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
       res.writeHead(403).end("forbidden");
       return;
     }
-    if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
-      const html = fs.readFileSync(PANEL, "utf8").replaceAll("__TOKEN__", token).replaceAll("__PORT__", String(port));
+    const route = (req.url || "/").split("?")[0];
+    if (req.method === "GET" && (route === "/" || route === "/index.html")) {
+      // The built window if there is one, otherwise the plain prototype panel.
+      const file = fs.existsSync(path.join(DIST, "index.html")) ? path.join(DIST, "index.html") : OLD_PANEL;
+      const html = fs.readFileSync(file, "utf8").replaceAll("__TOKEN__", token).replaceAll("__PORT__", String(port));
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
@@ -53,6 +60,14 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
       });
       res.end(html);
       return;
+    }
+    if (req.method === "GET" && route.startsWith("/assets/")) {
+      const f = path.normalize(path.join(DIST, route));
+      if (f.startsWith(DIST + path.sep) && fs.existsSync(f)) {
+        res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
+        res.end(fs.readFileSync(f));
+        return;
+      }
     }
     res.writeHead(404).end("not found");
   });
@@ -67,11 +82,25 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
   const broadcast = (msg) => uis.forEach((u) => send(u, msg));
   const status = () => ({ type: "status", extension: !!ext });
 
+  // Calls from inside the core (the agent's page tools) to the extension.
+  const callExt = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      if (!ext) return reject(new Error("Chrome extension is not connected"));
+      const id = ++seq;
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("timed out")); }, 30000);
+      pending.set(id, { resolve, reject, timer });
+      send(ext, { id, method, params });
+    });
+  const runner = createRunner({ callExt, broadcast });
+  const push = (ch, data) => broadcast({ type: "push", ch, data });
+  const rpc = createRpc({ runner, push });
+
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const origin = req.headers.origin || "";
     const kind = url.pathname === "/ui" ? "ui" : url.pathname === "/ext" ? "ext" : "";
-    const originGood = kind === "ui" ? originOk(origin) : origin.startsWith("chrome-extension://");
+    // The control panel is served by us; the side panel lives in the extension. Both still need the token.
+    const originGood = kind === "ui" ? originOk(origin) || origin.startsWith("chrome-extension://") : origin.startsWith("chrome-extension://");
     if (!kind || !hostOk(req.headers.host) || !originGood) {
       log(`rejected ${url.pathname}: ${!kind ? "unknown path" : !hostOk(req.headers.host) ? "bad host " + req.headers.host : "bad origin " + (origin || "(none)")}`);
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -91,6 +120,11 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
         ws.on("message", (raw) => {
           let m;
           try { m = JSON.parse(String(raw)); } catch { return; }
+          if (m.type === "rpc") {
+            const done = (r) => m.id != null && send(ws, { type: "rpc-result", id: m.id, ...r });
+            Promise.resolve().then(() => rpc(String(m.ch), m.args)).then((result) => done({ result: result ?? null }), (e) => done({ error: String(e.message || e) }));
+            return;
+          }
           if (m.type !== "cmd" || typeof m.method !== "string") return;
           if (!ext) return send(ws, { type: "result", id: m.id, error: "Chrome extension is not connected" });
           const id = ++seq;
@@ -112,16 +146,25 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
           let m;
           try { m = JSON.parse(String(raw)); } catch { return; }
           if (m.type === "ping") return send(ws, { type: "pong" });
+          if (m.type === "rpc") { // the extension asks the core for something (selection answers, settings)
+            Promise.resolve().then(() => rpc(String(m.ch), m.args)).then((result) => send(ws, { type: "rpc-result", id: m.id, result: result ?? null }), (e) => send(ws, { type: "rpc-result", id: m.id, error: String(e.message || e) }));
+            return;
+          }
+          if (m.type === "dev-event") return runner.devEvent(m);
+          if (m.type === "cdp-event") return runner.cdpEvent(m);
           if (m.type === "event") return broadcast({ type: "event", event: m.event, data: m.data });
           const p = pending.get(m.id);
           if (!p) return;
           clearTimeout(p.timer);
           pending.delete(m.id);
+          if (p.resolve) return m.error ? p.reject(new Error(m.error)) : p.resolve(m.result);
           send(p.ws, { type: "result", id: p.uiId, result: m.result, error: m.error });
         });
         ws.on("close", () => {
           if (ext === ws) ext = null;
           log("extension disconnected");
+          // Calls waiting on the extension fail now instead of timing out.
+          for (const [id, p] of pending) if (p.resolve) { clearTimeout(p.timer); pending.delete(id); p.reject(new Error("Chrome extension disconnected")); }
           broadcast(status());
         });
       }

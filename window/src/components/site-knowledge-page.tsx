@@ -1,0 +1,429 @@
+import { ArrowLeft, FolderInput, FilePlus, FileText, FolderOpen, Globe, Pencil, Play, Save, Search, Trash2, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+
+import { Button } from "@/components/ui/button"
+import { PackIcon, Switch } from "@/components/pack-icon"
+import type { FlowInfo, PackTestResult, ShortcutInfo, SiteGuide, SitePack } from "@/env"
+
+type Tab = "overview" | "flows" | "shortcuts" | "tests" | "files"
+type FileRow = { path: string; size: number; editable: boolean }
+
+const TABS: { id: Tab; label: string; hint: string }[] = [
+  { id: "overview", label: "Overview", hint: "What Sqiril knows about this site in general: the guide and the tips it picked up." },
+  { id: "flows", label: "Flows", hint: "Step-by-step ways to do a task here. Sqiril writes one after a task it thinks you will repeat, and checks it by using it." },
+  { id: "shortcuts", label: "Shortcuts", hint: "Addresses that open a result directly, like a search page, so Sqiril does not have to click through." },
+  { id: "tests", label: "Tests", hint: "Check that the flows still work on the real site." },
+  { id: "files", label: "Files (advanced)", hint: "The raw files of this site's folder. Most people never need this tab." },
+]
+const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
+const q = () => new URLSearchParams(location.search)
+/** Sub-tab state (?file=) is written in place, so it does not add a Back step for every click. */
+export const setParam = (k: string, v: string | null) => { const p = q(); if (v) p.set(k, v); else p.delete(k); const s = p.toString(); history.replaceState(null, "", s ? `?${s}` : location.pathname) }
+const isTab = (t: string | null): t is Tab => TABS.some((x) => x.id === t)
+const SOURCE: Record<string, string> = { learned: "learned by Sqiril", pack: "imported", user: "written by you", imported: "imported", project: "from a project folder" }
+const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago` }
+const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p
+/** Where a site's knowledge came from; for a project folder, which one and when its changes were last picked up. */
+const sourceOf = (x: SitePack) => x.source === "project" && x.projects?.length ? `from the project ${base(x.projects[x.projects.length - 1])}${x.projectSynced ? `, updated ${ago(x.projectSynced)}` : ""}` : SOURCE[x.source] ?? "learned by Sqiril"
+
+/** learned / verified / broken for what Sqiril wrote itself; "yours" for a flow a person wrote. */
+function Badge({ source, status }: { source?: string; status: string }) {
+  const [label, cls] = source && source !== "learned" ? ["yours", "bg-muted"]
+    : status === "verified" ? ["verified", "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"]
+    : status === "broken" ? ["broken", "bg-destructive/15 text-destructive"]
+    : ["learned, not yet checked", "bg-amber-500/15 text-amber-700 dark:text-amber-400"]
+  return <span className={`rounded-full px-2 py-0.5 text-[11px] ${cls}`}>{label}</span>
+}
+const record = (successes: number, fails: number, last: string) => `${successes} successful run${successes === 1 ? "" : "s"}${fails ? ` · failed ${fails} time${fails === 1 ? "" : "s"} in a row` : ""}${last ? ` · last used ${last}` : ""}`
+
+// sqiril://packs : what Sqiril knows about each website. Left: the sites. Right: one site's overview, flows, shortcuts, tests and files.
+export function SiteKnowledgePage() {
+  const [rows, setRows] = useState<SitePack[]>([])
+  const [sel, setSel] = useState("") // site folder path, "" = the list
+  const [tab, setTab] = useState<Tab>("overview")
+  const [filter, setFilter] = useState("")
+  const [ok, setOk] = useState("")
+  const [err, setErr] = useState("")
+  const [res, setRes] = useState<Record<string, PackTestResult[]>>({})
+  const [testing, setTesting] = useState("")
+  const [prog, setProg] = useState("")
+  const startedRun = useRef(false)
+  const [icons, setIcons] = useState<Record<string, string>>({})
+
+  const [loaded, setLoaded] = useState(false)
+  const rowsRef = useRef<SitePack[]>([])
+  rowsRef.current = rows
+  const load = useCallback(() => window.sqiril.packsList().then((r) => { setRows(r); setLoaded(true) }).catch(() => setLoaded(true)), [])
+  useEffect(() => { window.sqiril.packsIcons().then(setIcons).catch(() => {}) }, [rows.length])
+  useEffect(() => { load(); return window.sqiril.onPacksChanged(load) }, [load])
+  useEffect(() => window.sqiril.onPackTestProgress((p) => setProg(`${p.done}/${p.total}`)), [])
+  useEffect(() => { document.title = "Site knowledge" }, [])
+
+  const cur = rows.find((r) => r.path === sel) ?? null
+  const flash = (m: string, bad = false) => { setOk(bad ? "" : m); setErr(bad ? m : "") }
+
+  // The address is the source of truth for where you are:
+  //   ?pack=<host>&tab=overview|flows|shortcuts|tests|files   one site and its tab      &file=<path> (Files tab)
+  //   ?run=<host>                                             open the site's tests and run them once
+  const ready = useRef(false)
+  const applyUrl = useCallback((list: SitePack[]) => {
+    const p = q(), id = p.get("run") || p.get("pack")
+    const r = id ? list.find((x) => x.id === id) : null
+    if (!r) { setSel(""); return }
+    setSel(r.path)
+    setTab(p.get("run") ? "tests" : isTab(p.get("tab")) ? (p.get("tab") as Tab) : "overview")
+  }, [])
+  useEffect(() => {
+    if (!loaded || ready.current) return
+    applyUrl(rows)
+    const run = q().get("run"), r = run ? rows.find((x) => x.id === run) : null
+    if (r && !startedRun.current) { startedRun.current = true; history.replaceState(null, "", `?pack=${run}&tab=tests`); runTests(r.path) }
+    ready.current = true
+  }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const on = () => applyUrl(rowsRef.current); window.addEventListener("popstate", on); return () => window.removeEventListener("popstate", on) }, [applyUrl])
+  // Every change of site or tab becomes a Back/Forward step.
+  useEffect(() => {
+    if (!ready.current) return
+    const p = new URLSearchParams(), old = q()
+    if (cur) {
+      p.set("pack", cur.id); p.set("tab", tab)
+      if (old.get("pack") === cur.id && old.get("tab") === tab) { const v = old.get("file"); if (v) p.set("file", v) }
+    } else if (sel) return // the site is not in the list yet
+    const s = p.toString()
+    if (s !== location.search.replace(/^\?/, "")) history.pushState(null, "", s ? `?${s}` : location.pathname)
+  }, [sel, tab, cur?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runTests = async (path: string) => {
+    setErr(""); setOk(""); setTesting(path); setProg(""); setTab("tests")
+    const r = await window.sqiril.packsTest(path)
+    setTesting("")
+    if (r.ok && r.results) setRes((m) => ({ ...m, [path]: r.results! })); else flash(r.error || "Could not run the tests.", true)
+  }
+
+  const removeSite = async (x: SitePack) => {
+    if (!window.confirm(`Delete everything Sqiril knows about ${x.name || x.host}? Its guide, tips, flows and shortcuts are deleted. Sqiril starts learning the site again from your next task.`)) return
+    const r = await window.sqiril.packsRemove(x.path)
+    if (r.ok) { flash(`Deleted what Sqiril knew about ${x.name || x.host}.`); setSel("") } else flash(r.error || "Could not delete.", true)
+    load()
+  }
+
+  const shown = useMemo(() => {
+    const f = filter.trim().toLowerCase()
+    return f ? rows.filter((r) => `${r.name} ${r.host} ${r.flows.join(" ")}`.toLowerCase().includes(f)) : rows
+  }, [rows, filter])
+
+  const listView = sel === ""
+  return (
+    <div className="min-h-full text-foreground">
+      <main>
+        <div className="rise mx-auto grid w-full max-w-6xl gap-4 px-8 py-8">
+          {listView && (
+            <header className="grid gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold"><Globe className="size-5" />Site knowledge</h1>
+                <div className="relative"><Search className="pointer-events-none absolute top-2 left-2 size-3.5 text-muted-foreground" /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search sites" spellCheck={false} className="w-56 rounded-md border bg-background py-1.5 pr-2 pl-7 text-xs" /></div>
+                <Button variant="outline" size="sm" title="Add what a web project's .sqiril folder says about its site (guide and flows)" onClick={async () => { const r = await window.sqiril.packsImportProject(); if (r.ok) { flash(`Added "${r.name}" (${r.flows} flow${r.flows === 1 ? "" : "s"}).`); load() } else if (r.error) flash(r.error, true) }}><FolderInput />Add from a project…</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Sqiril learns how each website works while it does tasks for you: tips, flows for jobs you repeat, and shortcuts to pages. It all stays on this computer and nothing is shared. Open a site to read it, fix it, switch it off or delete it.</p>
+            </header>
+          )}
+          {!listView && <div><Button variant="ghost" size="sm" onClick={() => { setSel(""); setOk(""); setErr("") }}><ArrowLeft />All sites</Button></div>}
+          {ok && <p className="rounded-md bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">{ok}</p>}
+          {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
+
+          {listView && (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[1900px]:grid-cols-5">
+              {shown.map((x) => {
+                const verified = x.flowInfo.filter((f) => f.source === "learned" && f.status === "verified").length
+                return (
+                  <div key={x.path} className={`grid content-between gap-3 rounded-xl border p-4 ${x.enabled && x.ok ? "" : "opacity-80"}`}>
+                    <div className="flex gap-3">
+                      <PackIcon name={x.name || x.id} icon={icons[x.path]} />
+                      <div className="grid min-w-0 flex-1 content-start gap-1">
+                        <span className="truncate font-medium">{x.name || x.host}</span>
+                        <span className="truncate text-xs text-muted-foreground">{x.ok ? `${x.host} · ${sourceOf(x)}` : "Has problems and is not used."}</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="rounded-full bg-muted px-2 py-0.5">{x.flows.length} flow{x.flows.length === 1 ? "" : "s"}{verified ? ` (${verified} verified)` : ""}</span>
+                      <span className="rounded-full bg-muted px-2 py-0.5">{x.shortcuts.length} shortcut{x.shortcuts.length === 1 ? "" : "s"}</span>
+                      <span className="rounded-full bg-muted px-2 py-0.5">{x.tips.length} tip{x.tips.length === 1 ? "" : "s"}</span>
+                      {!x.ok && <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-destructive">needs fixing</span>}
+                      {res[x.path] && <span className={`rounded-full px-2 py-0.5 ${res[x.path].every((t) => t.pass) ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-destructive/15 text-destructive"}`}>{res[x.path].filter((t) => t.pass).length}/{res[x.path].length} tests passed</span>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="sm" onClick={() => { setSel(x.path); setTab("overview") }}>Open</Button>
+                      <span className="flex-1" />
+                      <Button variant="ghost" size="icon-sm" aria-label="Delete what Sqiril knows about this site" title="Delete what Sqiril knows about this site" onClick={() => removeSite(x)}><Trash2 /></Button>
+                      {x.ok && <Switch on={x.enabled} label={x.enabled ? "On: turn off" : "Off: turn on"} onChange={(v) => window.sqiril.packsEnable(x.path, v)} />}
+                    </div>
+                  </div>
+                )
+              })}
+              {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? "No site matches your search." : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
+            </div>
+          )}
+          {listView && <SiteGuides filter={filter} />}
+
+          {cur && (
+            <>
+              <header className="flex flex-wrap items-center gap-2">
+                <PackIcon name={cur.name || cur.id} icon={icons[cur.path]} size={48} />
+                <div className="grid min-w-0 flex-1">
+                  <h2 className="truncate text-lg font-semibold">{cur.name || cur.host}</h2>
+                  <p className="truncate text-xs text-muted-foreground" title={cur.path}>{cur.ok ? (cur.enabled ? "On" : "Off") + ` · ${cur.host} · ${sourceOf(cur)}` : "Has problems and is not used."}</p>
+                </div>
+                {cur.ok && <Switch on={cur.enabled} label={cur.enabled ? "On: turn off" : "Off: turn on"} onChange={(v) => window.sqiril.packsEnable(cur.path, v)} />}
+                <Button variant="ghost" size="icon-sm" aria-label="Show folder" title="Show the folder" onClick={() => window.sqiril.packsReveal(cur.path)}><FolderOpen /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Delete what Sqiril knows about this site" title="Delete what Sqiril knows about this site" onClick={() => removeSite(cur)}><Trash2 /></Button>
+              </header>
+              <nav className="flex gap-1 border-b">
+                {TABS.map((t) => <button key={t.id} onClick={() => setTab(t.id)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === t.id ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{t.label}{t.id === "flows" && cur.flows.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.flows.length}</span>}{t.id === "shortcuts" && cur.shortcuts.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.shortcuts.length}</span>}</button>)}
+              </nav>
+
+              <p className="-mt-2 text-xs text-muted-foreground">{TABS.find((t) => t.id === tab)?.hint}</p>
+              {tab === "overview" && <Overview x={cur} flash={flash} onEditGuide={() => { setParam("file", "GUIDE.md"); setTab("files") }} />}
+              {tab === "flows" && <Flows key={cur.path} x={cur} flash={flash} />}
+              {tab === "shortcuts" && <Shortcuts x={cur} flash={flash} />}
+              {tab === "tests" && <Tests x={cur} results={res[cur.path]} testing={testing === cur.path} prog={prog} onRun={() => runTests(cur.path)} onFiles={() => setTab("files")} />}
+              {tab === "files" && <Files key={cur.path} x={cur} flash={flash} />}
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}
+
+type Flash = (m: string, bad?: boolean) => void
+
+function Overview({ x, flash, onEditGuide }: { x: SitePack; flash: Flash; onEditGuide: () => void }) {
+  const forget = async (t: string) => { const r = await window.sqiril.packsTipRemove(x.path, t); if (!r.ok) flash(r.error || "Could not remove the tip.", true) }
+  return (
+    <section className="grid gap-4 text-sm">
+      {x.errors.length > 0 && (
+        <div className="grid gap-1 rounded-md border border-destructive/40 p-3"><p className="text-xs font-medium text-destructive">Sqiril does not use this site's knowledge until these are fixed:</p>{x.errors.map((m) => <p key={m} className="text-xs text-destructive">{m}</p>)}<p className="text-xs text-muted-foreground">Fix them in the Files tab, or delete the site.</p></div>
+      )}
+      <div className="grid gap-1"><p className="text-xs font-medium">Used on</p><div className="flex flex-wrap gap-1.5">{x.matches.length ? x.matches.map((m) => <span key={m} className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{m.replace(/^https?:\/\//, "").replace(/\/\*$/, "")}</span>) : <span className="text-xs text-muted-foreground">No addresses.</span>}</div></div>
+      <div className="grid gap-1">
+        <div className="flex items-center gap-2"><p className="text-xs font-medium">Guide</p><button className="text-xs text-muted-foreground underline hover:text-foreground" onClick={onEditGuide}>Edit</button></div>
+        {x.guide ? <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-sans text-xs">{x.guide}</pre> : <p className="text-xs text-muted-foreground">No guide yet. Sqiril adds tips below as it learns; you can write a guide here too.</p>}
+      </div>
+      <div className="grid gap-1">
+        <p className="text-xs font-medium">Tips Sqiril learned ({x.tips.length})</p>
+        {x.tips.length ? <ul className="grid gap-1">{x.tips.map((t) => (
+          <li key={t} className="flex items-start gap-2 rounded-md border px-3 py-1.5 text-xs"><span className="min-w-0 flex-1">{t}</span><button aria-label="Forget this tip" title="Forget this tip" className="text-muted-foreground hover:text-foreground" onClick={() => forget(t)}><X className="size-3.5" /></button></li>
+        ))}</ul> : <p className="text-xs text-muted-foreground">None yet. After a task goes well, Sqiril notes what made it work (where a button is, which step order worked).</p>}
+      </div>
+    </section>
+  )
+}
+
+function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
+  const [open, setOpen] = useState("")
+  const [text, setText] = useState("")
+  const [saved, setSaved] = useState("")
+  const [busy, setBusy] = useState(false)
+  const dirty = !!open && text !== saved
+  const canEdit = (f: FlowInfo) => x.fileFlows.includes(f.name)
+  const edit = async (f: FlowInfo) => {
+    if (dirty && !window.confirm("Discard your unsaved changes to this flow?")) return
+    const t = await window.sqiril.packsFlowGet(x.path, f.name)
+    if (t === null) { flash("Could not open that flow.", true); return }
+    setOpen(f.name); setText(t); setSaved(t)
+  }
+  const save = async () => {
+    setBusy(true)
+    const r = await window.sqiril.packsFlowSave(x.path, open, text)
+    setBusy(false)
+    if (r.ok) { setSaved(text); flash(`Saved ${open}. A flow you edit is treated as yours: Sqiril no longer rewrites it.`) } else flash(r.error || "Could not save.", true)
+  }
+  const del = async (f: FlowInfo) => {
+    if (!window.confirm(`Delete the flow ${f.name}? Sqiril may learn a new one the next time you do this task.`)) return
+    const r = await window.sqiril.packsFileDelete(x.path, `flows/${f.name}.md`)
+    if (r.ok) { if (open === f.name) setOpen(""); flash(`Deleted ${f.name}.`) } else flash(r.error || "Could not delete.", true)
+  }
+  return (
+    <section className="grid gap-3">
+      {x.flowInfo.map((f) => (
+        <div key={f.name} className="grid gap-2 rounded-lg border p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{f.name}</span><Badge source={f.source} status={f.status} />
+            {f.command && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">/{f.command}</span>}
+            <span className="flex-1" />
+            {canEdit(f) && <Button variant="ghost" size="icon-sm" aria-label="Edit" title="Edit the steps" onClick={() => edit(f)}><Pencil /></Button>}
+            {canEdit(f) && <Button variant="ghost" size="icon-sm" aria-label="Delete" title="Delete this flow" onClick={() => del(f)}><Trash2 /></Button>}
+          </div>
+          <p className="text-xs text-muted-foreground">{f.description}</p>
+          {f.inputs.length > 0 && <p className="text-xs">Inputs: {f.inputs.map((i) => <code key={i} className="mr-1 rounded bg-muted px-1">{`{${i}}`}</code>)}</p>}
+          {f.source === "learned" && <p className="text-xs text-muted-foreground">{record(f.successes, f.fails, f.lastUsed)}{f.status === "broken" ? ". Hidden from Sqiril until a successful run of the same task replaces it." : f.status === "verified" ? "" : ". Becomes verified after one more successful run."}</p>}
+          {f.source === "learned" && f.trial && <p className="text-xs text-amber-600 dark:text-amber-400">Patched after a failed run{f.failsAt ? ` (step ${f.failsAt})` : ""}, on trial: the next run keeps the fix or goes back to the earlier version.{f.failNote ? ` ${f.failNote}` : ""}</p>}
+          {open === f.name && (
+            <div className="grid gap-2">
+              <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={Math.min(18, Math.max(6, text.split("\n").length + 1))} className="w-full rounded-md border bg-background p-2 font-mono text-xs" />
+              <div className="flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={() => { setOpen(""); setText("") }}>Close</Button><Button size="sm" disabled={!dirty || busy} onClick={save}><Save />Save</Button></div>
+            </div>
+          )}
+        </div>
+      ))}
+      {!x.flowInfo.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No flows yet. When you ask for a task Sqiril thinks you will repeat, it saves the steps here as a flow with inputs, then uses it the next time.</p>}
+    </section>
+  )
+}
+
+function Shortcuts({ x, flash }: { x: SitePack; flash: Flash }) {
+  const del = async (s: ShortcutInfo) => { const r = await window.sqiril.packsShortcutRemove(x.path, s.url); if (r.ok) flash("Deleted the shortcut."); else flash(r.error || "Could not delete.", true) }
+  return (
+    <section className="grid gap-3">
+      {x.shortcuts.map((s) => (
+        <div key={s.url} className="grid gap-1 rounded-lg border p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all text-xs">{s.url}</code><Badge status={s.status} /><Button variant="ghost" size="icon-sm" aria-label="Delete" title="Delete this shortcut" onClick={() => del(s)}><Trash2 /></Button></div>
+          <p className="text-xs text-muted-foreground">{s.description}</p>
+          <p className="text-xs text-muted-foreground">{record(s.successes, s.fails, s.lastUsed)}{s.status === "broken" ? ". Hidden from Sqiril until a successful run replaces it." : ""}</p>
+        </div>
+      ))}
+      {!x.shortcuts.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No shortcuts yet. When a task lands on an address that holds what you asked for (a search results page, a filtered list), Sqiril keeps it as a template with a blank for your words.</p>}
+    </section>
+  )
+}
+
+// Every file of the site's folder. Edits are checked against the whole folder; if one would break it, the old file is kept.
+function Files({ x, flash }: { x: SitePack; flash: (m: string, bad?: boolean) => void }) {
+  const [files, setFiles] = useState<FileRow[]>([])
+  const [open, setOpen] = useState("")
+  const [text, setText] = useState("")
+  const [saved, setSaved] = useState("")
+  const [busy, setBusy] = useState(false)
+  const dirty = !!open && text !== saved
+  const refresh = useCallback(async () => { const r = await window.sqiril.packsFiles(x.path); if (r.ok) setFiles(r.files ?? []) }, [x.path])
+  useEffect(() => { refresh() }, [refresh, x.ok])
+  // Open the file named in the address once the list is in.
+  const fromUrl = useRef(q().get("file"))
+  useEffect(() => { const f = files.find((y) => y.path === fromUrl.current); if (f) { fromUrl.current = null; pick(f) } }, [files]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (files.length || open) setParam("file", open || null) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = async (f: FileRow) => {
+    if (dirty && !window.confirm("Discard your unsaved changes to this file?")) return
+    if (!f.editable) { flash("That file cannot be shown here (only .md, .json, .yml and .txt under 60 KB).", true); return }
+    const r = await window.sqiril.packsFileGet(x.path, f.path)
+    if (r.ok) { setOpen(f.path); setText(r.text ?? ""); setSaved(r.text ?? "") } else flash(r.error || "Could not open the file.", true)
+  }
+  const save = async () => {
+    setBusy(true)
+    const r = await window.sqiril.packsFileSave(x.path, open, text)
+    setBusy(false)
+    if (r.ok) { setSaved(text); flash(`Saved ${open}.${r.warnings?.length ? " Warnings: " + r.warnings.join(" ") : ""}`); refresh() } else flash(r.error || "Could not save.", true)
+  }
+  const create = async () => {
+    const name = window.prompt("New file (for example flows/search.md or tests/search.yml):", "flows/new-flow.md")
+    if (!name) return
+    const r = await window.sqiril.packsFileSave(x.path, name.trim(), "")
+    if (r.ok) { flash(`Created ${name}.`); await refresh(); setOpen(name.trim()); setText(""); setSaved("") } else flash(r.error || "Could not create the file.", true)
+  }
+  const rename = async () => {
+    const to = window.prompt("Rename to:", open)
+    if (!to || to === open) return
+    if (dirty && !window.confirm("Your unsaved changes will be lost. Rename anyway?")) return
+    const r = await window.sqiril.packsFileRename(x.path, open, to.trim())
+    if (r.ok) { flash(`Renamed to ${to}.`); setOpen(""); setText(""); setSaved(""); refresh() } else flash(r.error || "Could not rename.", true)
+  }
+  const del = async () => {
+    if (!window.confirm(`Delete ${open}? This cannot be undone.`)) return
+    const r = await window.sqiril.packsFileDelete(x.path, open)
+    if (r.ok) { flash(`Deleted ${open}.`); setOpen(""); setText(""); setSaved(""); refresh() } else flash(r.error || "Could not delete.", true)
+  }
+  // Group by folder for a simple tree.
+  const groups = useMemo(() => {
+    const m = new Map<string, FileRow[]>()
+    for (const f of files) { const d = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : ""; m.set(d, [...(m.get(d) ?? []), f]) }
+    return [...m.entries()].sort((a, b) => (a[0] === "" ? -1 : b[0] === "" ? 1 : a[0].localeCompare(b[0])))
+  }, [files])
+
+  return (
+    <section className="grid gap-2 md:grid-cols-[16rem_1fr]">
+      <div className="grid content-start gap-1 rounded-lg border p-2">
+        <div className="flex items-center justify-between px-1 pb-1 text-xs text-muted-foreground"><span>{files.length} file{files.length === 1 ? "" : "s"}</span>{<button onClick={create} className="flex items-center gap-1 hover:text-foreground"><FilePlus className="size-3.5" />New</button>}</div>
+        {groups.map(([d, list]) => (
+          <div key={d || "/"} className="grid gap-0.5">
+            {d && <p className="px-1 pt-1 text-[11px] font-medium text-muted-foreground">{d}/</p>}
+            {list.map((f) => (
+              <button key={f.path} onClick={() => pick(f)} className={`flex items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs ${open === f.path ? "bg-accent" : "hover:bg-accent/50"} ${f.editable ? "" : "opacity-60"}`}>
+                <FileText className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{f.path.slice(d ? d.length + 1 : 0)}</span><span className="text-[10px] text-muted-foreground">{kb(f.size)}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {!files.length && <p className="p-2 text-xs text-muted-foreground">No files.</p>}
+      </div>
+      <div className="grid content-start gap-2">
+        {open ? (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{open}{dirty && <span className="ml-1 text-amber-600">●</span>}</span>
+              {<Button variant="ghost" size="icon-sm" aria-label="Rename" title="Rename" onClick={rename}><Pencil /></Button>}
+              {<Button variant="ghost" size="icon-sm" aria-label="Delete" title="Delete" onClick={del}><Trash2 /></Button>}
+              {<Button size="sm" disabled={!dirty || busy} onClick={save}><Save />Save</Button>}
+            </div>
+            <textarea value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); if (dirty) save() } }} spellCheck={false} className="h-[calc(100vh-19rem)] min-h-80 w-full resize-none rounded-md border bg-background p-2 font-mono text-xs" />
+            <p className="text-xs text-muted-foreground">The whole site folder is checked when you save. If the change would break it, the old file is kept and you see why.</p>
+          </>
+        ) : <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">Choose a file to read or edit it.</p>}
+      </div>
+    </section>
+  )
+}
+
+function Tests({ x, results, testing, prog, onRun, onFiles }: { x: SitePack; results?: PackTestResult[]; testing: boolean; prog: string; onRun: () => void; onFiles: () => void }) {
+  const pass = results?.filter((t) => t.pass).length ?? 0
+  return (
+    <section className="grid gap-3 text-sm">
+      <p className="text-xs text-muted-foreground">Each test in <code>tests/*.yml</code> opens a page in a normal tab, gives Sqiril Copilot a goal, then checks what happened. Steps that post, send, buy or delete are never run. <button className="underline" onClick={onFiles}>Open the files</button> to add or change tests.</p>
+      <div><Button size="sm" disabled={testing} onClick={onRun}><Play />{testing ? `Testing ${prog || "…"}` : results ? "Run again" : "Run tests"}</Button></div>
+      {testing && <p className="text-xs text-muted-foreground">Running in a separate tab. You can watch it there, and stop it from the chat. Results appear here.</p>}
+      {results && !testing && <p className={`text-sm font-medium ${pass === results.length ? "text-emerald-600" : "text-destructive"}`}>{pass} of {results.length} passed</p>}
+      {results?.map((t) => (
+        <div key={t.name} className="grid gap-1 rounded-lg border p-3 text-xs">
+          <p className={`text-sm ${t.pass ? "text-emerald-600" : "text-destructive"}`}>{t.pass ? "✓" : "✗"} {t.name}{t.flows.length > 0 && <span className="text-muted-foreground"> · read {t.flows.join(", ")}</span>}</p>
+          {t.checks.map((c) => <p key={c.label} className={c.ok ? "pl-4 text-muted-foreground" : "pl-4 text-destructive"}>{c.ok ? "ok" : "failed"}: {c.label}</p>)}
+          {t.answer && <p className="pl-4 whitespace-pre-wrap text-muted-foreground">Answer: {t.answer.slice(0, 400)}</p>}
+        </div>
+      ))}
+      {!results && !testing && x.ok && <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No results yet.</p>}
+    </section>
+  )
+}
+
+// What websites publish about themselves (https://<site>/.well-known/sqiril.json), read when the Copilot works there.
+function SiteGuides({ filter }: { filter: string }) {
+  const [list, setList] = useState<SiteGuide[]>([])
+  const [on, setOn] = useState<boolean | null>(null)
+  const load = useCallback(() => window.sqiril.packsSiteGuides().then(setList).catch(() => {}), [])
+  useEffect(() => { load(); window.sqiril.getSettings().then((s) => setOn(s.siteGuides !== false)).catch(() => {}); return window.sqiril.onPacksChanged(load) }, [load])
+  const f = filter.trim().toLowerCase()
+  const shown = f ? list.filter((g) => `${g.name} ${g.host}`.toLowerCase().includes(f)) : list
+  return (
+    <section className="grid gap-2 pt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex-1 text-sm font-semibold">Published by websites</h2>
+        {on !== null && <Switch on={on} label={on ? "On: turn off" : "Off: turn on"} onChange={(v) => { setOn(v); window.sqiril.setSettings({ siteGuides: v }) }} />}
+      </div>
+      <p className="text-xs text-muted-foreground">Some websites publish a guide and flows for Sqiril about their own pages. When the Copilot works on such a site, Sqiril reads it (at most once a day, without your cookies) and uses it, marked as coming from the site. It only says how the site works: the Copilot still asks you before it buys, sends or signs up for anything.</p>
+      {on !== false && shown.map((g) => {
+        const checked = g.checked ? new Date(g.checked) : null
+        const old = !checked || Date.now() - checked.getTime() > 30 * 86400000
+        return (
+          <div key={g.host} className={`flex flex-wrap items-start gap-3 rounded-xl border p-3 ${g.off ? "opacity-70" : ""}`}>
+            <div className="grid min-w-0 flex-1 gap-1">
+              <span className="truncate text-sm font-medium">{g.name} <span className="font-normal text-muted-foreground">· from {g.host}</span></span>
+              <span className="text-xs text-muted-foreground">{g.off ? "Off: not used and not fetched again." : `${g.flows.length} flow${g.flows.length === 1 ? "" : "s"}${g.hasGuide ? " and a guide" : ""} · ${checked ? `the site's tests passed ${checked.toLocaleDateString()}${g.tests ? ` (${g.tests.passed} of ${g.tests.total})` : ""}` : "not checked by the site's tests"}${old && !g.off ? " · may be out of date" : ""} · read ${ago(g.fetched)}`}</span>
+              {!g.off && g.flows.length > 0 && <span className="text-xs">{g.flows.map((x) => x.name).join(", ")}</span>}
+              {!g.off && (g.problems.length > 0 || g.error) && <span className="text-xs text-amber-700 dark:text-amber-400">{g.error ? `Could not read it again: ${g.error}. ` : ""}{g.problems.length ? `Left out: ${g.problems.join("; ")}` : ""}</span>}
+            </div>
+            <Switch on={!g.off} label={g.off ? "Off: turn on" : "On: turn off"} onChange={(v) => window.sqiril.packsSiteGuideOff(g.host, !v)} />
+          </div>
+        )
+      })}
+      {on !== false && !list.length && <p className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">No website has published one for a site the Copilot worked on yet.</p>}
+    </section>
+  )
+}

@@ -1,0 +1,69 @@
+// Approvals for things the agent wants to do (run a terminal command, buy something...).
+// The question is asked inside the chat (Allow once / Always allow / Allow all this session / Deny), and the
+// answers can be remembered so the user is not asked every time. Unattended runs never reach this: they pass a confirm that denies.
+import crypto from 'node:crypto';
+import * as settings from './settings.js';
+
+const TIMEOUT_MS = 5 * 60 * 1000;
+const pending = new Map(); // id -> { resolve, timer, key }
+let allowAllThisSession = false; // "Allow all this session": in memory only, gone when the app quits
+
+import { commandKey, isRisky } from './command-rules.js';
+export { commandKey, isRisky };
+
+export const rules = () => (Array.isArray(settings.load().commandRules) ? settings.load().commandRules : []);
+
+/** Decide without asking, if the user's saved choices cover it. Returns true (run it) or null (ask). */
+function preapproved(command) {
+  if (isRisky(command)) return null;
+  const cfg = settings.load();
+  if (cfg.terminalMode === 'auto' || allowAllThisSession) return true;
+  const key = commandKey(command);
+  return key && rules().includes(key) ? true : null;
+}
+
+/**
+ * Ask the user in the chat. `send` posts an event to the chat panel. Returns true if the action may go ahead.
+ * opts.command: set for terminal commands (enables the saved-permission choices); otherwise it is a plain Allow/Deny question.
+ */
+export async function ask(send, action, opts = {}) {
+  const command = opts.command ? String(opts.command) : '';
+  if (command) {
+    const ok = preapproved(command);
+    if (ok) { send({ kind: 'status', text: `Ran with your saved permission: ${command.slice(0, 120)}` }); return true; }
+  }
+  const id = crypto.randomUUID();
+  const key = command ? commandKey(command) : '';
+  const risky = command ? isRisky(command) : false;
+  return new Promise((resolve) => {
+    const finish = (allow, why, value = allow) => { clearTimeout(entry.timer); pending.delete(id); send({ kind: 'approval-done', text: JSON.stringify({ id, decision: why }) }); resolve(value); };
+    const entry = { finish, key, command, timer: setTimeout(() => finish(false, 'expired'), TIMEOUT_MS) };
+    pending.set(id, entry);
+    if (opts.question) { entry.question = true; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
+    send({ kind: 'approval', text: JSON.stringify({ id, action, command, key, risky, canRemember: !!key && !risky, canAll: !risky, preview: opts.preview ? String(opts.preview).slice(0, 3000) : '' }) });
+  });
+}
+
+/** The user clicked a button in the chat. decision: once | always | session | deny */
+export async function answer(id, decision) {
+  const e = pending.get(id);
+  if (!e) return;
+  if (decision === 'always' && e.key && !isRisky(e.command)) {
+    const next = [...new Set([...rules(), e.key])].slice(-200);
+    await settings.save({ commandRules: next });
+  } else if (decision === 'session') allowAllThisSession = true;
+  e.finish(decision !== 'deny', decision === 'deny' ? 'deny' : decision);
+}
+
+/** The user answered a question the agent asked in the chat (text), or skipped it (empty). */
+export function reply(id, text) {
+  const e = pending.get(id);
+  if (!e || !e.question) return;
+  const t = String(text || '').trim().slice(0, 2000);
+  e.finish(!!t, t ? 'Answered: ' + t.slice(0, 200) : 'skipped', t || false);
+}
+
+/** A run was stopped: anything still waiting is denied. */
+export function cancelAll() { for (const e of [...pending.values()]) e.finish(false, 'expired'); }
+
+export const resetSession = () => { allowAllThisSession = false; };

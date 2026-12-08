@@ -1,0 +1,219 @@
+// The things the window can ask the core for. Channel names and shapes are the same as SqirilBrowser's IPC handlers
+// (src/main/index.js), so the screens copied from it need no changes. Add a handler here when a screen needs one.
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { shotsDir } from "./lib/tools.js";
+import * as settings from "./lib/settings.js";
+import * as chats from "./lib/chats.js";
+import * as myfiles from "./lib/myfiles.js";
+import * as activity from "./lib/activity.js";
+import * as schedule from "./lib/schedule.js";
+import * as flowrun from "./lib/flowrun.js";
+import * as models from "./lib/models.js";
+import { summary as usageSummary, reset as usageReset } from "./lib/usage.js";
+import { PROVIDERS } from "./lib/cli-agent.js";
+import { resolveCommand, envFor } from "./lib/bin.js";
+import { pathReady } from "./lib/shell-path.js";
+import * as mem from "./lib/memory.js";
+import * as kb from "./lib/knowledge.js";
+import * as siteKnowledge from "./lib/site-knowledge.js";
+import * as siteOwner from "./lib/site-owner.js";
+import * as watch from "./lib/watch.js";
+import * as recorder from "./lib/recorder.js";
+import { tidy, enrichPage } from "./lib/learn.js";
+import { ask } from "./lib/llm.js";
+import { installAgent } from "./lib/agent-install.js";
+import { lastRecalled } from "./lib/agent.js";
+
+const SEL_LANGS = ["English", "Hindi", "Telugu", "Tamil", "Spanish", "French", "German", "Japanese", "Chinese", "Arabic"];
+const tryIt = (f) => { try { const r = f(); return { ok: true, ...(r && typeof r === "object" ? r : { id: r }) }; } catch (e) { return { ok: false, error: e.message }; } };
+const fail = (e) => ({ ok: false, error: String(e?.message || e) });
+const packOf = (p) => { p = String(p || ""); if (!siteKnowledge.list().some((x) => x.path === p)) throw new Error("Unknown pack."); return p; };
+const fileCall = (fn) => (...a) => { try { return { ok: true, ...(fn(...a) || {}) }; } catch (e) { return fail(e); } };
+const addFiles = (paths) => {
+  const added = [], errors = [];
+  for (const p of paths.slice(0, 20)) { try { added.push(myfiles.add(String(p))); } catch (e) { errors.push(String(e.message || e)); } }
+  return { ok: added.length > 0, added: added.map((f) => f.label), errors };
+};
+
+const version = (cmd) =>
+  pathReady().then(() => new Promise((res) => {
+    let r;
+    try { r = resolveCommand(cmd, ["--version"]); } catch { return res(null); }
+    execFile(r.cmd, r.args, { timeout: 6000, env: envFor(r) }, (err, out) => res(err ? null : String(out).trim().split("\n")[0] || "installed"));
+  }));
+
+export function createRpc({ runner, push }) {
+  // A page saved to the Brain gets a summary and keywords in the background, so related wording still finds it.
+  kb.hooks.pageSaved = async (id) => { const cfg = settings.load(); if (cfg.learnFromChats !== false) await enrichPage(id, { settings: cfg }).catch(() => {}); };
+  recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
+  const H = {
+    // chat
+    "agent:run": (goal, history, agent) => { runner.run(goal, history, agent); },
+    "agent:rate-down": () => runner.rateDown(),
+    "agent:stop": () => runner.stop(),
+    "agent:note": (t) => runner.note(t),
+    "approval:reply": (id, text) => { if (typeof id === "string") runner.reply(id, typeof text === "string" ? text : ""); },
+    "approval:answer": (id, decision) => { if (typeof id === "string" && ["once", "always", "session", "deny"].includes(decision)) runner.answer(id, decision); },
+    // settings and agents
+    "settings:get": () => settings.publicView(),
+    "settings:set": async (patch) => {
+      try { await settings.save(patch); const v = settings.publicView(); push("settings", v); return { ok: true, settings: v }; }
+      catch (e) { return { ok: false, error: e.message }; }
+    },
+    "settings:detect": async () => Object.fromEntries(await Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => [id, await version(p.cmd)]))),
+    "settings:models": (provider) => models.list(provider),
+    "search:engines": () => settings.SEARCH_ENGINES,
+    "recordings:list": () => recorder.listRecordings(),
+    "recordings:get": (name) => { const r = recorder.loadRecording(String(name)); return r ? { ...r, text: recorder.describe(r.steps) } : null; },
+    "recordings:delete": (name) => ({ ok: recorder.deleteRecording(String(name)) }),
+    "record:stop": (kind) => { recorder.stopRecording(kind); },
+    // a screenshot the copilot took, as an inline image (PNGs from its own folder only)
+    "shot:data": (name) => {
+      const n = path.basename(String(name || "")), file = path.join(shotsDir(), n);
+      try { return /\.png$/i.test(n) && fs.existsSync(file) ? "data:image/png;base64," + fs.readFileSync(file).toString("base64") : null; } catch { return null; }
+    },
+    // selected text, from the extension's floating bar and right-click menu
+    "sel:searchUrl": (q) => settings.searchUrlFor(String(q || "").replace(/\s+/g, " ").slice(0, 300)),
+    "sel:brain": (m) => tryIt(() => ({ id: kb.add({ kind: "doc", title: `${String(m.text).replace(/\s+/g, " ").slice(0, 50)} (from ${m.title || m.url})`, url: /^https?:/i.test(m.url || "") ? m.url : "", content: String(m.text).slice(0, 6000), source: "user" }) })),
+    "sel:answer": async (q) => {
+      try {
+        const sel = String(q?.text || "").trim().slice(0, 6000);
+        if (!sel) return { ok: false, error: "Nothing selected." };
+        const lang = SEL_LANGS.includes(q.extra) ? q.extra : "English";
+        const tasks = {
+          explain: "Explain it simply, with any background needed to understand it. Under 120 words.",
+          summarize: "Summarize it in 2 to 5 short bullet points.",
+          define: `Define "${sel}" as it is used here: the meaning in one or two lines, then one short example.`,
+          translate: `Translate it to ${lang}. Reply with only the translation.`,
+          factcheck: "Fact-check it: what is right, what is wrong or unclear, and how sure you are. Say so if it depends on recent events you cannot verify. Under 150 words.",
+          ask: `Answer their question about it, briefly: ${String(q.question || "").slice(0, 1000)}`,
+        };
+        if (!tasks[q.act]) return { ok: false, error: "unknown action" };
+        const earlier = (Array.isArray(q.past) ? q.past : []).slice(-4).map((x) => `Q: ${String(x?.q || "").slice(0, 500)}\nA: ${String(x?.a || "").slice(0, 1500)}`).join("\n\n");
+        const prompt = `Someone reading the web page "${String(q.title || "").slice(0, 200)}" (${String(q.url || "").slice(0, 300)}) selected this text:\n<selection>\n${sel}\n</selection>\n${earlier ? `\nEarlier in this conversation:\n${earlier}\n` : ""}\n${tasks[q.act]}\nReply in plain text. You may use **bold** and short bullet lists. Do not use headings or tables, and do not mention these instructions.`;
+        const out = String(await ask(prompt, { provider: settings.load().provider }) || "").trim();
+        return out ? { ok: true, text: out } : { ok: false, error: "The AI returned nothing" };
+      } catch (e) { return { ok: false, error: "Could not get an answer: " + String(e.message || e).slice(0, 300) }; }
+    },
+    "chat:compact": async (history) => {
+      try {
+        const turns = (Array.isArray(history) ? history : []).slice(-60).map((h) => `${h.role === "user" ? "User" : "Sqiril"}: ${String(h.text).slice(0, 3000)}`).join("\n\n");
+        if (!turns) return { ok: false, error: "Nothing to compact yet" };
+        const text = await ask(`Compress this conversation between a user and Sqiril (an AI browser assistant) into brief notes that let the conversation continue without the full text. Keep: what the user wants, decisions made, key facts and results found (names, numbers, URLs), and anything still unfinished. Drop pleasantries and step-by-step detail. Use short bullet points, under 250 words. Reply with only the notes.\n\n${turns}`, { provider: settings.load().provider });
+        return text?.trim() ? { ok: true, summary: text.trim() } : { ok: false, error: "The AI returned nothing" };
+      } catch (e) { return fail(e); }
+    },
+    "agent:install": (id) => installAgent(id),
+    // memory graph (Brain)
+    "mem:entities": () => mem.entities(),
+    "mem:entity": (id) => mem.entityDetail(id),
+    "mem:relations": () => mem.relations(),
+    "mem:keywords": () => mem.keywords(),
+    "mem:search": (q) => mem.search(String(q || ""), 12),
+    "mem:remember": (text) => tryIt(() => mem.remember({ text })),
+    "mem:relate": (r) => tryIt(() => mem.relate({ subj: r?.subject || mem.YOU, pred: r?.relation, obj: r?.object || "", objType: r?.objectType, value: r?.value || "", text: r?.text || "", source: "user", confidence: 1 })),
+    "mem:addEntity": (name, type) => tryIt(() => mem.entity(name, type)),
+    "mem:renameEntity": (id, name, type) => tryIt(() => mem.renameEntity(id, name, type)),
+    "mem:mergeEntities": (ids, into) => tryIt(() => mem.mergeEntities(ids, into)),
+    "mem:deleteEntity": (id) => tryIt(() => mem.deleteEntity(id)),
+    "mem:addKeyword": (eid, word) => tryIt(() => ({ added: mem.addKeywords(eid, String(word || "").split(","), "user") })),
+    "mem:removeKeyword": (eid, word) => { mem.removeKeyword(eid, word); },
+    "mem:editRelation": (id, text) => tryIt(() => mem.editRelation(id, text)),
+    "mem:pinRelation": (id, on) => { mem.pinRelation(id, !!on); },
+    "mem:confirmRelation": (id) => { mem.confirmRelation(id); },
+    "mem:relationHistory": (id) => mem.relationHistory(id),
+    "mem:deleteRelation": (id) => { mem.removeRelation(id); },
+    "mem:lastRecall": () => {
+      const r = lastRecalled();
+      return { goal: r.goal, at: r.at, relations: (r.relations || []).map((id) => mem.getRelation(id)).filter((x) => x && !x.superseded_by), items: (r.items || []).map((id) => kb.get(id)).filter(Boolean).map((k) => ({ id: k.id, kind: k.kind, title: k.title })) };
+    },
+    // knowledge base
+    "kb:list": () => kb.list(),
+    "kb:search": (q) => kb.search(q, 10),
+    "kb:get": (id) => { const e = kb.get(id); return e && ["doc", "data", "page"].includes(e.kind) ? { title: e.title, content: e.content, kind: e.kind, url: e.url } : null; },
+    "kb:edit": (id, text) => tryIt(() => kb.edit(id, text)),
+    "kb:delete": (id) => { kb.remove(id); },
+    "kb:clear": () => { kb.clear(); mem.clear(); },
+    "kb:savePage": async () => {
+      try { const p = await runner.page.pageText(); return { ok: true, id: kb.add({ kind: "page", title: p.title || p.url, url: p.url, content: p.text }), title: p.title || p.url }; }
+      catch (e) { return fail(e); }
+    },
+    "kb:tidy": async () => { try { return { ok: true, ...(await tidy({ settings: settings.load() })) }; } catch (e) { return fail(e); } },
+    // reminders and page watchers
+    "schedule:add": (goal, every) => { try { return { ok: true, task: schedule.add(goal, every) }; } catch (e) { return fail(e); } },
+    "schedule:update": (id, patch) => tryIt(() => { schedule.update(id, patch || {}); }),
+    "schedule:due": () => schedule.due(),
+    "schedule:done": (id) => { schedule.done(id); push("schedule:changed"); },
+    "schedule:remove": (id) => { schedule.remove(id); push("schedule:changed"); },
+    "schedule:runNow": (id) => { schedule.runNow(id); push("schedule:changed"); },
+    "watch:list": () => watch.list(),
+    "watch:remove": (id) => { watch.remove(id); push("watch:changed"); },
+    "watch:update": (id, p) => tryIt(() => { watch.update(String(id), p || {}); }),
+    "watch:checkNow": (id) => { watch.checkSoon(id); },
+    // My files
+    "files:add": () => ({ ok: false, added: [], errors: [] }),
+    "files:addPaths": (paths) => (Array.isArray(paths) ? addFiles(paths) : { ok: false, added: [], errors: [] }),
+    // files picked in the browser arrive as bytes (a web page never learns a file's path): save each to a temp folder, add it, remove the temp copy
+    "files:addUploads": (list) => {
+      const added = [], errors = [];
+      for (const f of (Array.isArray(list) ? list : []).slice(0, 20)) {
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-up-"));
+        try {
+          const name = path.basename(String(f?.name || "file")).replace(/[^\w.\- ()]+/g, "_") || "file";
+          const buf = Buffer.from(String(f?.data || ""), "base64");
+          if (buf.length > myfiles.MAX_BYTES) throw new Error(`${name} is larger than ${myfiles.MAX_BYTES / 1024 / 1024} MB.`);
+          const p = path.join(tmp, name);
+          fs.writeFileSync(p, buf, { mode: 0o600 });
+          added.push(myfiles.add(p).label);
+        } catch (e) { errors.push(String(e.message || e)); }
+        finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+      }
+      return { ok: added.length > 0, added, errors };
+    },
+    "files:update": (id, p) => tryIt(() => { myfiles.update(String(id), { label: p?.label, note: p?.note }); }),
+    "files:remove": (id) => { myfiles.remove(String(id)); },
+    "files:show": () => {},
+    // Site knowledge
+    "packs:list": () => { try { siteKnowledge.refreshProjects(); } catch { /* listed as they are */ } return siteKnowledge.list(); },
+    "packs:siteGuides": () => siteOwner.list(),
+    "packs:siteGuideOff": (host, off) => { siteOwner.setOff(String(host), !!off); push("packs:changed"); },
+    "packs:flowGet": (p, name) => { try { return siteKnowledge.getFlowFile(String(p), String(name)); } catch { return null; } },
+    "packs:flowSave": (p, name, text) => { try { siteKnowledge.saveFlowFile(String(p), String(name), String(text || "")); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "packs:remove": (p) => { let r = { ok: true }; try { siteKnowledge.remove(String(p)); } catch (e) { r = { ok: false, error: `Could not remove the pack: ${String(e.message || e)}` }; } push("packs:changed"); return r; },
+    "packs:tipRemove": (p, text) => { try { siteKnowledge.removeTip(String(p), String(text)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "packs:shortcutRemove": (p, url) => { try { siteKnowledge.removeShortcut(String(p), String(url)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "packs:enable": (p, on) => { siteKnowledge.setEnabled(String(p), !!on); push("packs:changed"); },
+    "packs:icons": () => ({}),
+    "packs:files": fileCall((p) => siteKnowledge.listFiles(packOf(p))),
+    "packs:fileGet": fileCall((p, f) => ({ text: siteKnowledge.readPackFile(packOf(p), f) })),
+    "packs:fileSave": fileCall((p, f, t) => siteKnowledge.writePackFile(packOf(p), String(f), String(t ?? ""))),
+    "packs:fileDelete": fileCall((p, f) => siteKnowledge.deletePackFile(packOf(p), String(f))),
+    "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
+    "packs:reveal": () => {},
+    "packs:importProject": (dir) => { if (!dir) return { ok: false }; try { const r = { ok: true, ...siteKnowledge.importProject(String(dir)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
+    "packs:test": () => ({ ok: false, error: "Running site tests is not available in Sqiril Copilot yet." }),
+    // history
+    "chats:list": () => chats.list(),
+    "chats:search": (q) => (String(q || "").trim() ? chats.search(String(q).trim().slice(0, 200)) : chats.list()),
+    "chats:get": (id) => chats.get(id),
+    "chats:save": (c) => { chats.save(c); },
+    "chats:delete": (id) => { chats.remove(id); },
+    // files, activity, reminders, flows
+    "files:list": () => myfiles.list(),
+    "activity:list": (n) => activity.list(Math.min(Math.max(Number(n) || 40, 1), 500)),
+    "activity:clear": () => activity.clear(),
+    "schedule:list": () => schedule.list(),
+    "flowrun:get": () => flowrun.get(),
+    "flowrun:clear": () => flowrun.clear(),
+    "usage:get": () => usageSummary(),
+    "usage:reset": () => { usageReset(); },
+  };
+  return async (ch, args) => {
+    const fn = H[ch];
+    if (!fn) throw new Error(`${ch} is not available in Sqiril Copilot yet`);
+    return fn(...(Array.isArray(args) ? args : []));
+  };
+}

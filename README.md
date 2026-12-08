@@ -20,11 +20,11 @@ Requirements agreed so far
 - Chrome only. Google sign-in happens in the user's real Chrome.
 - Low memory: the window can close while the core keeps running.
 
-Status: empty scaffold. SqirilBrowser is untouched.
+Status: working prototype. The core runs SqirilBrowser's agent runner, tool server, approvals and Brain storage (copied into `core/lib/`), and the page tools drive real Chrome through the extension. The window (`window/`, React + shadcn) has the chat screen. SqirilBrowser is untouched.
 
 ## Try it locally (prototype)
 
-1. `npm install` then `npm start`. The core listens on `http://127.0.0.1:17871` only.
+1. `npm install --legacy-peer-deps`, `npm run build`, then `npm start`. The core listens on `http://127.0.0.1:17871` only.
 2. Open `http://127.0.0.1:17871/` in Chrome: this is the control panel. It shows a pairing token.
 3. In Chrome open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose the `extension/` folder.
 4. Click the Sqiril icon, paste the token, press **Pair**. The control panel shows "connected".
