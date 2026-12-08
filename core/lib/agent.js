@@ -43,18 +43,27 @@ How you work:
 - Be efficient: prefer searching/direct URLs over wandering. When finished, reply with a concise answer to the user (no tool call).`;
 
 // Earlier turns of this chat (plain text only), so follow-ups like "open the second one" make sense.
-// Validates the renderer's input, keeps roles alternating and starting with the user, and caps the size.
+// Validates the renderer's input and keeps roles alternating, starting with the user. To keep every message cheap,
+// the newest turns stay nearly whole and older ones shrink to a short digest (no model call is needed for that).
+const RECENT = 6;        // newest turns kept (nearly) whole
+const RECENT_CHARS = 1500;
+const OLD_CHARS = 240;   // older turns: just the gist
+const MAX_TURNS = 40;
+const squash = (t) => t.replace(/```[\s\S]*?```/g, '[code]').replace(/\s+/g, ' ').trim();
+// Keep the start and the end of a long text: the ask is at the start, the answer or question at the end.
+const clip = (t, n) => (t.length <= n ? t : `${t.slice(0, Math.ceil(n * 0.65)).trimEnd()} … ${t.slice(-Math.floor(n * 0.3)).trimStart()}`);
 export function cleanHistory(raw) {
-  const out = [];
-  for (const h of Array.isArray(raw) ? raw.slice(-40) : []) {
+  const turns = [];
+  for (const h of Array.isArray(raw) ? raw.slice(-MAX_TURNS) : []) {
     if (!h || (h.role !== 'user' && h.role !== 'assistant') || typeof h.text !== 'string' || !h.text.trim()) continue;
     const text = h.text.trim().slice(0, 6000);
-    const last = out[out.length - 1];
+    const last = turns[turns.length - 1];
     if (last && last.role === h.role) last.text += '\n\n' + text;
-    else out.push({ role: h.role, text });
+    else turns.push({ role: h.role, text });
   }
-  while (out.length && out[0].role !== 'user') out.shift();
-  return out;
+  while (turns.length && turns[0].role !== 'user') turns.shift();
+  const cut = Math.max(0, turns.length - RECENT);
+  return turns.map((h, i) => ({ role: h.role, text: i < cut ? clip(squash(h.text), OLD_CHARS) : clip(h.text, RECENT_CHARS) }));
 }
 
 export function historyBlock(history) {
