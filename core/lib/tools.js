@@ -23,7 +23,7 @@ import { killTree } from './bin.js';
 export const shotsDir = () => path.join(app.getPath('pictures'), 'Sqiril Copilot');
 
 export const TOOLS = [
-  { name: 'navigate', description: 'Load a URL in the active tab.', input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
+  { name: 'navigate', description: 'Go to a URL. If the active tab is already on that site it loads there; if the site is open in another tab it switches to that tab; otherwise it opens a new tab. The user\'s other tabs are never replaced. Set new_tab=true only when the user explicitly asks for a new tab.', input_schema: { type: 'object', properties: { url: { type: 'string' }, new_tab: { type: 'boolean' } }, required: ['url'] } },
   { name: 'click', description: 'Click the interactive element with this id from the latest snapshot.', input_schema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
   { name: 'type', description: 'Type text into a field by id (input, textarea, or a rich editor such as a mail or chat box), replacing its content. Set submit=true to press Enter afterwards. On a dropdown it picks the option with that text; on a checkbox, "true" or "false" sets it. The result says if the field shows something other than what was typed.', input_schema: { type: 'object', properties: { id: { type: 'integer' }, text: { type: 'string' }, submit: { type: 'boolean' } }, required: ['id', 'text'] } },
   { name: 'select_option', description: 'Choose an option in a dropdown by id: a <select> (its options are listed in the snapshot) or a custom dropdown/combobox, which is opened and the option with this text clicked. Matches the visible text (exact, then starting with, then containing). If nothing matches, the error lists the options.', input_schema: { type: 'object', properties: { id: { type: 'integer' }, option: { type: 'string', description: 'Visible text of the option' } }, required: ['id', 'option'] } },
@@ -196,7 +196,7 @@ async function runToolInner(name, i, { page, confirm }) {
     }
     case 'save_data': if (page.isPrivate) return 'Not saved: this is a private tab, so nothing is kept.'; return `Saved "${String(i.title).slice(0, 120)}" to the knowledge base as extracted data #${kb.add({ kind: 'data', title: i.title, url: /^https?:\/\//i.test(i.source_url || '') ? i.source_url : '', content: i.content })}.`;
     case 'save_page': { if (page.isPrivate) return 'Not saved: this is a private tab, so nothing is kept.'; const p = await page.pageText(); return `Saved "${p.title || p.url}" to the knowledge base as #${kb.add({ kind: 'page', title: p.title || p.url, url: p.url, content: p.text })}`; }
-    case 'navigate': out = await page.navigate(i.url); break;
+    case 'navigate': out = await page.navigate(i.url, i.new_tab === true); break;
     case 'click': out = await page.click(i.id); break;
     case 'type': out = await page.type(i.id, i.text, i.submit); break;
     case 'select_option': out = await page.selectOption(i.id, i.option); break;

@@ -314,13 +314,31 @@ export class PageTools {
     return r;
   }
 
-  async navigate(url) {
+  async navigate(url, forceNewTab = false) {
     if (!/^[a-z]+:\/\//i.test(url)) url = 'https://' + url;
     if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs are allowed');
     this.note(`go to ${this.hostOf(url)}`, url);
     this.record({ do: 'goto', url });
     if (this.browser.isBlank?.() || this.browser.isInternal?.()) { await this.browser.newTab(url); return `Navigated to ${url}`; } // from the blank new tab or a Sqiril page (onboarding, settings): open the address in a real tab
-    await this.wc.loadURL(url).catch(() => {}); // did-fail-load is reported via snapshot state
+    // Where the site goes, in order: 1) the tab the user is on, if it is already on this site; 2) a tab that already has the site open;
+    // 3) a new tab. The user's page in another site is never replaced, so nothing they were doing is lost.
+    if (forceNewTab) { await this.browser.newTab(url); return `Opened ${url} in a new tab, as asked`; } // the user said to use a new tab
+    const host = this.hostOf(url).replace(/^www\./, '');
+    const same = (u) => { try { return new URL(u).hostname.replace(/^www\./, '') === host; } catch { return false; } };
+    try { await this.browser.sync?.(); } catch { /* the tab list may be a little stale */ }
+    const tabs = this.browser.listTabs?.() || [];
+    if (tabs.length && !same(this.wc.getURL())) {
+      const at = tabs.findIndex((t) => same(t.url));
+      if (at >= 0 && this.browser.switchTab(at)) {
+        const t = tabs[at];
+        const atRoot = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
+        if (!atRoot && t.url.split('#')[0] !== url.split('#')[0]) await this.wc.loadURL(url).catch(() => {}); // a specific page was asked for; a plain "open the site" keeps the page as it is
+        return `${host} was already open in tab ${at}; switched to it${atRoot ? '' : ` and opened ${url}`}`;
+      }
+      await this.browser.newTab(url);
+      return `Opened ${url} in a new tab (${host} was not open yet); your other tabs are untouched`;
+    }
+    await this.wc.loadURL(url).catch(() => {}); // the active tab is already on this site; did-fail-load is reported via snapshot state
     return `Navigated to ${url}`;
   }
 
