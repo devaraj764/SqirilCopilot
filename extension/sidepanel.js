@@ -1,9 +1,9 @@
 const st = document.getElementById("st");
 const tok = document.getElementById("tok");
 async function refresh() {
-  const { connected } = await chrome.storage.session.get("connected");
+  const { connected, lastError } = await chrome.storage.session.get(["connected", "lastError"]);
   const { token } = await chrome.storage.local.get("token");
-  st.textContent = connected ? "Connected to Sqiril" : token ? "Paired, waiting for the Sqiril app…" : "Not paired";
+  st.textContent = connected ? "Connected to Sqiril" : token ? (lastError || "Paired, connecting…") : "Not paired";
   st.className = "s " + (connected ? "ok" : "no");
 }
 document.getElementById("save").onclick = async () => {

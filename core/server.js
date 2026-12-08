@@ -71,14 +71,17 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
     const url = new URL(req.url, `http://${req.headers.host}`);
     const origin = req.headers.origin || "";
     const kind = url.pathname === "/ui" ? "ui" : url.pathname === "/ext" ? "ext" : "";
-    const ok =
-      kind &&
-      hostOk(req.headers.host) &&
-      sameToken(url.searchParams.get("token"), token) &&
-      (kind === "ui" ? originOk(origin) : origin.startsWith("chrome-extension://"));
-    if (!ok) {
+    const originGood = kind === "ui" ? originOk(origin) : origin.startsWith("chrome-extension://");
+    if (!kind || !hostOk(req.headers.host) || !originGood) {
+      log(`rejected ${url.pathname}: ${!kind ? "unknown path" : !hostOk(req.headers.host) ? "bad host " + req.headers.host : "bad origin " + (origin || "(none)")}`);
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
+      return;
+    }
+    // Right origin but wrong token: accept the socket only to say why, then close.
+    if (!sameToken(url.searchParams.get("token"), token)) {
+      log(`rejected ${kind}: wrong pairing token`);
+      wss.handleUpgrade(req, socket, head, (ws) => ws.close(4001, "wrong pairing token"));
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {

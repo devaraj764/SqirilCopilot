@@ -129,7 +129,7 @@ async function connect() {
   ws.onopen = () => {
     clearInterval(pingTimer);
     pingTimer = setInterval(() => ws?.readyState === 1 && ws.send(JSON.stringify({ type: "ping" })), 20000);
-    chrome.storage.session.set({ connected: true });
+    chrome.storage.session.set({ connected: true, lastError: "" });
   };
   ws.onmessage = async (e) => {
     let m;
@@ -143,10 +143,14 @@ async function connect() {
       ws.send(JSON.stringify({ id: m.id, error: String(err.message || err) }));
     }
   };
-  ws.onclose = () => {
+  ws.onclose = (e) => {
     clearInterval(pingTimer);
     ws = null;
-    chrome.storage.session.set({ connected: false });
+    chrome.storage.session.set({
+      connected: false,
+      lastError: e.code === 4001 ? "The token does not match the Sqiril app. Copy it again from the control panel."
+        : "Could not reach the Sqiril app on 127.0.0.1:" + PORT + ". Is it running (npm start)?",
+    });
   };
   ws.onerror = () => {};
 }
