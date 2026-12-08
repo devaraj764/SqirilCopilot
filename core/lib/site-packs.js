@@ -600,6 +600,39 @@ export function findFlows(url, text) {
   return { host: h, here: own, other };
 }
 
+/**
+ * Write a flow the user described: { name, description, start, steps: string[], done: string[] }. target is a pack folder, or an https
+ * address (the pack for its site is created when there is none). The flow gets a front matter, a "Start at" line, numbered steps and
+ * "Done when" lines, and the whole pack is checked: if it would break, nothing is written. Returns { host, name, dir }.
+ */
+export function createFlow(target, d) {
+  let dir = '', host = '';
+  if (rows().some((r) => r.path === String(target))) { dir = String(target); host = path.basename(dir); }
+  else {
+    if (!isPackUrl(target)) throw new Error('Choose a secure (https) website address, for example https://github.com/.');
+    host = hostKey(new URL(target).hostname); dir = ensureSite(host);
+  }
+  const name = slug(d.name);
+  if (name.length < 3) throw new Error('Give the flow a name of at least a few letters, for example create-issue.');
+  const description = oneLine(d.description, 200);
+  if (description.length < 10) throw new Error('Describe what the flow does in a sentence. The Copilot reads it to decide when to use the flow.');
+  const clean = (x) => String(x).trim().replace(/^(?:\d+[.)]|[-*])\s+/, '').trim();
+  const steps = (Array.isArray(d.steps) ? d.steps : []).map(clean).filter(Boolean);
+  if (steps.length < 2) throw new Error('Write at least two steps: where to go, and what to click or type.');
+  const done = (Array.isArray(d.done) ? d.done : []).map(clean).filter(Boolean);
+  const start = String(d.start || '').trim();
+  if (start && !/^https:\/\//i.test(start)) throw new Error('"Where it starts" must be a secure address starting with https://.');
+  const all = [description, start, ...steps, ...done].join('\n');
+  if (SECRET_VALUE.test(all) || ASK_SECRET.test(all)) throw new Error('A flow must not hold a password, code or card number, or tell the Copilot to type one. Leave that step out: Sqiril asks you when it is needed.');
+  const body = `${start ? `Start at ${start}.\n\n` : ''}${steps.map((t, i) => `${i + 1}. ${t}`).join('\n')}${done.length ? `\n\nDone when:\n${done.map((t) => `- ${t}`).join('\n')}` : ''}`;
+  const inputs = [...new Set([...body.matchAll(/\{([a-z][a-z0-9_]*)\}/gi)].map((m) => m[1]))];
+  if (inputs.length > 6) throw new Error('A flow takes at most 6 inputs ({name} placeholders).');
+  const file = path.join(dir, 'flows', `${name}.md`);
+  if (fs.existsSync(file)) throw new Error(`This pack already has a flow named ${name}. Edit it, or choose another name.`);
+  guarded(dir, [file], () => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, flowText({ name, description, body, meta: { source: 'user', ...(inputs.length ? { inputs: inputs.join(', ') } : {}), created: new Date().toISOString().slice(0, 10) } })); });
+  return { host, name, dir };
+}
+
 /** Add a flow a site publishes to your pack for that site (the pack is created when there is none). Returns { host, name }. */
 export function addPublishedFlow(url, name) {
   const own = isPackUrl(url) ? siteOwner.packFor(url) : null;

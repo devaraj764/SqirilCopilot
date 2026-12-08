@@ -45,6 +45,7 @@ export function SiteKnowledgePage() {
   const [tab, setTab] = useState<Tab>("overview")
   const [filter, setFilter] = useState("")
   const [ok, setOk] = useState("")
+  const [newFlow, setNewFlow] = useState(false)
   const [err, setErr] = useState("")
   const [res, setRes] = useState<Record<string, PackTestResult[]>>({})
   const [testing, setTesting] = useState("")
@@ -125,6 +126,7 @@ export function SiteKnowledgePage() {
                 <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold"><Globe className="size-5" />Site packs</h1>
                 <div className="relative"><Search className="pointer-events-none absolute top-2 left-2 size-3.5 text-muted-foreground" /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search sites" spellCheck={false} className="w-56 rounded-md border bg-background py-1.5 pr-2 pl-7 text-xs" /></div>
                 <Button variant="outline" size="sm" title="Add what a web project's .sqiril folder says about its site (guide and flows)" onClick={async () => { const r = await window.sqiril.packsImportProject(); if (r.ok) { flash(`Added "${r.name}" (${r.flows} flow${r.flows === 1 ? "" : "s"}).`); load() } else if (r.error) flash(r.error, true) }}><FolderInput />Add a pack from a project…</Button>
+                <Button size="sm" title="Describe a flow for a website: where to go and what to do" onClick={() => setNewFlow(true)}><FilePlus />New flow</Button>
               </div>
               <p className="text-xs text-muted-foreground">Sqiril learns how each website works while it does tasks for you: tips, flows for jobs you repeat, and shortcuts to pages. It all stays on this computer and nothing is shared unless you publish it. Open a site to read it, fix it, switch it off or delete it.</p>
               <details className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
@@ -139,6 +141,7 @@ export function SiteKnowledgePage() {
             </header>
           )}
           {!listView && <div><Button variant="ghost" size="sm" onClick={() => { setSel(""); setOk(""); setErr("") }}><ArrowLeft />All packs</Button></div>}
+          {listView && newFlow && <NewFlow target="" host="" flash={flash} onClose={() => setNewFlow(false)} onSaved={() => { setNewFlow(false); load() }} />}
           {ok && <p className="rounded-md bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">{ok}</p>}
           {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
 
@@ -228,11 +231,52 @@ function Overview({ x, flash, onEditGuide }: { x: SitePack; flash: Flash; onEdit
   )
 }
 
+/** Describe a flow in plain words: what it does, where it starts, each step, and how to tell it worked. */
+function NewFlow({ target, host, flash, onClose, onSaved }: { target: string; host: string; flash: Flash; onClose: () => void; onSaved: (name: string) => void }) {
+  const [site, setSite] = useState(host ? `https://${host}/` : "")
+  const [name, setName] = useState("")
+  const [what, setWhat] = useState("")
+  const [steps, setSteps] = useState("")
+  const [done, setDone] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState("")
+  const inputs = [...new Set([...steps.matchAll(/\{([a-z][a-z0-9_]*)\}/gi)].map((m) => m[1]))]
+  const lines = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean)
+  const ready = what.trim().length >= 10 && lines(steps).length >= 2 && name.trim().length >= 3 && (!!host || /^https:\/\//i.test(site.trim()))
+  const save = async () => {
+    setBusy(true); setErr("")
+    const r = await rpc<{ ok: boolean; error?: string; name?: string }>("packs:flowCreate", host ? target : site.trim(), { name, description: what, start: site.trim(), steps: lines(steps), done: lines(done) })
+    setBusy(false)
+    if (r.ok) { flash(`Saved the flow ${r.name}. It is in this site's pack now; the Copilot uses it whenever a task fits.`); onSaved(r.name!) } else setErr(r.error || "Could not save the flow.")
+  }
+  const field = "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+  const lab = (t: string, hint: string) => <div className="grid gap-0.5"><span className="text-sm font-medium">{t}</span><span className="text-xs text-muted-foreground">{hint}</span></div>
+  return (
+    <section className="grid gap-4 rounded-xl border bg-muted/20 p-4">
+      <div className="flex items-start gap-2"><div className="grid flex-1 gap-0.5"><h3 className="text-sm font-semibold">New flow</h3><p className="text-xs text-muted-foreground">Write it the way you would explain it to a new colleague who has never used this site: where to go, what to click, what to type. Sqiril follows these steps on the real page, so be specific about names it will see on screen.</p></div><Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button></div>
+      {!host && <div className="grid gap-1.5">{lab("Which website?", "Its secure address. Sqiril creates the pack for this site if you do not have one yet.")}<input value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://github.com/" spellCheck={false} className={field} /></div>}
+      <div className="grid gap-1.5">{lab("What do you call it?", "A short name with dashes, like create-issue or check-order.")}<input value={name} onChange={(e) => setName(e.target.value)} placeholder="create-issue" spellCheck={false} className={field} /></div>
+      <div className="grid gap-1.5">{lab("What does it do, and when should Sqiril use it?", "One or two sentences. The Copilot reads this to choose the flow, so say the task in the words you would use to ask for it.")}<textarea value={what} onChange={(e) => setWhat(e.target.value)} rows={2} placeholder="Open a new issue in one of my repositories, with a title and a description." className={field} /></div>
+      {host && <div className="grid gap-1.5">{lab("Where does it start?", "The page to open first (optional).")}<input value={site} onChange={(e) => setSite(e.target.value)} placeholder={`https://${host}/`} spellCheck={false} className={field} /></div>}
+      <div className="grid gap-1.5">
+        {lab("The steps, one per line", "How to get there and what to do, in order. Name the buttons, menus and fields as they appear. Put {curly braces} around anything that changes each time; Sqiril asks for it when it runs.")}
+        <textarea value={steps} onChange={(e) => setSteps(e.target.value)} rows={7} spellCheck={false} className={`${field} font-mono text-xs`} placeholder={"Open the repository {repo}\nClick the Issues tab at the top\nClick the green New issue button\nType {title} in the Title box\nType {details} in the description box\nClick Submit new issue"} />
+        {inputs.length > 0 && <p className="text-xs text-muted-foreground">Inputs it will ask for: {inputs.map((i) => <code key={i} className="mr-1 rounded bg-muted px-1">{`{${i}}`}</code>)}</p>}
+      </div>
+      <div className="grid gap-1.5">{lab("How does Sqiril know it worked? (optional)", "One line each, for example: the page shows the new issue number.")}<textarea value={done} onChange={(e) => setDone(e.target.value)} rows={2} className={field} /></div>
+      <p className="text-xs text-muted-foreground">Never write a password, code or card number. Sqiril will not save a flow that has one, and asks you when a page needs one.</p>
+      {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
+      <div className="flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" disabled={!ready || busy} onClick={() => void save()}><Save />Save flow</Button></div>
+    </section>
+  )
+}
+
 function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
   const [open, setOpen] = useState("")
   const [text, setText] = useState("")
   const [saved, setSaved] = useState("")
   const [busy, setBusy] = useState(false)
+  const [creating, setCreating] = useState(false)
   const dirty = !!open && text !== saved
   const canEdit = (f: FlowInfo) => x.fileFlows.includes(f.name)
   const edit = async (f: FlowInfo) => {
@@ -254,6 +298,7 @@ function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
   }
   return (
     <section className="grid gap-3">
+      {creating ? <NewFlow target={x.path} host={x.host} flash={flash} onClose={() => setCreating(false)} onSaved={() => setCreating(false)} /> : <div className="flex justify-end"><Button size="sm" onClick={() => setCreating(true)}><FilePlus />New flow</Button></div>}
       {x.flowInfo.map((f) => (
         <div key={f.name} className={`grid gap-2 rounded-lg border p-3 text-sm ${f.enabled ? "" : "opacity-60"}`}>
           <div className="flex flex-wrap items-center gap-2">
