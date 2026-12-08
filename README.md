@@ -1,6 +1,8 @@
 # Sqiril Copilot
 
-Sibling of SqirilBrowser. No built-in browser.
+**Motto: Your AI does the work, in the browser you already use.**
+
+Sibling of SqirilBrowser. No built-in browser: it drives your real Chrome, where your Google sign-ins already work.
 
 ```
  Window (full UI)  ──▶  Core (local process)  ◀──▶  Chrome/Chromium + extension
