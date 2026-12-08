@@ -18,8 +18,9 @@ import { resolveCommand, envFor } from "./lib/bin.js";
 import { pathReady } from "./lib/shell-path.js";
 import * as mem from "./lib/memory.js";
 import * as kb from "./lib/knowledge.js";
-import * as siteKnowledge from "./lib/site-knowledge.js";
+import * as siteKnowledge from "./lib/site-packs.js";
 import * as siteOwner from "./lib/site-owner.js";
+import { iconFor, hostOf } from "./lib/favicons.js";
 import * as watch from "./lib/watch.js";
 import * as recorder from "./lib/recorder.js";
 import { tidy, enrichPage } from "./lib/learn.js";
@@ -195,7 +196,9 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:tipRemove": (p, text) => { try { siteKnowledge.removeTip(String(p), String(text)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:shortcutRemove": (p, url) => { try { siteKnowledge.removeShortcut(String(p), String(url)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:enable": (p, on) => { siteKnowledge.setEnabled(String(p), !!on); push("packs:changed"); },
-    "packs:icons": () => ({}),
+    "packs:recordings": (p) => { try { const x = siteKnowledge.list().find((k) => k.path === String(p)); if (!x) return []; const res = x.matches.map((g) => siteKnowledge.globToRe(g)); return recorder.listRecordings().filter((r) => res.some((re) => re.test(String(r.start || "")) || re.test(String(r.start || "").replace(/\/?$/, "/")))); } catch { return []; } },
+    "packs:recordingFlow": (p, name) => { try { const r = recorder.loadRecording(String(name)); if (!r) return { ok: false, error: "That recording is gone." }; packOf(p); const f = siteKnowledge.flowFromRecording(r, recorder.describe); push("packs:changed"); return { ok: true, name: f.name }; } catch (e) { return fail(e); } },
+    "packs:icons": () => { const out = {}; try { for (const x of siteKnowledge.list()) { const h = hostOf(x.matches); const i = h ? iconFor(h, () => push("packs:changed")) : ""; if (i) out[x.path] = i; } } catch { /* letters are shown */ } return out; },
     "packs:files": fileCall((p) => siteKnowledge.listFiles(packOf(p))),
     "packs:fileGet": fileCall((p, f) => ({ text: siteKnowledge.readPackFile(packOf(p), f) })),
     "packs:fileSave": fileCall((p, f, t) => siteKnowledge.writePackFile(packOf(p), String(f), String(t ?? ""))),

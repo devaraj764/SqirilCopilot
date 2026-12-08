@@ -4,6 +4,7 @@
 // approves it (the upload_file tool).
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { app } from './app-shim.js';
 import * as kb from './knowledge.js';
@@ -65,6 +66,26 @@ export function remove(id) {
   try { fs.rmSync(path.join(dir(), f.stored), { force: true }); } catch { /* already gone */ }
   if (f.kbId) { try { kb.remove(f.kbId); } catch { /* the document is already gone */ } }
   write(all.filter((x) => x.id !== id));
+}
+
+const BLOCKED_DIRS = /^(\/etc|\/proc|\/sys|\/dev|\/root|\/var\/lib|[a-z]:\\windows|[a-z]:\\programdata)(\/|\\|$)/i;
+const BLOCKED_NAMES = /(^\.env|id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|kdbx|keystore|ppk)$|^(token|credentials|secrets?)(\.|$)|^known_hosts$|^authorized_keys$|\.sqlite3?$|^cookies$|^login data$)/i;
+/** A file anywhere on this computer, for a one-off upload the user approves by its full path. Returns { label, name, path, size } or { error }.
+ *  Refuses folders, hidden folders (.ssh, .config, .aws, ...), system folders, key and password files, and anything over MAX_BYTES. */
+export function findPath(p) {
+  let want = String(p || '').trim();
+  if (!want) return { error: 'No path given.' };
+  if (want === '~' || want.startsWith('~/') || want.startsWith('~\\')) want = path.join(os.homedir(), want.slice(1));
+  if (!path.isAbsolute(want)) return { error: 'Give the full path of the file (for example /home/you/Documents/invoice.pdf).' };
+  let real;
+  try { real = fs.realpathSync(want); } catch { return { error: `No file at ${want}.` }; }
+  const st = fs.statSync(real);
+  if (!st.isFile()) return { error: 'That is a folder, not a file.' };
+  if (st.size > MAX_BYTES) return { error: `${path.basename(real)} is larger than ${MAX_BYTES / 1024 / 1024} MB.` };
+  const parts = real.split(/[\\/]/).filter(Boolean);
+  const mine = path.join(os.homedir(), '.sqiril-copilot');
+  if (real.startsWith(mine) || parts.slice(0, -1).some((x) => x.startsWith('.')) || BLOCKED_DIRS.test(real) || BLOCKED_NAMES.test(path.basename(real))) return { error: 'Sqiril does not attach files from that location (hidden or system folders, keys and passwords). Ask the user to add the file to My files if it is really meant.' };
+  return { label: path.basename(real), name: path.basename(real), path: real, size: st.size };
 }
 
 /** Find a file by id, label or file name (case does not matter). Returns { ...view, path } or null. */

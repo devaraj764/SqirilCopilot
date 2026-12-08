@@ -13,6 +13,8 @@ export const WELL_KNOWN = '/.well-known/sqiril.json';
 const GUIDE_MAX = 8000, FLOW_MAX = 12000, FLOWS_MAX = 40, CHECKS_MAX = 6;
 
 export const isDevHost = (h) => /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.test(h) || /\.(localhost|local|test)$/i.test(h);
+/** Site packs exist only for secure public websites: https, and not localhost, *.local, *.test or a bare IP address. */
+export const isPackUrl = (url) => { try { const u = new URL(String(url)); return u.protocol === 'https:' && !isDevHost(u.hostname) && !/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) && !u.hostname.startsWith('['); } catch { return false; } };
 const hostOf = (g) => { const m = /^https?:\/\/([^/]+)/i.exec(String(g || '')); return m ? m[1].replace(/:\d+$/, '').toLowerCase() : ''; };
 const bare = (h) => h.replace(/^\*\.?/, '').replace(/^www\./, '');
 export function globToRe(g) {
@@ -22,7 +24,7 @@ export function globToRe(g) {
 const matchesAny = (patterns, url) => patterns.some((g) => { try { return globToRe(g).test(url); } catch { return false; } });
 
 /** The patterns that are not development addresses (localhost, *.local, *.test). */
-export const liveMatches = (matches) => (matches || []).map(String).filter((g) => /^https?:\/\//i.test(g) && !isDevHost(bare(hostOf(g))));
+export const liveMatches = (matches) => (matches || []).map(String).filter((g) => /^https:\/\//i.test(g) && !isDevHost(bare(hostOf(g))));
 
 /** The address a pattern stands for, when it names one site: "https://*.myshop.com/*" -> "https://myshop.com", else ''. */
 export function originOfGlob(g) {

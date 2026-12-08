@@ -11,7 +11,7 @@ import { askJson } from './llm.js';
 import { getDb } from './db.js';
 import * as kb from './knowledge.js';
 import * as mem from './memory.js';
-import { addTip, hostKey, siteFlows, saveLearnedFlow, recordFlowRuns, demoteFlowRuns, learnShortcuts } from './site-knowledge.js';
+import { addTip, hostKey, siteFlows, saveLearnedFlow, recordFlowRuns, demoteFlowRuns, learnShortcuts } from './site-packs.js';
 import { unfit } from './repeats.js';
 
 const SECRET = /(\b(?:\d[ -]?){13,19}\b|sk-[a-z0-9_-]{16,}|password|passcode|\bpin\b|api[ _-]?key|secret|token|cvv|ssn|social security)/i;

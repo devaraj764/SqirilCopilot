@@ -295,7 +295,7 @@ export type ProfList = { current: string; names: string[]; default: string; ask:
 
 export type FlowInfo = { name: string; description: string; source: string; status: string; inputs: string[]; successes: number; fails: number; lastUsed: string; trial: boolean; failsAt: number; failNote: string; command: string }
 export type ShortcutInfo = { url: string; description: string; status: string; successes: number; fails: number; lastUsed: string }
-/** What Sqiril knows about one site (a folder in site-knowledge/). */
+/** What Sqiril knows about one site (a folder in site-packs/). */
 export type SiteGuide = { host: string; name: string; flows: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }
 export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; flows: string[]; flowInfo: FlowInfo[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string; fileFlows: string[] }
 

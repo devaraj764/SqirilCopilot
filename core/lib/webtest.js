@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { app } from './app-shim.js';
 import { decodePng, encodePng, resizeRgba } from './png.js';
-import * as siteKnowledge from './site-knowledge.js';
+import * as siteKnowledge from './site-packs.js';
 import { shotsDir } from './tools.js';
 import { parseTestMd, specToMd, GRAMMAR, parseDevice, expandFlows } from './test-md.js';
 import * as project from './project.js';
@@ -665,7 +665,7 @@ export function formatResult(r) {
   return lines.join('\n');
 }
 
-// ---- Saved tests: <userData>/site-knowledge/<host>/tests/<name>.json ----
+// ---- Saved tests: <userData>/site-packs/<host>/tests/<name>.json ----
 const fileOf = (host, name) => path.join(siteKnowledge.testsDir(host), String(name).replace(/[^\w .-]+/g, '-') + '.json');
 export function saveTest(host, spec) {
   if (!siteKnowledge.hostKey(host)) throw new Error('Give the site as "host" (for example "localhost" or "shop.example.com").');

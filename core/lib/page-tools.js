@@ -1,8 +1,9 @@
 // Low-level control of the page WebContents: snapshot + actions.
 // The agent sees the page as numbered interactive elements, not raw HTML.
 
-import * as siteKnowledge from './site-knowledge.js';
+import * as siteKnowledge from './site-packs.js';
 import * as siteOwner from './site-owner.js';
+import { isPackUrl } from './site-file.js';
 
 // Runs inside the page or one of its frames (it is turned into source text, so it must not use anything from this file).
 // Numbers the interactive elements from `start`, notes their state, and reads the text around the current view.
@@ -209,7 +210,7 @@ export class PageTools {
   note(step, url = this.wc.getURL()) {
     if (this.isPrivate) this.sawPrivate = true;
     this.seeUrl(url);
-    const host = this.hostOf(url);
+    const host = isPackUrl(url) ? this.hostOf(url) : ''; // nothing is learned from localhost or plain-http pages
     if (host && this.trace.length < 200) this.trace.push({ host, step });
   }
 

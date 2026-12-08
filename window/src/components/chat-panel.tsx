@@ -122,11 +122,15 @@ function group(msgs: Msg[]): Item[] {
   return out
 }
 
+// Plain-English labels for the browser steps.
+const VERBS: Record<string, string> = { navigate: "Opening", new_tab: "Opening a new tab", click: "Clicking", type: "Typing", press_key: "Pressing", scroll: "Scrolling", snapshot: "Reading the page", find: "Looking for", select: "Choosing", back: "Going back", wait: "Waiting", screenshot: "Taking a screenshot", switch_tab: "Switching tab", upload_file: "Attaching a file", list_tabs: "Checking your tabs" }
+
 // "navigate(\"https://x\")" -> { name: "Navigate", arg: "https://x" }
 function parseAction(t: string) {
   const m = /^([\w.-]+)\(([\s\S]*)\)$/.exec(t.trim())
   if (!m) return { name: t, arg: "" }
-  const name = m[1].replace(/^mcp__\w+__/, "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())
+  const raw = m[1].replace(/^mcp__\w+__/, "")
+  const name = VERBS[raw] ?? raw.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())
   let arg = m[2]
   try { const v = JSON.parse(`[${arg}]`) as unknown[]; arg = v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ") } catch { /* keep it raw */ }
   return { name, arg }
@@ -345,6 +349,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
   const end = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const lastGoal = useRef("")
   const nearEnd = useRef(true)
   const [showJump, setShowJump] = useState(false)
   const [chatId, setChatId] = useState<string>(() => crypto.randomUUID())
@@ -365,7 +370,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
   const openHistory = async () => {
     if (!showHistory) {
       try { setPast(await window.sqiril.chatsList()) }
-      catch { setMsgs((m) => [...m, { kind: "error", text: "Couldn't load history. Fully quit and restart Sqiril Browser (npm run dev) so the update is picked up." }]); return }
+      catch { setMsgs((m) => [...m, { kind: "error", text: "Couldn't load history. Restart Sqiril Copilot (sqiril-copilot) and reload the extension, then try again." }]); return }
     }
     setShowHistory(!showHistory)
   }
@@ -480,7 +485,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
       start(a ? `/explain-sitemap ${a}` : "/explain-sitemap", task, historyOf())
     } },
     { name: "save", hint: "Save the current page to the Brain", info: "Saves the current page to your Brain so you can search it later.", run: async () => { const r = await window.sqiril.kbSavePage(); say(r.ok ? `Saved “${r.title}” to the Brain.` : r.error ?? "Open a web page first", r.ok ? "assistant" : "error") } },
-    ...(pack?.commands ?? []).filter((fc) => !BUILTIN.has(fc.command)).map((fc) => ({ name: fc.command, hint: `/${fc.command} [details]: ${fc.description || fc.flow} (${pack!.name} flow)`, info: `${fc.description || fc.flow}. This is a flow from the “${pack!.name}” site knowledge.${fc.asks.length ? ` Before it runs, Sqiril Copilot asks you: ${fc.asks.map((q) => q.split("|")[0].trim()).join(" · ")}` : ""}`, run: (a: string) => {
+    ...(pack?.commands ?? []).filter((fc) => !BUILTIN.has(fc.command)).map((fc) => ({ name: fc.command, hint: `/${fc.command} [details]: ${fc.description || fc.flow} (${pack!.name} flow)`, info: `${fc.description || fc.flow}. This is a flow from the “${pack!.name}” site pack.${fc.asks.length ? ` Before it runs, Sqiril Copilot asks you: ${fc.asks.map((q) => q.split("|")[0].trim()).join(" · ")}` : ""}`, run: (a: string) => {
       const asks = fc.asks.length ? `Before doing anything, use ask_user to ask me each of these, one at a time (format "question | option | option"; skip any that I already answered below):\n${fc.asks.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n` : "Use ask_user if you need any detail that is not given below.\n"
       start(a ? `/${fc.command} ${a}` : `/${fc.command}`, `Run the "${fc.flow}" flow of this site's knowledge on the current page: call read_flow with "${fc.flow}" and follow it. ${asks}${a ? `What I already told you: ${a}\n` : ""}Then carry out the flow's steps.`, historyOf())
     } })),
@@ -539,6 +544,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
       if (c) { setGoal(""); if (!["new", "clear"].includes(c.name)) echo(g); void c.run(m[2].trim()); return }
       say(`Unknown command /${m[1]}. Type /help to see them.`, "error"); setGoal(""); return
     }
+    lastGoal.current = g
     start(g, g, historyOf())
   }
 
@@ -668,7 +674,15 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
               it.kind === "user" && "max-w-[88%] self-end rounded-2xl rounded-br-sm bg-gradient-to-br from-primary to-primary/80 px-3.5 py-2 text-primary-foreground shadow-sm",
               it.kind === "assistant" && "whitespace-normal",
               it.kind === "error" && "rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive")}>
-              {it.kind === "assistant" ? <Reply text={it.text} onRateDown={rateable && !running && i === lastReply ? () => window.sqiril.rateDown() : undefined} /> : it.text}
+              {it.kind === "error" ? (
+                <div className="grid gap-1.5">
+                  <span className="font-medium">Something went wrong</span>
+                  <span className="text-xs opacity-90">{it.text}</span>
+                  {!running && lastGoal.current && i === items.length - 1 && (
+                    <button type="button" onClick={() => { setGoal(lastGoal.current); taRef.current?.focus() }} className="w-fit rounded-full border border-destructive/40 px-2.5 py-0.5 text-xs font-medium hover:bg-destructive/10">Put my last request back to try again</button>
+                  )}
+                </div>
+              ) : it.kind === "assistant" ? <Reply text={it.text} onRateDown={rateable && !running && i === lastReply ? () => window.sqiril.rateDown() : undefined} /> : it.text}
             </div>
           ))}
         {!isFresh && running && items[items.length - 1]?.type !== "work" && <Work item={{ type: "work", steps: [] }} live onAnswer={answerApproval} onReply={replyQuestion} />}
@@ -732,7 +746,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
             <ModelPick provider={provider} found={found} disabled={running} />
             <SubModelPick provider={provider} models={models} disabled={running} />
             {pack && (
-              <span className="inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary" title={`The “${pack.name}” site knowledge is active on this page: Sqiril Copilot knows this site${pack.flows ? ` and ${pack.flows} flow${pack.flows === 1 ? "" : "s"}` : ""}.`}>
+              <span className="inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary" title={`The “${pack.name}” site pack is active on this page: Sqiril Copilot knows this site${pack.flows ? ` and ${pack.flows} flow${pack.flows === 1 ? "" : "s"}` : ""}.`}>
                 <Package className="size-3 shrink-0" /><span className="truncate">{pack.name}</span>{pack.flows > 0 && <span className="shrink-0 opacity-70">· {pack.flows}</span>}
               </span>
             )}

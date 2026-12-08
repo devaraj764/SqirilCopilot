@@ -84,7 +84,7 @@ const MIGRATIONS = [
   `CREATE TABLE extensions (path TEXT PRIMARY KEY);`,
   // Extensions whose toolbar button is hidden (the default is to show it).
   `CREATE TABLE ext_hidden (id TEXT PRIMARY KEY);`,
-  // Site packs: folders that taught Sqiril Copilot about one site. No longer used: moved once into <userData>/site-knowledge (site-knowledge.js migrate()).
+  // Site packs: folders that taught Sqiril Copilot about one site. No longer used: moved once into <userData>/site-packs (site-packs.js migrate()).
   `CREATE TABLE site_packs (path TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, dev INTEGER NOT NULL DEFAULT 0);`,
   // Brain v3: every memory carries where it came from, how sure we are, when it was last used, whether it expires, and what replaced it.
   // 'fact' rows get an attr (what the fact is about, e.g. home_city) so a newer value replaces the old one; 'episode' rows are short summaries of finished tasks.

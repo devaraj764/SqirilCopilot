@@ -2,7 +2,7 @@
 // act on Chrome through the extension. Chat events go to the UIs; approval questions wait for an answer from any UI.
 import crypto from "node:crypto";
 import { afterRun, rateRunDown } from "./lib/learn.js";
-import * as siteKnowledge from "./lib/site-knowledge.js";
+import * as siteKnowledge from "./lib/site-packs.js";
 import { feed as devFeed } from "./lib/webtest.js";
 import { PageTools } from "./lib/page-tools.js";
 import { ChromeBrowser } from "./lib/chrome-wc.js";

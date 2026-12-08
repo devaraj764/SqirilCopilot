@@ -2,7 +2,7 @@
 import { getDb } from './db.js';
 import * as kb from './knowledge.js';
 import * as mem from './memory.js';
-import { addTip } from './site-knowledge.js';
+import { addTip } from './site-packs.js';
 
 export function exportAll() {
   return {

@@ -136,7 +136,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
       {/* stats */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={Brain} tint="violet" title="Brain" value={d?.entities} sub={d && `${d.relations} relations · ${d.keywords} keywords · ${d.saved} saved`} onClick={() => go("brain")} />
-        <Stat icon={Package} tint="sky" title="Site knowledge" value={d?.packs} sub={d && `${d.flows} flows · ${d.shortcuts} shortcuts`} onClick={() => go("packs")} />
+        <Stat icon={Package} tint="sky" title="Site packs" value={d?.packs} sub={d && `${d.flows} flows · ${d.shortcuts} shortcuts`} onClick={() => go("packs")} />
         <Stat icon={CalendarClock} tint="amber" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("brain")} />
         <Stat icon={FolderOpen} tint="emerald" title="My files" value={d?.files} sub={d && "ready to attach"} onClick={() => go("files")} />
         <Stat icon={BarChart3} tint="pink" title="Used today" value={u && fmtCost(u.cost, u.partial && u.cost <= 0)} sub={u && `${fmtTokens(u.input + u.output)} tokens`} onClick={() => go("usage")} />

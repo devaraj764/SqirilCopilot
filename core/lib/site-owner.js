@@ -1,15 +1,21 @@
 // Knowledge a website publishes about itself at https://<site>/.well-known/sqiril.json (see site-file.js for the format).
 // Read only when the Copilot works on that site (not on every page you visit), at most once a day per site, without your cookies,
-// and kept in <userData>/site-guides/<host>.json. Setting "siteGuides" switches it off; a site can be switched off on its own.
+// and kept in <userData>/site-packs/.published/<host>.json. Setting "siteGuides" switches it off; a site can be switched off on its own.
 import { app } from './app-shim.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseSiteFile, isDevHost, doneNote, WELL_KNOWN } from './site-file.js';
+import { parseSiteFile, isDevHost, isPackUrl, doneNote, WELL_KNOWN } from './site-file.js';
+import { packsRoot } from './site-packs.js';
 import { load as loadSettings } from './settings.js';
 
 const DAY = 24 * 3600 * 1000, MAX_BYTES = 512 * 1024;
 export const STALE_DAYS = 30; // a file whose tests last ran longer ago than this is marked out of date
-const dir = () => path.join(app.getPath('userData'), 'site-guides');
+// Kept inside site-packs (a folder whose name starts with a dot is not a pack). Files from the old site-guides folder are moved here once.
+const dir = () => {
+  const d = path.join(packsRoot(), '.published'), old = path.join(app.getPath('userData'), 'site-guides');
+  try { if (fs.existsSync(old)) { fs.mkdirSync(d, { recursive: true }); for (const f of fs.readdirSync(old)) { if (!fs.existsSync(path.join(d, f))) fs.renameSync(path.join(old, f), path.join(d, f)); } fs.rmSync(old, { recursive: true, force: true }); } } catch { /* the old files are ignored */ }
+  return d;
+};
 const keyOf = (host) => String(host || '').toLowerCase().replace(/^www\./, '').replace(/[^a-z0-9.-]/g, '');
 const fileOf = (host) => path.join(dir(), keyOf(host) + '.json');
 const mem = new Map(); // host key -> entry { host, fetched, pack?, problems?, error?, off? }
@@ -49,7 +55,7 @@ async function fetchFile(host) {
  */
 export async function refresh(url, wait = 2500) {
   const host = hostOfUrl(url);
-  if (!host || !enabled()) return;
+  if (!host || !isPackUrl(url) || !enabled()) return;
   const e = entry(host);
   if (e && (e.off || Date.now() - (e.fetched || 0) < DAY)) return;
   const k = keyOf(host);
@@ -71,7 +77,7 @@ const daysSince = (iso) => (iso ? Math.floor((Date.now() - Date.parse(iso)) / DA
 /** The site's own knowledge for this address, as a site knowledge pack (flows carry their "Done when" lines), or null. */
 export function packFor(url) {
   const host = hostOfUrl(url);
-  if (!host || !enabled()) return null;
+  if (!host || !isPackUrl(url) || !enabled()) return null;
   const e = entry(host);
   if (!e?.pack || e.off) return null;
   const p = e.pack, age = daysSince(p.checked);

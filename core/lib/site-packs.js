@@ -1,4 +1,4 @@
-// Site knowledge: what Sqiril knows about one website, one folder per site in <userData>/site-knowledge/<host>/:
+// Site knowledge: what Sqiril knows about one website, one folder per site in <userData>/site-packs/<host>/:
 //   site.json   id (= host), name, matches (URL patterns), description, platforms
 //   GUIDE.md    how the site works (layout, pitfalls)
 //   TIPS.md     short tips learned in the background from tasks that succeeded (learn.js); managed by Sqiril
@@ -15,17 +15,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb } from './db.js';
 import { currentRoot, folderOf, testsMap } from './project.js';
-import { localize, flowChecks, doneNote, liveMatches } from './site-file.js';
+import { localize, flowChecks, doneNote, liveMatches, isPackUrl, isDevHost } from './site-file.js';
 import * as siteOwner from './site-owner.js';
 
 const GUIDE_MAX = 8000, FLOW_MAX = 12000, FLOWS_MAX = 40;
 const TIPS_MAX = 20;
-const root = () => path.join(app.getPath('userData'), 'site-knowledge');
+export const packsRoot = () => root();
+const root = () => {
+  const dir = path.join(app.getPath('userData'), 'site-packs'), old = path.join(app.getPath('userData'), 'site-knowledge');
+  // One-time move of the folder from its old name.
+  try { if (!fs.existsSync(dir) && fs.existsSync(old)) fs.renameSync(old, dir); } catch { /* the old folder stays in use below */ }
+  return fs.existsSync(dir) || !fs.existsSync(old) ? dir : old;
+};
 /** "www.YouTube.com" -> "youtube.com": the key of a site's folder. */
 export const hostKey = (h) => String(h || '').toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '').replace(/[^a-z0-9.-]/g, '').replace(/^\.+|\.+$/g, '');
 /** The site a URL pattern is for: "https://*.amazon.com/*" -> "amazon.com". '' for patterns that cover every site. */
 export const hostOfGlob = (g) => { const m = /^https?:\/\/([^/]+)/i.exec(String(g || '')); return m ? hostKey(m[1].replace(/^\*\.?/, '')) : ''; };
-const siteMatches = (host) => [`https://*.${host}/*`, `http://*.${host}/*`];
+const siteMatches = (host) => [`https://*.${host}/*`];
 const siteDir = (host) => path.join(root(), hostKey(host));
 /** The folder of a site's saved UI tests (tests/*.json, written by the test tools over MCP). */
 export const testsDir = (host) => path.join(siteDir(host), 'tests');
@@ -146,11 +152,13 @@ export function parseSkill(text) {
   return { id: meta.id || slug(name), name, version: meta.version || '', description: meta.description || '', matches: String(meta.matches || '').split(',').map((x) => x.trim()).filter(Boolean), platforms: parsePlatforms(meta.platforms), guide: parts[0].trim().slice(0, GUIDE_MAX), flows };
 }
 
+/** A pattern is https://… . A development address (http://localhost:5173/*) is tolerated in a project's site.json but never applied to a page. */
+const okPattern = (g) => /^https:\/\//i.test(g) || (/^http:\/\//i.test(g) && isDevHost((/^http:\/\/([^/:]+)/i.exec(g) || [])[1] || ''));
 function checkPack(p, errors) {
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(p.id)) errors.push('[SP01] "id" is required (letters, digits, dots, dashes).');
   if (!p.name) errors.push('[SP02] "name" is required.');
   if (!p.matches.length) errors.push('[SP03] "matches" needs at least one URL pattern, e.g. "https://*.example.com/*".');
-  for (const g of p.matches) if (!/^https?:\/\//i.test(g)) errors.push(`[SP04] Pattern "${g}" must start with http:// or https://.`);
+  for (const g of p.matches) if (!okPattern(g)) errors.push(`[SP04] Pattern "${g}" must start with https:// (site packs are for secure websites only).`);
   if (!p.guide && !p.flows.length) errors.push('[SP05] Write something about the site, or add a "## Flow: name" section.');
 }
 const skillFile = (dir) => SKILL_FILES.map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
@@ -207,7 +215,7 @@ export function loadFolder(dir) {
   if (!m.name) errors.push('[SP02] "name" is required.');
   const matches = Array.isArray(m.matches) ? m.matches.map(String).filter(Boolean) : [];
   if (!matches.length) errors.push('[SP03] "matches" needs at least one URL pattern, e.g. "https://*.example.com/*".');
-  for (const g of matches) if (!/^https?:\/\//i.test(g)) errors.push(`[SP04] Pattern "${g}" must start with http:// or https://.`);
+  for (const g of matches) if (!okPattern(g)) errors.push(`[SP04] Pattern "${g}" must start with https:// (site packs are for secure websites only).`);
   const guide = withTips(read(path.join(dir, 'GUIDE.md'), GUIDE_MAX).trim(), dir);
   const flows = readFlows(dir);
   if (!guide && !flows.length && !readShortcuts(dir).length) errors.push('[SP05] Add a GUIDE.md and/or a flows/ folder with .md files.');
@@ -231,7 +239,7 @@ export const RULES = [
     ['SP01', 'error', 'Pack id', 'An id of letters, digits, dots and dashes (up to 64 characters). It names the install folder.'],
     ['SP02', 'error', 'Pack name', 'A name that people will recognize in Settings.'],
     ['SP03', 'error', 'Where it applies', 'At least one URL pattern in matches, e.g. https://*.example.com/*.'],
-    ['SP04', 'error', 'Patterns are web addresses', 'Every pattern starts with http:// or https://.'],
+    ['SP04', 'error', 'Patterns are secure web addresses', 'Every pattern starts with https://. Packs never apply to localhost or plain http sites.'],
     ['SP05', 'error', 'Has content', 'A guide (SKILL.md body or GUIDE.md) or at least one flow.'],
     ['SP06', 'error', 'Manifest', 'A sqiril-pack.json folder has valid JSON.'],
     ['SP40', 'warn', 'Not everywhere', 'A pattern that covers every website makes the pack active on all pages.'],
@@ -524,6 +532,19 @@ function ensureSite(host) {
     fs.writeFileSync(path.join(dir, 'site.json'), JSON.stringify({ id: hostKey(host), name: hostKey(host), host: hostKey(host), matches: siteMatches(hostKey(host)), description: '', source: 'learned', created: Date.now(), updated: Date.now() }, null, 2) + '\n');
   }
   return dir;
+}
+
+/** Write a recording as a flow of its site's pack (flows/<id>.md), so recordings and flows are one thing. Throws when that flow exists or the page is not a pack page. */
+export function flowFromRecording(rec, describe) {
+  if (!isPackUrl(rec.start)) throw new Error('Site packs are only for secure (https) websites.');
+  const host = hostKey(new URL(rec.start).hostname);
+  const id = String(rec.name || rec.task || 'recording').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'recording';
+  const dir = ensureSite(host), file = path.join(dir, 'flows', `${id}.md`);
+  if (fs.existsSync(file)) throw new Error(`This pack already has a flow named ${id}. Rename or delete it first.`);
+  const text = `---\ndescription: ${String(rec.task || rec.name).replace(/\s+/g, ' ').slice(0, 190)}\nsource: user\ncreated: ${new Date().toISOString().slice(0, 10)}\n---\nStart at ${rec.start}. These steps were recorded from a person doing the task once; find each element by its name, and use the positions only when there is no name.\n\n${describe(rec.steps)}\n`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return { host, name: id, dir };
 }
 
 const tipKey = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -988,20 +1009,22 @@ export function setEnabled(p, on) {
 export function allForUrl(url) {
   if (!/^https?:/i.test(url || '')) return [];
   const out = [];
+  const secure = isPackUrl(url);
   // First the .sqiril folder of the project a coding agent works in, when its site.json matches (development mode only).
   const proj = currentRoot() && folderOf(currentRoot());
   if (proj && fs.existsSync(path.join(proj, 'site.json'))) {
     const l = loadFolder(proj);
     if ((l.ok || l.errors.every((e) => e.startsWith('[SP01]') || e.startsWith('[SP05]'))) && l.pack.matches.some((g) => globToRe(g).test(url))) out.push({ ...l.pack, id: l.pack.id || 'project', dir: proj, project: true });
   }
-  // Then what the website publishes about itself (/.well-known/sqiril.json), when it was fetched (site-owner.js).
-  const own = siteOwner.packFor(url);
-  if (own) out.push(own);
-  for (const r of rows()) {
+  // Then the user's own packs (written, imported or learned): they come before the website's, so a flow of the same name is theirs.
+  for (const r of secure ? rows() : []) {
     if (!r.enabled) continue;
     const l = loadFolder(r.path);
     if (l.ok && l.pack.matches.some((g) => globToRe(g).test(url))) out.push({ ...l.pack, dir: r.path });
   }
+  // Last what the website publishes about itself (/.well-known/sqiril.json), when it was fetched (site-owner.js).
+  const own = secure ? siteOwner.packFor(url) : null;
+  if (own) out.push(own);
   return out;
 }
 

@@ -4,7 +4,7 @@
 //   data  - information Sqiril extracted for the user (profiles, tables, findings), as markdown
 //   doc   - a file/document Sqiril created for the user (title = file name, content = its text)
 // What Sqiril knows about the user and their world (people, places, preferences) is the memory graph in memory.js, not here.
-// How websites work (guides, learned tips, flows) is Site knowledge (site-knowledge.js), not here; old 'skill' rows were moved there.
+// How websites work (guides, learned tips, flows) is Site packs (site-packs.js), not here; old 'skill' rows were moved there.
 // Search is SQLite FTS5 (keyword + stemming) over title, text and summary.
 import { getDb } from './db.js';
 

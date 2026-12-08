@@ -3,14 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { PackIcon, Switch } from "@/components/pack-icon"
+import { core } from "@/lib/core"
 import type { FlowInfo, PackTestResult, ShortcutInfo, SiteGuide, SitePack } from "@/env"
 
-type Tab = "overview" | "flows" | "shortcuts" | "tests" | "files"
+type Tab = "overview" | "flows" | "recordings" | "shortcuts" | "tests" | "files"
 type FileRow = { path: string; size: number; editable: boolean }
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "overview", label: "Overview", hint: "What Sqiril knows about this site in general: the guide and the tips it picked up." },
   { id: "flows", label: "Flows", hint: "Step-by-step ways to do a task here. Sqiril writes one after a task it thinks you will repeat, and checks it by using it." },
+  { id: "recordings", label: "Recordings", hint: "Tasks you showed Sqiril once on this site with /record in the side panel. Turn one into a flow to test and publish it. Passwords are never recorded." },
   { id: "shortcuts", label: "Shortcuts", hint: "Addresses that open a result directly, like a search page, so Sqiril does not have to click through." },
   { id: "tests", label: "Tests", hint: "Check that the flows still work on the real site." },
   { id: "files", label: "Files (advanced)", hint: "The raw files of this site's folder. Most people never need this tab." },
@@ -42,6 +44,7 @@ export function SiteKnowledgePage() {
   const [sel, setSel] = useState("") // site folder path, "" = the list
   const [tab, setTab] = useState<Tab>("overview")
   const [filter, setFilter] = useState("")
+  const [view, setView] = useState<"enabled" | "mine" | "explore">("enabled")
   const [ok, setOk] = useState("")
   const [err, setErr] = useState("")
   const [res, setRes] = useState<Record<string, PackTestResult[]>>({})
@@ -54,10 +57,10 @@ export function SiteKnowledgePage() {
   const rowsRef = useRef<SitePack[]>([])
   rowsRef.current = rows
   const load = useCallback(() => window.sqiril.packsList().then((r) => { setRows(r); setLoaded(true) }).catch(() => setLoaded(true)), [])
-  useEffect(() => { window.sqiril.packsIcons().then(setIcons).catch(() => {}) }, [rows.length])
+  useEffect(() => { window.sqiril.packsIcons().then(setIcons).catch(() => {}) }, [rows])
   useEffect(() => { load(); return window.sqiril.onPacksChanged(load) }, [load])
   useEffect(() => window.sqiril.onPackTestProgress((p) => setProg(`${p.done}/${p.total}`)), [])
-  useEffect(() => { document.title = "Site knowledge" }, [])
+  useEffect(() => { document.title = "Site packs" }, [])
 
   const cur = rows.find((r) => r.path === sel) ?? null
   const flash = (m: string, bad = false) => { setOk(bad ? "" : m); setErr(bad ? m : "") }
@@ -109,8 +112,10 @@ export function SiteKnowledgePage() {
 
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase()
-    return f ? rows.filter((r) => `${r.name} ${r.host} ${r.flows.join(" ")}`.toLowerCase().includes(f)) : rows
-  }, [rows, filter])
+    const base = view === "enabled" ? rows.filter((r) => r.enabled && r.ok) : rows
+    return f ? base.filter((r) => `${r.name} ${r.host} ${r.flows.join(" ")}`.toLowerCase().includes(f)) : base
+  }, [rows, filter, view])
+  const enabledCount = rows.filter((r) => r.enabled && r.ok).length
 
   const listView = sel === ""
   return (
@@ -120,18 +125,34 @@ export function SiteKnowledgePage() {
           {listView && (
             <header className="grid gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold"><Globe className="size-5" />Site knowledge</h1>
+                <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold"><Globe className="size-5" />Site packs</h1>
                 <div className="relative"><Search className="pointer-events-none absolute top-2 left-2 size-3.5 text-muted-foreground" /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search sites" spellCheck={false} className="w-56 rounded-md border bg-background py-1.5 pr-2 pl-7 text-xs" /></div>
-                <Button variant="outline" size="sm" title="Add what a web project's .sqiril folder says about its site (guide and flows)" onClick={async () => { const r = await window.sqiril.packsImportProject(); if (r.ok) { flash(`Added "${r.name}" (${r.flows} flow${r.flows === 1 ? "" : "s"}).`); load() } else if (r.error) flash(r.error, true) }}><FolderInput />Add from a project…</Button>
+                <Button variant="outline" size="sm" title="Add what a web project's .sqiril folder says about its site (guide and flows)" onClick={async () => { const r = await window.sqiril.packsImportProject(); if (r.ok) { flash(`Added "${r.name}" (${r.flows} flow${r.flows === 1 ? "" : "s"}).`); load() } else if (r.error) flash(r.error, true) }}><FolderInput />Add a pack from a project…</Button>
               </div>
-              <p className="text-xs text-muted-foreground">Sqiril learns how each website works while it does tasks for you: tips, flows for jobs you repeat, and shortcuts to pages. It all stays on this computer and nothing is shared. Open a site to read it, fix it, switch it off or delete it.</p>
+              <p className="text-xs text-muted-foreground">Sqiril learns how each website works while it does tasks for you: tips, flows for jobs you repeat, and shortcuts to pages. It all stays on this computer and nothing is shared unless you publish it. Open a site to read it, fix it, switch it off or delete it.</p>
+              <details className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground">How do I create and publish a site pack?</summary>
+                <div className="mt-2 grid gap-2">
+                  <p><b className="text-foreground">What a pack is.</b> One folder per website: a guide (how the site works), flows (step-by-step tasks), shortcuts and optional tests. Sqiril uses the pack whenever it works on that site.</p>
+                  <p><b className="text-foreground">Three ways to get one.</b> (1) Let Sqiril learn it: finish a task on a site and it saves tips and flows by itself. (2) Write one in your web project: a <code>.sqiril</code> folder with <code>site.json</code> (id, name, <code>matches</code> such as <code>https://*.myshop.com/*</code>), <code>GUIDE.md</code>, and <code>flows/*.md</code>, then press "Add a pack from a project…". Sqiril checks it and refuses one that breaks its rules. (3) Open a pack and use its Files tab to edit the files directly.</p>
+                  <p><b className="text-foreground">Publishing it for everyone.</b> Packs you add stay on this computer. To give every Sqiril user your site's pack, run <code>sqiril-copilot test --publish=public</code> in the project. It runs all the tests and, only if every one passes, writes <code>public/.well-known/sqiril.json</code> (use the folder your site serves as is). Deploy that file with your site. Sqiril reads it from <code>https://yoursite/.well-known/sqiril.json</code> when someone uses the Copilot on your site. Development addresses (localhost, *.test) are swapped for your live address, and tests are not published.</p>
+                  <p>A GitHub Action can do the same on every release: set <code>publish: public</code>.</p>
+                </div>
+              </details>
             </header>
           )}
-          {!listView && <div><Button variant="ghost" size="sm" onClick={() => { setSel(""); setOk(""); setErr("") }}><ArrowLeft />All sites</Button></div>}
+          {!listView && <div><Button variant="ghost" size="sm" onClick={() => { setSel(""); setOk(""); setErr("") }}><ArrowLeft />All packs</Button></div>}
           {ok && <p className="rounded-md bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">{ok}</p>}
           {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
 
           {listView && (
+            <nav className="flex gap-1 border-b" role="tablist" aria-label="Site packs">
+              {([["enabled", "Enabled", enabledCount], ["mine", "My Packs", rows.length], ["explore", "Explore", null]] as const).map(([id, label, n]) => (
+                <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`-mb-px border-b-2 px-3 py-2 text-sm ${view === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}{n !== null && <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px]">{n}</span>}</button>
+              ))}
+            </nav>
+          )}
+          {listView && view !== "explore" && (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[1900px]:grid-cols-5">
               {shown.map((x) => {
                 const verified = x.flowInfo.filter((f) => f.source === "learned" && f.status === "verified").length
@@ -160,10 +181,10 @@ export function SiteKnowledgePage() {
                   </div>
                 )
               })}
-              {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? "No site matches your search." : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
+              {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? (filter.trim() ? "No site matches your search." : view === "enabled" ? "No pack is switched on. Turn one on in My Packs." : "No site matches your search.") : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
             </div>
           )}
-          {listView && <SiteGuides filter={filter} />}
+          {listView && view === "explore" && <SiteGuides filter={filter} />}
 
           {cur && (
             <>
@@ -184,6 +205,7 @@ export function SiteKnowledgePage() {
               <p className="-mt-2 text-xs text-muted-foreground">{TABS.find((t) => t.id === tab)?.hint}</p>
               {tab === "overview" && <Overview x={cur} flash={flash} onEditGuide={() => { setParam("file", "GUIDE.md"); setTab("files") }} />}
               {tab === "flows" && <Flows key={cur.path} x={cur} flash={flash} />}
+              {tab === "recordings" && <Recordings key={cur.path} x={cur} flash={flash} onFlows={() => setTab("flows")} />}
               {tab === "shortcuts" && <Shortcuts x={cur} flash={flash} />}
               {tab === "tests" && <Tests x={cur} results={res[cur.path]} testing={testing === cur.path} prog={prog} onRun={() => runTests(cur.path)} onFiles={() => setTab("files")} />}
               {tab === "files" && <Files key={cur.path} x={cur} flash={flash} />}
@@ -267,6 +289,41 @@ function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
         </div>
       ))}
       {!x.flowInfo.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No flows yet. When you ask for a task Sqiril thinks you will repeat, it saves the steps here as a flow with inputs, then uses it the next time.</p>}
+    </section>
+  )
+}
+
+type Rec = { name: string; task: string; start: string; steps: number; created: string }
+const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
+
+function Recordings({ x, flash, onFlows }: { x: SitePack; flash: Flash; onFlows: () => void }) {
+  const [rows, setRows] = useState<Rec[]>([])
+  const [open, setOpen] = useState("")
+  const [text, setText] = useState("")
+  const load = () => rpc<Rec[]>("packs:recordings", x.path).then(setRows).catch(() => {})
+  useEffect(() => { load() }, [x.path])
+  useEffect(() => { if (open) rpc<{ text: string } | null>("recordings:get", open).then((r) => setText(r?.text ?? "")).catch(() => setText("")) }, [open])
+  const toFlow = async (r: Rec) => {
+    const res = await rpc<{ ok: boolean; error?: string; name?: string }>("packs:recordingFlow", x.path, r.name)
+    if (res.ok) { flash(`Saved the flow ${res.name}. Open Flows to read or edit it.`); onFlows() } else flash(res.error || "Could not make a flow.", true)
+  }
+  const del = async (r: Rec) => { if (!window.confirm(`Delete the recording "${r.name}"?`)) return; await rpc("recordings:delete", r.name); if (open === r.name) setOpen(""); load() }
+  return (
+    <section className="grid gap-3">
+      {rows.map((r) => (
+        <div key={r.name} className="grid gap-2 rounded-lg border p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="grid min-w-0 flex-1 gap-0.5 text-left" onClick={() => setOpen(open === r.name ? "" : r.name)}>
+              <span className="truncate font-medium">{r.name}</span><span className="truncate text-xs text-muted-foreground">{r.task}</span>
+            </button>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{r.steps} steps</span>
+            <Button variant="outline" size="sm" onClick={() => toFlow(r)}>Make a flow</Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Delete recording" title="Delete this recording" onClick={() => del(r)}><Trash2 /></Button>
+          </div>
+          {open === r.name && <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{text || "…"}</pre>}
+        </div>
+      ))}
+      {!rows.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No recordings for this site yet. In the side panel, type /record and a task, do it once on this site, then press Done.</p>}
     </section>
   )
 }
