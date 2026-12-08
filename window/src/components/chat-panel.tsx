@@ -255,7 +255,7 @@ const AGENT_LIST: { id: string; name: string; note: string }[] = [
   { id: "general", name: "General", note: "Everyday browsing and questions. The only agent that can run terminal commands; each command and each sensitive action asks you first." },
   { id: "research", name: "Research", note: "Reads several sources, compares them and cites each. Read-only: it has no terminal, file uploads, keyboard form-filling or reminders, and never buys, posts, sends or changes anything." },
   { id: "work", name: "Work", note: "For email, docs, sheets, tickets and dashboards. Double-checks names, dates and amounts, and always asks you before sending, sharing, deleting or changing shared data. No terminal." },
-  { id: "learn", name: "Learn", note: "Learns how to do a task on a site, by watching you do it once or by exploring, then saves a guide so next time needs no help. No terminal, uploads or reminders." },
+  { id: "teach", name: "Teach", note: "You teach it a task on a site by showing it once (or it explores), and it saves a guide so next time needs no help. No terminal, uploads or reminders." },
 ]
 const PROVIDERS: { id: Provider; name: string; note: string }[] = [
   { id: "claude-code", name: "Claude Code", note: "Anthropic" },
@@ -327,7 +327,7 @@ function SubModelPick({ provider, models, disabled }: { provider?: Provider; mod
   )
 }
 
-const BUILTIN = new Set(["remind","remember","research", "work", "learn", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings"]) // a flow command may not take these names
+const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings"]) // a flow command may not take these names
 export function ChatPanel({ provider, models, onClose, pack }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"] }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
   // Sqiril Copilot runs on a coding agent already installed on this computer. If there is none, say so up front.
@@ -340,7 +340,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     return () => window.removeEventListener("focus", check)
   }, [])
   const [goal, setGoal] = useState("")
-  const [agent, setAgentState] = useState<string>(() => { const a = localStorage.getItem("sqiril.agent"); return AGENT_LIST.some((x) => x.id === a) ? a! : "general" })
+  const [agent, setAgentState] = useState<string>(() => { const a0 = localStorage.getItem("sqiril.agent"), a = a0 === "learn" ? "teach" : a0; return AGENT_LIST.some((x) => x.id === a) ? a! : "general" })
   const setAgent = (id: string) => { setAgentState(id); localStorage.setItem("sqiril.agent", id) }
   const agentName = AGENT_LIST.find((x) => x.id === agent)?.name ?? "General"
   const [rec, setRec] = useState<{ task?: string } | null>(null) // the agent asked the user to show it something
@@ -451,7 +451,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
 
   const commands: { name: string; hint: string; info?: string; run: (arg: string) => void | Promise<void> }[] = [
     ...AGENT_LIST.map((a) => ({ name: a.id, hint: `/${a.id} [task]: switch to the ${a.name} agent (${a.note.toLowerCase()}); with a task, run it now`, info: `Switches this chat to the ${a.name} agent: ${a.note}. Add a task to run it straight away, e.g. /${a.id} ${a.id === "research" ? "best budget laptops 2026" : a.id === "work" ? "open my calendar and list tomorrow" : a.id === "learn" ? "how to export a report on this site" : "find the pricing page"}.`, run: (t: string) => { setAgent(a.id); if (t) start(`/${a.id} ${t}`, t, historyOf(), a.id); else say(`Switched to the ${a.name} agent.`) } })),
-    { name: "record", hint: "/record <what to record>: the Learn agent asks you to show it once, then learns it", info: "Switches to the Learn agent. It asks you to do the task once while Sqiril records your clicks, keys and scrolling on the page (passwords are never recorded), checks the recording by replaying it, then saves a short guide. Example: /record change a cell in this sheet.", run: (t) => { if (!t) return say("Usage: /record <what you will show me>, for example /record how I add a row to this sheet"); setAgent("learn"); start(`/record ${t}`, `Learn this by watching the user do it: ${t}. Call ask_user_to_record with that task, then check it by replaying, then save what you learned.`, historyOf(), "learn") } },
+    { name: "record", hint: "/record <what to record>: the Teach agent asks you to show it once, then saves it", info: "Switches to the Teach agent. It asks you to do the task once while Sqiril records your clicks, keys and scrolling on the page (passwords are never recorded), checks the recording by replaying it, then saves a short guide. Example: /record change a cell in this sheet.", run: (t) => { if (!t) return say("Usage: /record <what you will show me>, for example /record how I add a row to this sheet"); setAgent("learn"); start(`/record ${t}`, `Learn this by watching the user do it: ${t}. Call ask_user_to_record with that task, then check it by replaying, then save what you learned.`, historyOf(), "learn") } },
     { name: "remind", hint: "/remind <hourly|daily|weekly> <task>: remind me to do something; /remind list, /remind remove <number>", info: "Sets a repeating reminder. When it is due Sqiril notifies you and shows a Run button; one click starts the Copilot on it. It never runs by itself. Example: /remind daily check the price on https://example.com/item. /remind list shows them, /remind remove 2 deletes the second.", run: async (a) => {
       const list = await window.sqiril.scheduleList()
       const t = a.trim()

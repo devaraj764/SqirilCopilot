@@ -38,7 +38,7 @@ function lines(stream, onLine) {
 }
 
 export async function runCli({ provider, model, goal, history = [], page, emit, confirm, signal, persona = '', deny = [] }) {
-  const SYS = persona ? `${SYSTEM}\n\n${persona}` : SYSTEM; // the chosen agent's focus (Research, Work, Learn) goes after the base prompt
+  const SYS = persona ? `${SYSTEM}\n\n${persona}` : SYSTEM; // the chosen agent's focus (Research, Work, Teach) goes after the base prompt
   await pathReady(); // right after start-up the terminal's PATH may still be being read (shell-path.js)
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-'));
   const server = await startMcpServer({ page, confirm, emit, deny });
