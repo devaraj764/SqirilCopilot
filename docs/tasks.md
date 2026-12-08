@@ -22,7 +22,7 @@ Legend: [x] done and tested, [~] built but not fully tested, [ ] not started.
 ## 2. Chat that does real work
 - [x] Move the agent runner (claude, codex, agy, opencode CLIs) into the core (`core/lib/cli-agent.js`, `core/agent-run.js`; tested with Claude Code)
 - [x] Move the MCP tool server into the core (`core/lib/mcp-server.js`, `tools.js`)
-- [~] Page tools run on the extension through Chrome's debugger (`core/lib/chrome-wc.js`); tested against headless Chrome with a stand-in extension, not yet the real extension. Frames, recorder, test runner, background watchers still stubbed
+- [~] Page tools run on the extension through Chrome's debugger (`core/lib/chrome-wc.js`); tested against headless Chrome with a stand-in extension, not yet the real extension. Frames (same-site and cross-site), the markdown test runner (`webtest.js`: device emulation, faked responses, accessibility, visual checks), background watchers and reminders are ported and tested the same way
 - [ ] Chat history, sessions and attachments stored by the core
 - [ ] Approvals: one pending approval shows in the window and the side panel, and closes in both when answered
 - [ ] Attachments: window keeps native file dialogs; side panel uploads bytes (no real file path in a web page)
@@ -61,3 +61,11 @@ Legend: [x] done and tested, [~] built but not fully tested, [ ] not started.
 - Does Google accept the session, with no extra checks, when the agent acts in your real Chrome? (task 0)
 - Electron or Tauri for the window, after measuring idle memory
 - Which SqirilBrowser features that depend on its own tabs (private tabs, tracker bar, health bar) get a Chrome equivalent, and which are dropped
+
+## 7. Ported from SqirilBrowser (December 2026)
+- [x] Iframes in snapshots, also frames from other sites (own debugger session)
+- [x] Page watchers: the extension reads the page in a background tab; a Chrome notification when the condition becomes true. Reminders notify the same way
+- [x] Test runner: `test_run` and friends over MCP, `sqiril-copilot test [path] --report --junit --publish`, site tests (`packs:test`)
+- [x] Outside agents: MCP endpoint on port 17872 (off until turned on), one-click install for Claude Code, Codex, Antigravity and OpenCode, plus the testing skill (Setup, Connect agents)
+- [x] Move data by file, update check (npm), problem reports (Setup, Updates and data)
+- [ ] Not ported on purpose: tabs, bookmarks, history, downloads, passwords, autofill, profiles, zoom (Chrome does these)

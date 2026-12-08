@@ -48,6 +48,28 @@ export function createRunner({ callExt, broadcast }) {
   return {
     page,
     browser,
+    /** What the MCP endpoint for outside agents needs: the page tools, the approval dialog, and the chat's activity line. */
+    mcpContext: () => ({ page, confirm, emit: (kind, text) => send({ kind, text }) }),
+    /** One task with no learning afterwards, for site tests. Resolves { answer, error, flows, url, text }. */
+    async runTask(goal, { start = '', agentId = 'general' } = {}) {
+      if (current) throw new Error('Sqiril Copilot is busy. Wait for the current task to finish.');
+      const cfg = settings.load(), provider = cfg.provider;
+      if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
+      const ctrl = new AbortController();
+      current = { ctrl };
+      page.startRun(); clearNotes(); siteKnowledge.resetReads();
+      let answer = '', error = '';
+      const emit = (kind, text) => { if (kind === 'final') answer = text; else if (kind === 'error') error = text; if (kind !== 'usage') send({ kind, text }); };
+      try {
+        await browser.sync();
+        if (start) { if (browser.current == null) await browser.newTab(start); else await page.navigate(start); await page.waitForLoad(); }
+        await runCli({ provider, model: cfg.models?.[provider], goal, history: [], page, emit, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)) });
+      } catch (e) { error = error || String(e.message || e); }
+      finally { current = null; callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
+      let url = '', text = '';
+      try { await browser.sync(); url = page.wc.getURL(); text = (await page.pageText(page.wc).catch(() => ({ text: '' }))).text || ''; } catch { /* no tab */ }
+      return { answer, error, flows: siteKnowledge.flowsRead(), url, text };
+    },
     async rateDown() {
       const r = lastRun; lastRun = null;
       if (!r) return;

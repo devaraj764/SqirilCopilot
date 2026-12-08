@@ -12,8 +12,13 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createRunner } from "./agent-run.js";
 import { createRpc } from "./rpc.js";
+import * as watch from "./lib/watch.js";
+import * as settings from "./lib/settings.js";
+import { startMcpServer } from "./lib/mcp-server.js";
+import * as schedule from "./lib/schedule.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
+export const MCP_PORT = Number(process.env.SQIRIL_MCP_PORT || PORT + 1); // for outside agents, when the user turns it on
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(HERE, "..", "window", "dist");
 const OLD_PANEL = path.join(HERE, "..", "window", "panel.html");
@@ -83,17 +88,43 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
   const status = () => ({ type: "status", extension: !!ext });
 
   // Calls from inside the core (the agent's page tools) to the extension.
-  const callExt = (method, params = {}) =>
+  const callExt = (method, params = {}, ms = 30000) =>
     new Promise((resolve, reject) => {
       if (!ext) return reject(new Error("Chrome extension is not connected"));
       const id = ++seq;
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("timed out")); }, 30000);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("timed out")); }, ms);
       pending.set(id, { resolve, reject, timer });
       send(ext, { id, method, params });
     });
   const runner = createRunner({ callExt, broadcast });
   const push = (ch, data) => broadcast({ type: "push", ch, data });
-  const rpc = createRpc({ runner, push });
+  // The MCP endpoint for outside agents (Claude Code, Codex...): off until the user turns it on. Same secret as the pairing token.
+  let external = null;
+  const connect = {
+    info: () => ({ enabled: !!external, url: external?.url ?? "", token: external?.token ?? "" }),
+    async set(on) {
+      if (on && !external) external = await startMcpServer({ ...runner.mcpContext(), dev: true, port: MCP_PORT, token });
+      else if (!on && external) { await external.close(); external = null; }
+      await settings.save({ allowExternal: !!on });
+      return connect.info();
+    },
+  };
+  if (settings.load().allowExternal) connect.set(true).catch((e) => log("MCP endpoint: " + e.message));
+  const rpc = createRpc({ runner, push, callExt, extConnected: () => !!ext, port, connect });
+
+  // Page watchers and reminders: checked every half minute while Chrome is connected. A change shows as a Chrome notification.
+  watch.setReader(async (url, selector) => (await callExt("page.readBackground", { url, selector }, 60000)).text);
+  const notify = (title, message) => { callExt("notify", { title, message }).catch(() => {}); push("notice", { title, message }); };
+  const told = new Map(); // reminder id -> the due time already announced
+  const tick = async () => {
+    if (!ext) return;
+    try {
+      await watch.runDue(null, (w, msg) => { notify(w.title || "Page watcher", msg); push("watch:changed"); });
+      for (const t of schedule.due()) if (told.get(t.id) !== t.next) { told.set(t.id, t.next); notify("Reminder", t.goal); push("schedule:changed"); }
+    } catch { /* tried again next time */ }
+  };
+  const ticker = setInterval(tick, 30000);
+  ticker.unref();
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
@@ -178,6 +209,8 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
         port,
         token,
         close: () => {
+          clearInterval(ticker);
+          external?.close();
           wss.clients.forEach((c) => c.terminate());
           server.close();
         },

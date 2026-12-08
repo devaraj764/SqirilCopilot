@@ -55,9 +55,15 @@ const READ = (selector) => `new Promise((done) => {
   look();
 })`;
 
-/** Background reading needs a hidden tab through the extension: not built yet. */
-export async function readPage() { throw new Error('Background page checks are not available in Sqiril Copilot yet.'); }
+/** The core gives this a function that reads a page through the extension: (url, selector) -> text or null. */
+let reader = null;
+export const setReader = (fn) => { reader = fn; };
+async function readPage(w) {
+  if (!reader) throw new Error('Chrome is not connected.');
+  return reader(w.url, w.selector);
+}
 
+let running = false;
 export async function runDue(ses, notify) {
   if (running) return;
   running = true;

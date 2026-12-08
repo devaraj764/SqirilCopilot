@@ -24,8 +24,13 @@ import * as watch from "./lib/watch.js";
 import * as recorder from "./lib/recorder.js";
 import { tidy, enrichPage } from "./lib/learn.js";
 import { ask } from "./lib/llm.js";
+import { runHealth } from "./health.js";
 import { installAgent } from "./lib/agent-install.js";
 import { lastRecalled } from "./lib/agent.js";
+import * as skill from "./lib/skill.js";
+import * as transfer from "./lib/transfer.js";
+import * as problems from "./lib/problems.js";
+import * as update from "./lib/update.js";
 
 const SEL_LANGS = ["English", "Hindi", "Telugu", "Tamil", "Spanish", "French", "German", "Japanese", "Chinese", "Arabic"];
 const tryIt = (f) => { try { const r = f(); return { ok: true, ...(r && typeof r === "object" ? r : { id: r }) }; } catch (e) { return { ok: false, error: e.message }; } };
@@ -45,7 +50,7 @@ const version = (cmd) =>
     execFile(r.cmd, r.args, { timeout: 6000, env: envFor(r) }, (err, out) => res(err ? null : String(out).trim().split("\n")[0] || "installed"));
   }));
 
-export function createRpc({ runner, push }) {
+export function createRpc({ runner, push, callExt = async () => { throw new Error("no extension"); }, extConnected = () => false, port = 17871, connect = { info: () => ({ enabled: false, url: "", token: "" }), set: async () => { throw new Error("not available"); } } }) {
   // A page saved to the Brain gets a summary and keywords in the background, so related wording still finds it.
   kb.hooks.pageSaved = async (id) => { const cfg = settings.load(); if (cfg.learnFromChats !== false) await enrichPage(id, { settings: cfg }).catch(() => {}); };
   recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
@@ -106,6 +111,10 @@ export function createRpc({ runner, push }) {
         return text?.trim() ? { ok: true, summary: text.trim() } : { ok: false, error: "The AI returned nothing" };
       } catch (e) { return fail(e); }
     },
+    "health:check": async () => runHealth({
+      extConnected, callExt, port,
+      detect: async () => Object.fromEntries(await Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => [id, await version(p.cmd)]))),
+    }),
     "agent:install": (id) => installAgent(id),
     // memory graph (Brain)
     "mem:entities": () => mem.entities(),
@@ -194,7 +203,62 @@ export function createRpc({ runner, push }) {
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},
     "packs:importProject": (dir) => { if (!dir) return { ok: false }; try { const r = { ok: true, ...siteKnowledge.importProject(String(dir)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
-    "packs:test": () => ({ ok: false, error: "Running site tests is not available in Sqiril Copilot yet." }),
+    // Site tests (tests/*.yml in a pack): the agent does the goal on the page, then the expectations are checked. Progress is pushed.
+    "packs:test": async (p) => {
+      const pack = siteKnowledge.list().find((x) => x.path === String(p));
+      const list = pack ? siteKnowledge.readTests(pack.path) : [];
+      if (!list.length) return { ok: false, error: "This pack has no tests. Add tests/*.yml with a goal and an expect block." };
+      if (runner.busy()) return { ok: false, error: "Sqiril Copilot is busy. Wait for the current task to finish." };
+      const results = [];
+      for (const t of list) {
+        const r = { name: t.name, pass: false, checks: [], answer: "", flows: [] };
+        try {
+          if (!t.goal) throw new Error('missing "goal:"');
+          const out = await runner.runTask(t.goal, { start: t.start });
+          r.answer = out.answer; r.flows = out.flows;
+          if (out.error) throw new Error(out.error);
+          const chk = (label, ok) => r.checks.push({ label, ok });
+          const ex = t.expect;
+          if (ex.url_contains) chk(`URL contains "${ex.url_contains}"`, out.url.includes(ex.url_contains));
+          if (ex.text_contains) chk(`page shows "${ex.text_contains}"`, out.text.toLowerCase().includes(ex.text_contains.toLowerCase()));
+          if (ex.answer_contains) chk(`answer mentions "${ex.answer_contains}"`, r.answer.toLowerCase().includes(ex.answer_contains.toLowerCase()));
+          if (ex.flow_read) chk(`read flow "${ex.flow_read}"`, r.flows.includes(ex.flow_read));
+          if (!r.checks.length) chk("finished without errors", true);
+          r.pass = r.checks.every((c) => c.ok);
+        } catch (e) { r.checks.push({ label: String(e.message || e), ok: false }); }
+        results.push(r);
+        push("packs:testProgress", { done: results.length, total: list.length });
+      }
+      return { ok: true, results };
+    },
+    // outside agents (Claude Code, Codex...) driving Chrome through the core's MCP endpoint
+    "connect:get": () => connect.info(),
+    "connect:set": (on) => connect.set(!!on),
+    "skill:text": () => skill.SKILL,
+    "skill:install": (id) => tryIt(() => ({ path: skill.installSkill(String(id)) })),
+    "mcp:status": () => skill.mcpStatus(),
+    "mcp:spec": () => null,
+    "mcp:install": async (id) => { try { const c = await connect.set(true); return { ok: true, path: await skill.installMcp(String(id), c) }; } catch (e) { return fail(e); } },
+    "mcp:remove": async (id) => { try { await skill.removeMcp(String(id)); return { ok: true }; } catch (e) { return fail(e); } },
+    // move data by file: the control panel saves and reads the file itself
+    "data:export": () => { try { const d = transfer.exportAll(); return { ok: true, data: d, knowledge: d.knowledge.length + d.entities.length + d.relations.length }; } catch (e) { return fail(e); } },
+    "data:import": (d) => { try { return { ok: true, ...transfer.importAll(d) }; } catch (e) { return fail(e); } },
+    "kb:export": (id) => {
+      const e = kb.get(id);
+      if (!e || !["doc", "data", "page"].includes(e.kind)) return { ok: false, error: "Cannot save this item as a file" };
+      const base = e.title.replace(/[^\w .()-]+/g, "_").trim().slice(0, 100) || "note";
+      return { ok: true, name: e.kind === "doc" || /\.\w{1,5}$/.test(base) ? base : base + ".md", content: e.kind === "page" ? `# ${e.title}\n\n${e.url}\n\n${e.content}` : e.content };
+    },
+    // updates (npm) and problem reports (kept here, sent nowhere)
+    "update:get": () => update.get(),
+    "update:check": () => update.check(),
+    "problems:get": () => problems.view(),
+    "problems:clear": () => { problems.clear(); },
+    "problems:url": (note) => problems.reportUrl(String(note || "").slice(0, 2000)),
+    "problems:ui": (message, stack) => { problems.record("Error in the control panel", String(message || ""), String(stack || "")); },
+    // the control panel asks the chat to do something, or to open an earlier chat
+    "sqiril:ask": (shown) => { if (typeof shown === "string" && shown.trim()) { const t = shown.trim().slice(0, 500); push("chat:ask", { shown: t, task: t }); } },
+    "chat:resume": (id) => { push("chat:open", String(id)); },
     // history
     "chats:list": () => chats.list(),
     "chats:search": (q) => (String(q || "").trim() ? chats.search(String(q).trim().slice(0, 200)) : chats.list()),

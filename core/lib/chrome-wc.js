@@ -40,9 +40,11 @@ export class ChromeWc {
     this.session = { fetch: (url, opts) => fetch(url, opts) };
     this.navigationHistory = { canGoBack: () => this.canBack, goBack: () => this.cmd('Page.getNavigationHistory').then((h) => h.currentIndex > 0 && this.cmd('Page.navigateToHistoryEntry', { entryId: h.entries[h.currentIndex - 1].id })) };
     this.canBack = true;
-    // Like Electron: the main frame is the first of its own subtree. Frames inside the page are not listed yet.
+    // Like Electron: the main frame is the first of its own subtree. Frames inside the page are filled in by refreshFrames().
     const main = { get url() { return self.state.url; }, executeJavaScript: (c) => self.executeJavaScript(c), framesInSubtree: [] };
     main.framesInSubtree.push(main);
+    this.frameWorlds = new Map(); // frame id -> isolated world, reused between scripts
+    this.oopifs = new Map(); // debugger session -> address, for frames that run in their own process
     this.mainFrame = main;
     // What the upload code expects of Electron's debugger. The extension already holds the debugger session for this tab.
     this.debugger = {
@@ -57,7 +59,57 @@ export class ChromeWc {
   async refresh() {
     const t = await this.ext.call('tabs.get', { tabId: this.tabId });
     this.state = { url: t.url || '', title: t.title || '', loading: t.status === 'loading' };
+    await this.refreshFrames().catch(() => {});
     return this.state;
+  }
+  /** List the frames inside the page (embedded sign-in, payment and form widgets) so snapshots can number their elements. */
+  async refreshFrames() {
+    if (!this.autoAttach) {
+      // Frames from another site live in their own process and get a debugger session of their own: the extension reports them as they attach.
+      this.autoAttach = true;
+      this.on('cdp', (method, params, sid) => {
+        if (sid) return;
+        if (method === 'Target.attachedToTarget' && params.targetInfo?.type === 'iframe') this.oopifs.set(params.sessionId, params.targetInfo.url);
+        if (method === 'Target.detachedFromTarget') this.oopifs.delete(params.sessionId);
+      });
+      await this.cmd('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const { frameTree } = await this.cmd('Page.getFrameTree');
+    const out = [];
+    const walk = (n) => { for (const c of n.childFrames || []) { out.push(c.frame); walk(c); } };
+    walk(frameTree);
+    const frames = out.filter((f) => /^https?:|^about:srcdoc/.test(f.url || '')).map((f) => ({ url: f.url, executeJavaScript: (code) => this.inFrameWorld(f, code) }));
+    for (const [sid, url] of this.oopifs) frames.push({ url, executeJavaScript: (code) => this.evalIn(code, undefined, sid) });
+    this.mainFrame.framesInSubtree.length = 0;
+    this.mainFrame.framesInSubtree.push(this.mainFrame, ...frames);
+    for (const id of [...this.frameWorlds.keys()]) if (!out.some((f) => f.id === id)) this.frameWorlds.delete(id);
+  }
+  async evalIn(code, contextId, sessionId) {
+    await this.q;
+    const r = await this.cmd('Runtime.evaluate', { expression: String(code), awaitPromise: true, returnByValue: true, userGesture: true, ...(contextId ? { contextId } : {}) }, sessionId);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'script failed');
+    return r.result?.value;
+  }
+  /** Run a script in a frame of this page (an isolated world: the page's own DOM, not its script variables). */
+  async inFrameWorld(f, code) {
+    let ctx = this.frameWorlds.get(f.id);
+    if (!ctx) this.frameWorlds.set(f.id, (ctx = (await this.cmd('Page.createIsolatedWorld', { frameId: f.id, worldName: 'sqiril' })).executionContextId));
+    try { return await this.evalIn(code, ctx); } catch (e) { this.frameWorlds.delete(f.id); throw e; }
+  }
+  /** Only the address, title and loading flag (cheap: the tests poll it). */
+  async refreshState() {
+    const t = await this.ext.call('tabs.get', { tabId: this.tabId });
+    this.state = { url: t.url || '', title: t.title || '', loading: t.status === 'loading' };
+    return this.state;
+  }
+  async reload(ignoreCache = false) { await this.q; await this.cmd('Page.reload', { ignoreCache }); this.state.loading = true; }
+  /** A script in a world of its own on the main frame: the page's scripts never see it (used for the accessibility check). */
+  async executeIsolated(code) {
+    await this.q;
+    const { frameTree } = await this.cmd('Page.getFrameTree');
+    const { executionContextId } = await this.cmd('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'sqiril-axe' });
+    return this.evalIn(code, executionContextId);
   }
   getURL() { return this.state.url; }
   getTitle() { return this.state.title; }

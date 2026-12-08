@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Paperclip, Brain, Check, ChevronRight, Copy, History, Map as MapIcon, MessageSquare, Package, Plus, ShieldQuestion, Sparkles, Square, Terminal, ThumbsDown, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
+import { LayoutDashboard, ArrowDown, ArrowUp, Paperclip, Brain, Check, ChevronRight, Copy, History, Map as MapIcon, MessageSquare, Package, Plus, ShieldQuestion, Sparkles, Square, Terminal, ThumbsDown, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
 import { fmtCost, fmtTokens } from "@/lib/usage"
@@ -574,6 +574,10 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
           className={cn("grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", showHistory && "bg-muted text-foreground")}>
           <History className="size-4" />
         </button></Tip>
+        {location.protocol === "chrome-extension:" && <Tip label="Open the control panel"><button type="button" aria-label="Open the control panel" onClick={() => window.sqiril.openApp("welcome")}
+          className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+          <LayoutDashboard className="size-4" />
+        </button></Tip>}
         {onClose && <Tip label="Close chat (the task keeps running)"><button type="button" aria-label="Close chat" onClick={onClose}
           className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
           <X className="size-4" />

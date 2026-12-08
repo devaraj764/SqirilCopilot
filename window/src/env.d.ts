@@ -53,7 +53,8 @@ export interface UpdateState {
   total: number
   error: string
   checked: number
-  kind: '' | 'setup' | 'appimage' | 'deb' | 'dmg'
+  kind: '' | 'setup' | 'appimage' | 'deb' | 'dmg' | 'npm'
+  command?: string
   canInstall: boolean
 }
 export interface SqirilApi {

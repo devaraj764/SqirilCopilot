@@ -20,7 +20,7 @@ import * as myfiles from './myfiles.js';
 import { uploadFile } from './upload.js';
 import { killTree } from './bin.js';
 
-export const shotsDir = () => path.join(app.getPath('pictures'), 'Sqiril Browser');
+export const shotsDir = () => path.join(app.getPath('pictures'), 'Sqiril Copilot');
 
 export const TOOLS = [
   { name: 'navigate', description: 'Load a URL in the active tab.', input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },

@@ -46,7 +46,7 @@ export const sqiril = {
   kbSavePage: () => invoke('kb:savePage'),
   kbTidy: () => invoke('kb:tidy'),
   kbGet: (id) => invoke('kb:get', id),
-  kbExport: (id) => invoke('kb:export', id),
+  kbExport: async (id) => { const r = await invoke('kb:export', id); if (!r?.ok) return r; saveFile(r.name, r.content, 'text/plain'); return { ok: true, path: r.name + ' (in your downloads)' } },
   compactChat: (h) => invoke('chat:compact', h),
   usageGet: () => invoke('usage:get'),
   usageReset: () => invoke('usage:reset'),
@@ -152,7 +152,7 @@ export const sqiril = {
   updateGet: () => invoke('update:get'),
   problemsGet: () => invoke('problems:get'),
   problemsClear: () => send('problems:clear'),
-  problemsReport: (note) => send('problems:report', note),
+  problemsReport: async (note) => { const u = await invoke('problems:url', note); if (u) window.open(u, '_blank', 'noopener') },
   problemUi: (message, stack) => send('problems:ui', message, stack),
   updateCheck: () => invoke('update:check'),
   updateDownload: () => invoke('update:download'),
@@ -225,8 +225,13 @@ export const sqiril = {
   siteResetPerm: (p) => send('site:resetPerm', p),
   extAdd: () => invoke('ext:add'),
   extRemove: (p) => send('ext:remove', p),
-  dataExport: () => invoke('data:export'),
-  dataImport: () => invoke('data:import'),
+  dataExport: async () => { const r = await invoke('data:export'); if (!r?.ok) return r; saveFile('sqiril-export.json', JSON.stringify(r.data), 'application/json'); return { ok: true, knowledge: r.knowledge } },
+  dataImport: async () => {
+    const f = await pickFile('.json,application/json')
+    if (!f) return { ok: false }
+    if (f.size > 50 * 1024 * 1024) return { ok: false, error: 'File is too large' }
+    try { return await invoke('data:import', JSON.parse(await f.text())) } catch (e) { return { ok: false, error: String(e.message || e) } }
+  },
   zoomReset: () => send('zoom:reset'),
   onPwPending: (cb) => on('pw:pending', cb),
   pwResolve: (how) => send('pw:resolve', how),
@@ -239,12 +244,15 @@ export const sqiril = {
 }
 
 // Things that were native windows or dialogs in SqirilBrowser. In Copilot the page opens in Chrome, the control panel is a web page.
-const PAGES = { settings: "settings", knowledge: "brain", packs: "packs", usage: "usage", files: "files" }
+const PAGES = { welcome: "overview", settings: "settings", knowledge: "brain", packs: "packs", usage: "usage", files: "files" }
 const openControl = (name) => {
   const page = PAGES[String(name).split("#")[0]] ?? "overview"
   if (location.protocol === "chrome-extension:") { window.open("http://127.0.0.1:17871/?page=" + page, "_blank"); return }
   history.pushState(null, "", "?page=" + page); window.dispatchEvent(new PopStateEvent("popstate"))
 }
+// A file the control panel hands to the browser's downloads, and a file the user picks (the core never opens file dialogs).
+const saveFile = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000) }
+const pickFile = (accept) => new Promise((ok) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => ok(i.files?.[0] ?? null); i.oncancel = () => ok(null); i.click() })
 const toB64 = (f) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => bad(r.error); r.readAsDataURL(f) })
 const uploadFiles = async (files) => {
   const list = [...files]

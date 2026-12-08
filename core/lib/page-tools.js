@@ -221,7 +221,7 @@ export class PageTools {
 
   async newTab(url) {
     if (/^sqiril:/i.test(url || '')) throw new Error('sqiril:// pages cannot be opened by the AI');
-    this.browser.newTab(url && (/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url));
+    await this.browser.newTab(url && (/^[a-z]+:\/\//i.test(url) ? url : 'https://' + url));
     return 'Opened a new tab (now active)';
   }
 
@@ -318,7 +318,7 @@ export class PageTools {
     if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs are allowed');
     this.note(`go to ${this.hostOf(url)}`, url);
     this.record({ do: 'goto', url });
-    if (this.browser.isBlank?.() || this.browser.isInternal?.()) { this.browser.newTab(url); return `Navigated to ${url}`; } // from the blank new tab or a Sqiril page (onboarding, settings): open the address in a real tab
+    if (this.browser.isBlank?.() || this.browser.isInternal?.()) { await this.browser.newTab(url); return `Navigated to ${url}`; } // from the blank new tab or a Sqiril page (onboarding, settings): open the address in a real tab
     await this.wc.loadURL(url).catch(() => {}); // did-fail-load is reported via snapshot state
     return `Navigated to ${url}`;
   }

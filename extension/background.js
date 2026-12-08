@@ -107,7 +107,7 @@ async function cdp(tabId, method, params, sessionId) {
   return chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params || {});
 }
 // A few debugger events the core needs: the file chooser a page opens, and frames that get their own session (for uploads).
-const FORWARD = new Set(["Page.fileChooserOpened", "Target.attachedToTarget", "Target.detachedFromTarget"]);
+const FORWARD = new Set(["Page.fileChooserOpened", "Target.attachedToTarget", "Target.detachedFromTarget", "Fetch.requestPaused"]);
 const dev = (m) => ws?.readyState === 1 && ws.send(JSON.stringify({ type: "dev-event", ...m }));
 const argText = (a) => (a.value !== undefined ? (typeof a.value === "string" ? a.value : JSON.stringify(a.value)) : a.description || a.type);
 chrome.debugger.onEvent.addListener((src, method, p) => {
@@ -124,10 +124,16 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
   if (!FORWARD.has(method) || ws?.readyState !== 1) return;
   ws.send(JSON.stringify({ type: "cdp-event", tabId: src.tabId, sessionId: src.sessionId, method, params: p }));
 });
+chrome.notifications?.onClicked.addListener((id) => { chrome.notifications.clear(id); chrome.windows.getCurrent().then((w) => chrome.sidePanel.open({ windowId: w.id })).catch(() => {}); });
 chrome.debugger.onDetach.addListener((src) => attached.delete(src.tabId));
 chrome.tabs.onRemoved.addListener((id) => attached.delete(id));
 
 const methods = {
+  // What the core shows on its Setup page.
+  async "ext.info"() {
+    const mf = chrome.runtime.getManifest();
+    return { version: mf.version, permissions: mf.permissions, userAgent: navigator.userAgent, methods: Object.keys(methods), attached: attached.size, silentBar: false };
+  },
   async "debug.release"({ tabId }) { await release(tabId ?? null); return { ok: true }; },
   async "cdp"({ tabId, method, params, sessionId }) {
     return cdp(tabId, method, params, sessionId);
@@ -172,6 +178,24 @@ const methods = {
     await requireAllowed(tabId);
     await chrome.tabs.update(tabId, { url });
     await waitLoaded(tabId);
+    return { ok: true };
+  },
+  // Read a page in a tab nobody sees: for watchers. The tab is closed again. Not allowed to the agent, and no debugger is attached.
+  async "page.readBackground"({ url, selector }) {
+    if (!/^https?:\/\//i.test(url || "")) throw new Error("only web pages can be read");
+    const tab = await chrome.tabs.create({ url, active: false });
+    try {
+      await waitLoaded(tab.id, 30000);
+      const r = await run(tab.id, (sel) => new Promise((done) => {
+        const end = Date.now() + 10000;
+        const look = () => { const el = sel ? document.querySelector(sel) : document.body; const t = el && (el.innerText || el.textContent || "").trim(); if (t || Date.now() > end) done(el ? t || "" : null); else setTimeout(look, 500); };
+        look();
+      }), [selector || ""]);
+      return { text: r };
+    } finally { chrome.tabs.remove(tab.id).catch(() => {}); }
+  },
+  async "notify"({ title, message }) {
+    await chrome.notifications.create({ type: "basic", iconUrl: "icons/icon-128.png", title: String(title || "Sqiril Copilot").slice(0, 100), message: String(message || "").slice(0, 300) });
     return { ok: true };
   },
   async "page.read"({ tabId }) {

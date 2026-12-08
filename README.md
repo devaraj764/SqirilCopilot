@@ -1,5 +1,15 @@
 # Sqiril Copilot
 
+## Install (npm)
+
+```sh
+npm install -g sqiril-copilot   # or: npx sqiril-copilot
+sqiril-copilot
+```
+
+Starts the core and opens the control panel on an install guide (first run). The Chrome extension is copied to `~/.sqiril-copilot/extension`; load that folder from `chrome://extensions` (Developer mode → Load unpacked). `sqiril-copilot extension` prints the path. Needs Node 24+.
+
+
 **Motto: Your AI does the work, in the browser you already use.**
 
 Sibling of SqirilBrowser. No built-in browser: it drives your real Chrome, where your Google sign-ins already work.

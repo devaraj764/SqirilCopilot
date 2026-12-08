@@ -42,12 +42,12 @@ class Core {
     if (this.ws && this.ws.readyState <= 1) return // already connecting or open
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ui?token=${encodeURIComponent(token)}`)
     this.ws = ws
-    ws.onopen = () => { this.connected = true; this.problem = ""; this.emit({ type: "core", connected: true }) }
+    ws.onopen = () => { this.connected = true; this.problem = ""; for (const t of this.outbox.splice(0)) ws.send(t); this.emit({ type: "core", connected: true }) }
     ws.onclose = (e) => {
       if (e.code === 4001) this.problem = "The pairing token does not match the Sqiril app."
       this.connected = false; this.extension = false
       this.emit({ type: "core", connected: false })
-      this.waiting.forEach((w) => w.bad(new Error("core disconnected"))); this.waiting.clear()
+      this.waiting.forEach((w) => w.bad(new Error("core disconnected"))); this.waiting.clear(); this.outbox = []
       setTimeout(() => this.open(), 1500)
     }
     ws.onmessage = (e) => {
@@ -73,7 +73,13 @@ class Core {
   }
   private emit(m: Msg) { this.listeners.forEach((l) => l(m)) }
   on(fn: Listener) { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
-  send(m: Msg) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)) }
+  /** Messages sent before the socket is open wait here and go out as soon as it opens. */
+  private outbox: string[] = []
+  send(m: Msg) {
+    const text = JSON.stringify(m)
+    if (this.ws?.readyState === 1) this.ws.send(text)
+    else if (this.outbox.length < 200) this.outbox.push(text)
+  }
   /** A SqirilBrowser-style IPC call: same channel names as its main process. */
   rpc(ch: string, args: unknown[], wantReply: boolean): Promise<unknown> {
     if (!wantReply) { this.send({ type: "rpc", ch, args }); return Promise.resolve() }
