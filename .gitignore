@@ -1,3 +1,16 @@
 node_modules/
 window/dist/
 extension/panel/
+.env
+.env.*
+*.log
+.DS_Store
+*.tgz
+.claude/
+.vscode/
+.idea/
+coverage/
+dist/
+build/
+.cache/
+.tmp/
