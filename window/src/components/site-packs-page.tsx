@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { PackIcon, Switch } from "@/components/pack-icon"
 import { core } from "@/lib/core"
-import type { FlowInfo, PackTestResult, ShortcutInfo, SiteGuide, SitePack } from "@/env"
+import type { FlowInfo, PackTestResult, ShortcutInfo, SitePack } from "@/env"
 
 type Tab = "overview" | "flows" | "recordings" | "shortcuts" | "tests" | "files"
 type FileRow = { path: string; size: number; editable: boolean }
@@ -44,7 +44,6 @@ export function SiteKnowledgePage() {
   const [sel, setSel] = useState("") // site folder path, "" = the list
   const [tab, setTab] = useState<Tab>("overview")
   const [filter, setFilter] = useState("")
-  const [view, setView] = useState<"mine" | "explore">("mine")
   const [ok, setOk] = useState("")
   const [err, setErr] = useState("")
   const [res, setRes] = useState<Record<string, PackTestResult[]>>({})
@@ -112,9 +111,8 @@ export function SiteKnowledgePage() {
 
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase()
-    const base = rows
-    return f ? base.filter((r) => `${r.name} ${r.host} ${r.flows.join(" ")}`.toLowerCase().includes(f)) : base
-  }, [rows, filter, view])
+    return f ? rows.filter((r) => `${r.name} ${r.host} ${r.flows.join(" ")}`.toLowerCase().includes(f)) : rows
+  }, [rows, filter])
 
   const listView = sel === ""
   return (
@@ -145,13 +143,6 @@ export function SiteKnowledgePage() {
           {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
 
           {listView && (
-            <nav className="flex gap-1 border-b" role="tablist" aria-label="Site packs">
-              {([["mine", "My Packs", rows.length], ["explore", "Explore", null]] as const).map(([id, label, n]) => (
-                <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`-mb-px border-b-2 px-3 py-2 text-sm ${view === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}{n !== null && <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px]">{n}</span>}</button>
-              ))}
-            </nav>
-          )}
-          {listView && view !== "explore" && (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[1900px]:grid-cols-5">
               {shown.map((x) => {
                 const verified = x.flowInfo.filter((f) => f.source === "learned" && f.status === "verified").length
@@ -182,7 +173,6 @@ export function SiteKnowledgePage() {
               {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? (filter.trim() ? "No site matches your search." : "No site matches your search.") : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
             </div>
           )}
-          {listView && view === "explore" && <SiteGuides filter={filter} />}
 
           {cur && (
             <>
@@ -287,7 +277,7 @@ function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
           )}
         </div>
       ))}
-      {!x.flowInfo.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No flows yet. When you ask for a task Sqiril thinks you will repeat, it saves the steps here as a flow with inputs, then uses it the next time.</p>}
+      {!x.flowInfo.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No flows yet. When you ask for a task Sqiril thinks you will repeat, it saves the steps here as a flow with inputs, then uses it the next time. In the side panel, /flows lists flows this site publishes, and adding one or recording a task here creates this pack by itself.</p>}
     </section>
   )
 }
@@ -445,41 +435,6 @@ function Tests({ x, results, testing, prog, onRun, onFiles }: { x: SitePack; res
         </div>
       ))}
       {!results && !testing && x.ok && <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No results yet.</p>}
-    </section>
-  )
-}
-
-// What websites publish about themselves (https://<site>/.well-known/sqiril.json), read when the Copilot works there.
-function SiteGuides({ filter }: { filter: string }) {
-  const [list, setList] = useState<SiteGuide[]>([])
-  const [on, setOn] = useState<boolean | null>(null)
-  const load = useCallback(() => window.sqiril.packsSiteGuides().then(setList).catch(() => {}), [])
-  useEffect(() => { load(); window.sqiril.getSettings().then((s) => setOn(s.siteGuides !== false)).catch(() => {}); return window.sqiril.onPacksChanged(load) }, [load])
-  const f = filter.trim().toLowerCase()
-  const shown = f ? list.filter((g) => `${g.name} ${g.host}`.toLowerCase().includes(f)) : list
-  return (
-    <section className="grid gap-2 pt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex-1 text-sm font-semibold">Published by websites</h2>
-        {on !== null && <Switch on={on} label={on ? "On: turn off" : "Off: turn on"} onChange={(v) => { setOn(v); window.sqiril.setSettings({ siteGuides: v }) }} />}
-      </div>
-      <p className="text-xs text-muted-foreground">Some websites publish a guide and flows for Sqiril about their own pages. When the Copilot works on such a site, Sqiril reads it (at most once a day, without your cookies) and uses it, marked as coming from the site. It only says how the site works: the Copilot still asks you before it buys, sends or signs up for anything.</p>
-      {on !== false && shown.map((g) => {
-        const checked = g.checked ? new Date(g.checked) : null
-        const old = !checked || Date.now() - checked.getTime() > 30 * 86400000
-        return (
-          <div key={g.host} className={`flex flex-wrap items-start gap-3 rounded-xl border p-3 ${g.off ? "opacity-70" : ""}`}>
-            <div className="grid min-w-0 flex-1 gap-1">
-              <span className="truncate text-sm font-medium">{g.name} <span className="font-normal text-muted-foreground">· from {g.host}</span></span>
-              <span className="text-xs text-muted-foreground">{g.off ? "Off: not used and not fetched again." : `${g.flows.length} flow${g.flows.length === 1 ? "" : "s"}${g.hasGuide ? " and a guide" : ""} · ${checked ? `the site's tests passed ${checked.toLocaleDateString()}${g.tests ? ` (${g.tests.passed} of ${g.tests.total})` : ""}` : "not checked by the site's tests"}${old && !g.off ? " · may be out of date" : ""} · read ${ago(g.fetched)}`}</span>
-              {!g.off && g.flows.length > 0 && <span className="text-xs">{g.flows.map((x) => x.name).join(", ")}</span>}
-              {!g.off && (g.problems.length > 0 || g.error) && <span className="text-xs text-amber-700 dark:text-amber-400">{g.error ? `Could not read it again: ${g.error}. ` : ""}{g.problems.length ? `Left out: ${g.problems.join("; ")}` : ""}</span>}
-            </div>
-            <Switch on={!g.off} label={g.off ? "Off: turn on" : "On: turn off"} onChange={(v) => window.sqiril.packsSiteGuideOff(g.host, !v)} />
-          </div>
-        )
-      })}
-      {on !== false && !list.length && <p className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">No website has published one for a site the Copilot worked on yet.</p>}
     </section>
   )
 }

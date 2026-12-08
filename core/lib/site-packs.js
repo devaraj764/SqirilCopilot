@@ -547,6 +547,48 @@ export function flowFromRecording(rec, describe) {
   return { host, name: id, dir };
 }
 
+/** A pack exists for every secure site you save a flow or a recording on: create it when it is not there yet. Returns the host, or ''. */
+export function ensurePackFor(url) {
+  if (!isPackUrl(url)) return '';
+  const host = hostKey(new URL(url).hostname);
+  if (!host.includes('.')) return '';
+  const fresh = !fs.existsSync(siteFor(host));
+  ensureSite(host);
+  if (fresh) changed();
+  return host;
+}
+
+/** What /flows shows for a page: the flows of your pack (on or off), and flows the site publishes that are not in your pack yet. */
+export function flowsForUrl(url) {
+  if (!isPackUrl(url)) return { ok: false, reason: 'Site packs are only for secure (https) websites.', mine: [], available: [] };
+  const host = hostKey(new URL(url).hostname);
+  const mine = [];
+  for (const r of rows()) {
+    const l = loadFolder(r.path), off = flowsOff(r.path);
+    if (!(l.ok && l.pack.matches.some((g) => globToRe(g).test(url)))) continue;
+    for (const f of l.pack.flows) if (f.status !== 'broken' && !mine.some((m) => m.name === f.name)) mine.push({ name: f.name, description: f.description, inputs: f.inputs || [], enabled: !off.has(f.name), command: f.command || '', pack: l.pack.name });
+  }
+  const own = siteOwner.packFor(url);
+  const available = (own?.flows || []).filter((f) => !mine.some((m) => m.name === f.name)).map((f) => ({ name: f.name, description: f.description, inputs: f.inputs || [], from: own.name || host, checked: own.checked || '' }));
+  return { ok: true, host, mine, available };
+}
+
+/** Add a flow a site publishes to your pack for that site (the pack is created when there is none). Returns { host, name }. */
+export function addPublishedFlow(url, name) {
+  const own = isPackUrl(url) ? siteOwner.packFor(url) : null;
+  const f = own?.flows.find((x) => x.name === String(name));
+  if (!f) throw new Error(`This site does not publish a flow called "${name}".`);
+  const host = hostKey(new URL(url).hostname), dir = ensureSite(host);
+  const file = path.join(dir, 'flows', `${slug(f.name) || 'flow'}.md`);
+  if (fs.existsSync(file)) throw new Error(`Your pack already has a flow named ${f.name}.`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, flowText({ ...f, meta: { source: 'imported', ...((f.inputs || []).length ? { inputs: f.inputs.join(', ') } : {}), created: new Date().toISOString().slice(0, 10) } }));
+  const l = loadFolder(dir);
+  if (!l.ok) { fs.rmSync(file, { force: true }); throw new Error(l.errors.join(' ')); }
+  changed();
+  return { host, name: f.name };
+}
+
 const tipKey = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** Add a learned tip about how a site works (from learn.js). Returns false when it is already known. Keeps the newest TIPS_MAX. */
 export function addTip(host, text, { quiet = false } = {}) {
@@ -1016,6 +1058,7 @@ export function allForUrl(url) {
   if (!/^https?:/i.test(url || '')) return [];
   const out = [];
   const secure = isPackUrl(url);
+  const off = new Set(); // flows the user switched off in their own pack stay off when the site publishes one of the same name
   // First the .sqiril folder of the project a coding agent works in, when its site.json matches (development mode only).
   const proj = currentRoot() && folderOf(currentRoot());
   if (proj && fs.existsSync(path.join(proj, 'site.json'))) {
@@ -1026,11 +1069,11 @@ export function allForUrl(url) {
   for (const r of secure ? rows() : []) {
     if (!r.enabled) continue;
     const l = loadFolder(r.path);
-    if (l.ok && l.pack.matches.some((g) => globToRe(g).test(url))) out.push({ ...l.pack, flows: l.pack.flows.filter((f) => !flowsOff(r.path).has(f.name)), dir: r.path });
+    if (l.ok && l.pack.matches.some((g) => globToRe(g).test(url))) { const o = flowsOff(r.path); for (const n of o) off.add(n); out.push({ ...l.pack, flows: l.pack.flows.filter((f) => !o.has(f.name)), dir: r.path }); }
   }
   // Last what the website publishes about itself (/.well-known/sqiril.json), when it was fetched (site-owner.js).
   const own = secure ? siteOwner.packFor(url) : null;
-  if (own) out.push(own);
+  if (own) out.push({ ...own, flows: own.flows.filter((f) => !off.has(f.name)) });
   return out;
 }
 

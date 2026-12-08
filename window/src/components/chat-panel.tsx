@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm"
 import type { AgentEvent, NavInfo, Provider } from "@/env"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import { core } from "@/lib/core"
 import { Tip } from "@/components/ui/tooltip"
 import { Ctx } from "@/components/ui/context-menu"
 
@@ -328,7 +329,7 @@ function SubModelPick({ provider, models, disabled }: { provider?: Provider; mod
 }
 
 const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings"]) // a flow command may not take these names
-export function ChatPanel({ provider, models, onClose, pack }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"] }) {
+export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
   // Sqiril Copilot runs on a coding agent already installed on this computer. If there is none, say so up front.
   const [noAgent, setNoAgent] = useState(false)
@@ -494,6 +495,36 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
       const l = await window.sqiril.activityList()
       if (!l.length) return say("Nothing logged yet.")
       say(l.slice(0, 25).map((x) => `- ${new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · **${x.tool.replace(/_/g, " ")}** ${x.what}${x.ok ? "" : ` (failed${x.error ? ": " + x.error : ""})`}${x.url && x.tool !== "navigate" ? ` — ${x.url.slice(0, 60)}` : ""}`).join("\n"))
+    } },
+    { name: "flows", hint: "/flows [words]: flows for this site; /flows add <number>, /flows run <number>", info: "Lists the flows you have for the site in this tab, and flows the site publishes that you do not have yet. /flows create filters by words. /flows add 3 adds flow 3 to your pack (the pack is created if this site has none); /flows run 3 adds it and runs it.", run: async (a) => {
+      if (!/^https:/i.test(url ?? "")) return say("Open a secure (https) website in this tab first. Site packs are only for https sites.", "error")
+      type Item = { kind: "mine" | "new"; name: string; description: string; enabled?: boolean; inputs: string[]; from?: string }
+      const load = async () => {
+        const r = await core.rpc("flows:forUrl", [url], true) as { ok: boolean; reason?: string; host: string; mine: { name: string; description: string; inputs: string[]; enabled: boolean }[]; available: { name: string; description: string; inputs: string[]; from: string }[] }
+        if (!r.ok) throw new Error(r.reason || "Could not read the flows.")
+        return { host: r.host, items: [...r.mine.map((f): Item => ({ ...f, kind: "mine" })), ...r.available.map((f): Item => ({ ...f, kind: "new" }))] }
+      }
+      try {
+        const t = a.trim(), act = /^(add|run)\s+(.+)$/i.exec(t)
+        const { host, items } = await load()
+        if (act) {
+          const key = act[2].trim().toLowerCase(), f = /^\d+$/.test(key) ? items[Number(key) - 1] : items.find((x) => x.name.toLowerCase() === key || x.name.toLowerCase().replace(/-/g, " ") === key)
+          if (!f) return say(`No flow "${act[2].trim()}" for ${host}. Try /flows to see the numbers.`, "error")
+          if (f.kind === "new") {
+            const r = await core.rpc("flows:add", [url, f.name], true) as { ok: boolean; error?: string }
+            if (!r.ok) return say(r.error ?? "Could not add that flow.", "error")
+            if (act[1].toLowerCase() === "add") return say(`Added **${f.name}** to your ${host} pack. Run it with /flows run ${f.name}, or manage it in Site packs.`)
+          } else if (act[1].toLowerCase() === "add") return say(`**${f.name}** is already in your ${host} pack.`)
+          if (f.kind === "mine" && f.enabled === false) return say(`**${f.name}** is switched off. Turn it on in Site packs > ${host} > Flows to run it.`, "error")
+          return runFlow({ command: "", flow: f.name, asks: [] })
+        }
+        const words = t.toLowerCase().split(/\s+/).filter(Boolean)
+        const hit = (f: Item) => words.every((w) => `${f.name} ${f.description}`.toLowerCase().includes(w))
+        const line = (f: Item, i: number) => `${i + 1}. **${f.name.replace(/-/g, " ")}**${f.inputs.length ? ` (${f.inputs.join(", ")})` : ""}${f.enabled === false ? " · off" : ""}${f.description ? `: ${f.description}` : ""}`
+        const mine = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "mine" && hit(f)), fresh2 = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "new" && hit(f))
+        if (!mine.length && !fresh2.length) return say(items.length ? `No flow for ${host} matches "${t}". /flows lists them all.` : `No flows for ${host} yet. Do a task here and Sqiril saves one, or record one with /record. If the site publishes flows for Sqiril they appear here.`)
+        say([`**Flows for ${host}**`, mine.length ? `\nIn your pack (/flows run <number>)\n${mine.map(([f, i]) => line(f, i)).join("\n")}` : "", fresh2.length ? `\nPublished by the site, not in your pack yet (/flows add <number>, or /flows run <number> to add and run)\n${fresh2.map(([f, i]) => line(f, i)).join("\n")}` : ""].filter(Boolean).join("\n"))
+      } catch (e) { say(String((e as Error).message ?? e), "error") }
     } },
     { name: "help", hint: "List the commands", info: "Lists every command available on this page, including flow commands from what Sqiril knows about this site.", run: () => say(commands.map((c) => `- \`/${c.name}\`: ${c.hint}`).join("\n")) },
   ]

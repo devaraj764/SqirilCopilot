@@ -56,6 +56,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
   // A page saved to the Brain gets a summary and keywords in the background, so related wording still finds it.
   kb.hooks.pageSaved = async (id) => { const cfg = settings.load(); if (cfg.learnFromChats !== false) await enrichPage(id, { settings: cfg }).catch(() => {}); };
   recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
+  recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
     // chat
     "agent:run": (goal, history, agent) => { runner.run(goal, history, agent); },
@@ -207,6 +208,11 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:fileDelete": fileCall((p, f) => siteKnowledge.deletePackFile(packOf(p), String(f))),
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},
+    // /flows in the side panel: your flows for the page, and flows its site publishes that you can add
+    "flows:forUrl": (url) => { try { return siteKnowledge.flowsForUrl(String(url || "")); } catch (e) { return { ok: false, reason: String(e.message || e), mine: [], available: [] }; } },
+    "flows:add": (url, name) => { try { const r = { ok: true, ...siteKnowledge.addPublishedFlow(String(url), String(name)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
+    // What the chat shows for the page you are on: the pack name and its flows with their commands
+    "nav:pack": (url) => { try { const p = siteKnowledge.forUrl(String(url || "")); if (!p) return null; const list = p.flows.filter((f) => f.status !== "broken" && siteKnowledge.flowShownOn(f, url)).map((f) => ({ command: f.command || "", flow: f.name, description: f.description || "", asks: f.asks || [] })); return { name: p.name, flows: list.length, list, commands: list.filter((f) => f.command) }; } catch { return null; } },
     // Web testing: local web projects and what their .sqiril folders hold
     "web:list": () => { const extra = []; try { for (const x of siteKnowledge.list()) for (const p of x.projects || []) extra.push(p); } catch { /* none */ } return webProjects.list(extra); },
     "web:add": async (dir) => { try { const root = webProjects.rootOf(dir); await webProjects.remember(root, "manual"); push("web:changed"); return { ok: true, path: root }; } catch (e) { return fail(e); } },

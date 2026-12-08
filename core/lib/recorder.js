@@ -83,10 +83,13 @@ export function recordUser(wc, task, { timeoutMs = 10 * 60 * 1000 } = {}) {
   });
 }
 const dir = () => path.join(app.getPath('userData'), 'recordings');
+/** hooks.saved(rec) runs after a recording is saved (the Copilot creates the site's pack from it). */
+export const hooks = { saved: null };
 export function saveRecording(name, rec) {
   fs.mkdirSync(dir(), { recursive: true });
   const id = slug(name);
   fs.writeFileSync(path.join(dir(), id + '.json'), JSON.stringify({ name: id, created: new Date().toISOString(), ...rec }, null, 2));
+  try { hooks.saved?.(rec); } catch { /* the recording is saved either way */ }
   return id;
 }
 export function loadRecording(name) {

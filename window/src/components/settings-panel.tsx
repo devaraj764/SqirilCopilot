@@ -136,6 +136,7 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
                   <div className="grid divide-y rounded-xl border">
                     {([
                       ["selectionBar", "Selection bar", "Select text on any page to Ask, Explain, Summarize, Translate or Fact-check it in a small card, or send it to the chat. Also in the right-click menu.", s.selectionBar !== false],
+                      ["siteGuides", "Use flows websites publish", "When the Copilot works on a site that publishes a guide and flows for Sqiril (/.well-known/sqiril.json), read it, at most once a day and without your cookies. Its flows show up in /flows, and you choose which to add.", s.siteGuides !== false],
                       ["learnFromChats", "Learn from tasks", "After a task, remember what you told it and how websites work, and save flows and shortcuts for next time.", s.learnFromChats !== false],
                     ] as const).map(([key, title, text, on]) => (
                       <label key={key} className="flex cursor-pointer items-center gap-4 p-3">
