@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Sqiril Copilot",
+  "version": "0.0.1",
+  "description": "Lets your local Sqiril Copilot act on tabs you allow.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "scripting", "storage", "sidePanel", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "action": { "default_title": "Sqiril Copilot" }
+}

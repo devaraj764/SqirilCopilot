@@ -1,0 +1,147 @@
+// Sqiril core (prototype): one local process.
+//  - serves the control panel at http://127.0.0.1:PORT/
+//  - /ui  WebSocket: the control panel
+//  - /ext WebSocket: the Chrome extension
+// Commands from the panel are forwarded to the extension; replies come back.
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+
+export const PORT = Number(process.env.SQIRIL_PORT || 17871);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PANEL = path.join(HERE, "..", "window", "panel.html");
+const DIR = path.join(os.homedir(), ".sqiril-copilot");
+const TOKEN_FILE = path.join(DIR, "token");
+
+export function loadToken() {
+  try {
+    const t = fs.readFileSync(TOKEN_FILE, "utf8").trim();
+    if (t.length >= 32) return t;
+  } catch {}
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  const t = crypto.randomBytes(24).toString("hex");
+  fs.writeFileSync(TOKEN_FILE, t, { mode: 0o600 });
+  return t;
+}
+
+const sameToken = (a, b) => {
+  const x = Buffer.from(String(a || ""));
+  const y = Buffer.from(String(b || ""));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+
+export function start({ port = PORT, token = loadToken(), log = console.log } = {}) {
+  const hostOk = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
+  const originOk = (o) => o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}`;
+
+  const server = http.createServer((req, res) => {
+    // Reject anything that is not addressed to us (DNS rebinding).
+    if (!hostOk(req.headers.host)) {
+      res.writeHead(403).end("forbidden");
+      return;
+    }
+    if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
+      const html = fs.readFileSync(PANEL, "utf8").replace("__TOKEN__", token).replace("__PORT__", String(port));
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "x-frame-options": "DENY",
+      });
+      res.end(html);
+      return;
+    }
+    res.writeHead(404).end("not found");
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+  const uis = new Set();
+  let ext = null;
+  let seq = 0;
+  const pending = new Map(); // core id -> { ui, uiId, timer }
+
+  const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+  const broadcast = (msg) => uis.forEach((u) => send(u, msg));
+  const status = () => ({ type: "status", extension: !!ext });
+
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const origin = req.headers.origin || "";
+    const kind = url.pathname === "/ui" ? "ui" : url.pathname === "/ext" ? "ext" : "";
+    const ok =
+      kind &&
+      hostOk(req.headers.host) &&
+      sameToken(url.searchParams.get("token"), token) &&
+      (kind === "ui" ? originOk(origin) : origin.startsWith("chrome-extension://"));
+    if (!ok) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (kind === "ui") {
+        uis.add(ws);
+        send(ws, status());
+        ws.on("message", (raw) => {
+          let m;
+          try { m = JSON.parse(String(raw)); } catch { return; }
+          if (m.type !== "cmd" || typeof m.method !== "string") return;
+          if (!ext) return send(ws, { type: "result", id: m.id, error: "Chrome extension is not connected" });
+          const id = ++seq;
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            send(ws, { type: "result", id: m.id, error: "timed out" });
+          }, 30000);
+          pending.set(id, { ws, uiId: m.id, timer });
+          log(`> ${m.method} ${JSON.stringify(m.params || {}).slice(0, 120)}`);
+          send(ext, { id, method: m.method, params: m.params || {} });
+        });
+        ws.on("close", () => uis.delete(ws));
+      } else {
+        ext?.close();
+        ext = ws;
+        log("extension connected");
+        broadcast(status());
+        ws.on("message", (raw) => {
+          let m;
+          try { m = JSON.parse(String(raw)); } catch { return; }
+          if (m.type === "ping") return send(ws, { type: "pong" });
+          if (m.type === "event") return broadcast({ type: "event", event: m.event, data: m.data });
+          const p = pending.get(m.id);
+          if (!p) return;
+          clearTimeout(p.timer);
+          pending.delete(m.id);
+          send(p.ws, { type: "result", id: p.uiId, result: m.result, error: m.error });
+        });
+        ws.on("close", () => {
+          if (ext === ws) ext = null;
+          log("extension disconnected");
+          broadcast(status());
+        });
+      }
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () =>
+      resolve({
+        port,
+        token,
+        close: () => {
+          wss.clients.forEach((c) => c.terminate());
+          server.close();
+        },
+      }),
+    );
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const s = await start();
+  console.log(`Sqiril core listening on http://127.0.0.1:${s.port}`);
+  console.log(`Control panel: http://127.0.0.1:${s.port}/`);
+}

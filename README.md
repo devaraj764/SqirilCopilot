@@ -19,3 +19,17 @@ Requirements agreed so far
 - Low memory: the window can close while the core keeps running.
 
 Status: empty scaffold. SqirilBrowser is untouched.
+
+## Try it locally (prototype)
+
+1. `npm install` then `npm start`. The core listens on `http://127.0.0.1:17871` only.
+2. Open `http://127.0.0.1:17871/` in Chrome: this is the control panel. It shows a pairing token.
+3. In Chrome open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose the `extension/` folder.
+4. Click the Sqiril icon, paste the token, press **Pair**. The control panel shows "connected".
+5. In the control panel press **Open in Chrome** (default URL is Gmail). The tab opens in your real Chrome with your Google session; **Read** shows the page text and numbered elements.
+
+What works: tabs list/open/navigate, page read, click, type. The extension only acts on tabs it opened or tabs you pressed **Allow** on.
+Security: loopback only, random token (`~/.sqiril-copilot/token`), origin and host checks.
+
+Tested: core security and round trip, and a full run against a local page in Chrome 156 (open, read, type, click, blocked tab). Not tested: a real Google account.
+Note: Chrome 156 ignores `--load-extension`, so install by hand with Load unpacked.

@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sqiril control panel</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 20px; max-width: 860px; }
+  h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 14px; margin: 20px 0 8px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  input[type=text] { flex: 1; padding: 7px; font: inherit; }
+  button { padding: 6px 12px; font: inherit; cursor: pointer; }
+  code { font: 12px monospace; background: #8882; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+  .ok { color: #0a7a2f; } .no { color: #b3261e; }
+  table { border-collapse: collapse; width: 100%; } td { padding: 5px 6px; border-bottom: 1px solid #8883; vertical-align: top; }
+  td.t { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre { background: #8881; padding: 10px; max-height: 340px; overflow: auto; font: 12px monospace; white-space: pre-wrap; }
+</style>
+<h1>Sqiril control panel</h1>
+<div>Extension: <b id="ext" class="no">not connected</b></div>
+
+<h2>1. Pair the extension</h2>
+<div class="row">Token: <code id="token">__TOKEN__</code> <button id="copy">Copy</button></div>
+<div style="color:#888">Load the extension at chrome://extensions → Developer mode → Load unpacked → the <code>extension</code> folder. Click its icon and paste the token.</div>
+
+<h2>2. Try it</h2>
+<div class="row">
+  <input type="text" id="url" value="https://mail.google.com">
+  <button id="open">Open in Chrome</button>
+</div>
+<div class="row"><button id="refresh">Refresh tabs</button></div>
+<table id="tabs"></table>
+
+<h2>Output</h2>
+<pre id="out"></pre>
+
+<script>
+const TOKEN = "__TOKEN__", PORT = "__PORT__";
+const $ = (id) => document.getElementById(id);
+let ws, n = 0; const waiting = new Map();
+const out = (s) => { $("out").textContent = s + "\n" + $("out").textContent; };
+
+function connect() {
+  ws = new WebSocket(`ws://127.0.0.1:${PORT}/ui?token=${TOKEN}`);
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "status") {
+      $("ext").textContent = m.extension ? "connected" : "not connected";
+      $("ext").className = m.extension ? "ok" : "no";
+      if (m.extension) tabs();
+    } else if (m.type === "result") {
+      const w = waiting.get(m.id); waiting.delete(m.id); w && w(m);
+    }
+  };
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+function call(method, params) {
+  return new Promise((resolve) => {
+    const id = ++n; waiting.set(id, resolve);
+    ws.send(JSON.stringify({ type: "cmd", id, method, params }));
+  });
+}
+async function tabs() {
+  const r = await call("tabs.list");
+  const t = $("tabs"); t.innerHTML = "";
+  if (r.error) return out("tabs: " + r.error);
+  for (const x of r.result) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${x.id}</td><td class="t"></td><td></td>`;
+    tr.children[1].textContent = (x.title || "") + "  " + (x.url || "");
+    const b = document.createElement("button");
+    if (x.allowed) { b.textContent = "Read"; b.onclick = () => read(x.id); }
+    else { b.textContent = "Allow"; b.onclick = async () => { await call("tabs.allow", { tabId: x.id }); tabs(); }; }
+    tr.children[2].appendChild(b);
+    t.appendChild(tr);
+  }
+}
+async function read(tabId) {
+  const r = await call("page.read", { tabId });
+  if (r.error) return out("read: " + r.error);
+  const p = r.result;
+  out(`${p.title}\n${p.url}\n\n${p.text.slice(0, 1500)}\n\nElements:\n` +
+      p.elements.slice(0, 25).map((e) => `[${e.i}] ${e.tag} ${e.text}`).join("\n"));
+}
+$("copy").onclick = () => navigator.clipboard.writeText(TOKEN);
+$("refresh").onclick = tabs;
+$("open").onclick = async () => {
+  const r = await call("tabs.open", { url: $("url").value });
+  if (r.error) return out("open: " + r.error);
+  out("opened tab " + r.result.tabId); tabs(); read(r.result.tabId);
+};
+connect();
+</script>
