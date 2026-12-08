@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { HeartPulse, Activity, BarChart3, Bot, Brain, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
+import { HeartPulse, Activity, BarChart3, Bot, Brain, FlaskConical, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
 import { Logo } from "@/components/logo"
@@ -9,6 +9,7 @@ import { ChatsPage } from "@/components/chats-page"
 import { ActivityPage } from "@/components/activity-page"
 import { KnowledgePanel } from "@/components/knowledge-panel"
 import { SiteKnowledgePage } from "@/components/site-packs-page"
+import { WebTestingPage } from "@/components/web-testing-page"
 import { MyFilesSection } from "@/components/my-files-page"
 import { SettingsPanel } from "@/components/settings-panel"
 import { UsagePanel } from "@/components/usage-panel"
@@ -19,7 +20,7 @@ import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 
-type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "files" | "usage" | "setup" | "settings"
+type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "webtest" | "files" | "usage" | "setup" | "settings"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
   { label: "Workspace", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -29,6 +30,7 @@ const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIco
   { label: "Knowledge", items: [
     { id: "brain", label: "Brain", icon: Brain },
     { id: "packs", label: "Site packs", icon: Package },
+    { id: "webtest", label: "Web testing", icon: FlaskConical },
     { id: "files", label: "My files", icon: FolderOpen },
   ] },
   { label: "System", items: [
@@ -89,6 +91,7 @@ export default function App() {
         {page === "activity" && <ActivityPage />}
         {page === "brain" && <KnowledgePanel />}
         {page === "packs" && <SiteKnowledgePage />}
+        {page === "webtest" && <WebTestingPage />}
         {page === "files" && <PageShell icon={FolderOpen} title="My files" description="Files the copilot can attach when a page asks for one."><Card><CardContent><MyFilesSection /></CardContent></Card></PageShell>}
         {page === "setup" && <SetupPage />}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}

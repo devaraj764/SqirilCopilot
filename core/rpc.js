@@ -19,6 +19,7 @@ import { pathReady } from "./lib/shell-path.js";
 import * as mem from "./lib/memory.js";
 import * as kb from "./lib/knowledge.js";
 import * as siteKnowledge from "./lib/site-packs.js";
+import * as webProjects from "./lib/web-projects.js";
 import * as siteOwner from "./lib/site-owner.js";
 import { iconFor, hostOf } from "./lib/favicons.js";
 import * as watch from "./lib/watch.js";
@@ -205,6 +206,10 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:fileDelete": fileCall((p, f) => siteKnowledge.deletePackFile(packOf(p), String(f))),
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},
+    // Web testing: local web projects and what their .sqiril folders hold
+    "web:list": () => { const extra = []; try { for (const x of siteKnowledge.list()) for (const p of x.projects || []) extra.push(p); } catch { /* none */ } return webProjects.list(extra); },
+    "web:add": async (dir) => { try { const root = webProjects.rootOf(dir); await webProjects.remember(root, "manual"); push("web:changed"); return { ok: true, path: root }; } catch (e) { return fail(e); } },
+    "web:remove": async (root) => { await webProjects.forget(String(root)); push("web:changed"); return { ok: true }; },
     "packs:importProject": (dir) => { if (!dir) return { ok: false }; try { const r = { ok: true, ...siteKnowledge.importProject(String(dir)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
     // Site tests (tests/*.yml in a pack): the agent does the goal on the page, then the expectations are checked. Progress is pushed.
     "packs:test": async (p) => {

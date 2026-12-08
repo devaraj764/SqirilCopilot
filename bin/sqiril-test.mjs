@@ -45,8 +45,11 @@ const conn = before.enabled ? before : await rpc('connect:set', true);
 const startedHere = !before.enabled;
 const ping = async () => true;
 let id = 0;
+// The project this run belongs to (the folder holding .sqiril), so the control panel's Web testing page lists it.
+const sqirilDir = findUp(fs.statSync(target).isDirectory() ? target : path.dirname(target), '.sqiril');
+const projectRoot = sqirilDir ? path.dirname(sqirilDir) : '';
 const call = async (name, a) => {
-  const r = await fetch(conn.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + conn.token }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: a } }) });
+  const r = await fetch(conn.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + conn.token, ...(projectRoot ? { 'x-sqiril-project': encodeURIComponent(projectRoot) } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: a } }) });
   if (!r.ok) throw new Error(`Sqiril answered ${r.status}`);
   const j = await r.json();
   return { text: j.result.content.map((x) => x.text).join('\n'), error: !!j.result.isError };

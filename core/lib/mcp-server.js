@@ -9,6 +9,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { TOOLS, runTool, actionLabel } from './tools.js';
 import { TEST_TOOLS, runTestTool, isTestTool } from './webtest.js';
 import * as project from './project.js';
+import * as webProjects from './web-projects.js';
 
 const readBody = (req) => new Promise((resolve, reject) => {
   let n = 0; const chunks = [];
@@ -44,7 +45,7 @@ export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev 
 
       const body = JSON.parse(await readBody(req));
       // Development mode: the agent's project folder (.sqiril), sent by its launcher, for site knowledge and the test tools.
-      if (dev) { let p = ''; try { p = decodeURIComponent(String(req.headers['x-sqiril-project'] || '')); } catch { /* ignored */ } project.setCurrent(p); }
+      if (dev) { let p = ''; try { p = decodeURIComponent(String(req.headers['x-sqiril-project'] || '')); } catch { /* ignored */ } project.setCurrent(p); if (project.currentRoot()) webProjects.remember(project.currentRoot(), 'agent').catch(() => {}); }
       const mcp = new Server({ name: 'sqiril-browser', version: '0.1.0' }, { capabilities: { tools: {} } });
       mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: mcpTools }));
       mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
