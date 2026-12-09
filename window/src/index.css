@@ -57,8 +57,9 @@
     --card-foreground: oklch(0.145 0 0);
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.66 0.2 42);
-    --primary-foreground: oklch(0.18 0.02 40);
+    --primary: #fc6a2d;
+    --primary-ink: oklch(0.55 0.19 38);
+    --primary-foreground: oklch(1 0 0);
     --secondary: oklch(0.967 0.001 286.375);
     --secondary-foreground: oklch(0.21 0.006 285.885);
     --muted: oklch(0.967 0.004 60);
@@ -77,8 +78,8 @@
     --radius: 0.875rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.66 0.2 42);
-    --sidebar-primary-foreground: oklch(0.962 0.018 272.314);
+    --sidebar-primary: #fc6a2d;
+    --sidebar-primary-foreground: oklch(1 0 0);
     --sidebar-accent: oklch(0.97 0 0);
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
@@ -92,8 +93,9 @@
     --card-foreground: oklch(0.985 0 0);
     --popover: oklch(0.205 0 0);
     --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.7 0.19 45);
-    --primary-foreground: oklch(0.18 0.02 40);
+    --primary: #fc6a2d;
+    --primary-ink: #fc6a2d;
+    --primary-foreground: oklch(1 0 0);
     --secondary: oklch(0.274 0.006 286.033);
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.269 0 0);
@@ -111,8 +113,8 @@
     --chart-5: oklch(0.269 0 0);
     --sidebar: oklch(0.205 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.7 0.19 45);
-    --sidebar-primary-foreground: oklch(0.962 0.018 272.314);
+    --sidebar-primary: #fc6a2d;
+    --sidebar-primary-foreground: oklch(1 0 0);
     --sidebar-accent: oklch(0.269 0 0);
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
@@ -182,3 +184,6 @@
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
 
 .app-drag { -webkit-app-region: drag; }
+
+/* Orange text on the page uses a deeper shade in light mode so it stays readable; fills use the logo's exact orange. */
+.text-primary { color: var(--primary-ink); }

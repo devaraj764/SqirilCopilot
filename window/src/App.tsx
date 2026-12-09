@@ -4,7 +4,7 @@ import { ArrowUpCircle, HeartPulse, Plug, Activity, BarChart3, Bot, Brain, Flask
 import { core } from "@/lib/core"
 import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
-import { Logo } from "@/components/logo"
+import { Logo, Wordmark } from "@/components/logo"
 import { Overview } from "@/components/overview"
 import { ChatsPage } from "@/components/chats-page"
 import { ActivityPage } from "@/components/activity-page"
@@ -65,7 +65,7 @@ export default function App() {
       <aside className="flex w-60 shrink-0 flex-col border-r bg-muted/30">
         <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
           <Logo className="size-7" />
-          <div className="grid leading-tight"><span className="font-semibold">Sqiril Copilot</span><span className="text-[11px] text-muted-foreground">Control panel</span></div>
+          <div className="grid gap-1 leading-tight"><Wordmark className="h-[17px] w-auto self-start" /><span className="text-[11px] text-muted-foreground">Control panel</span></div>
         </div>
         <nav className="flex-1 overflow-auto px-3 pb-3">
           {GROUPS.map((g, gi) => (

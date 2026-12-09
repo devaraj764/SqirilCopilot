@@ -31,6 +31,9 @@ const SHOW_TOOL = { name: 'show_browser', description: 'Show the Sqiril Browser 
 /** The tools an MCP client sees, in development mode or not. */
 export const toolList = (dev, { quit = true, show = true, deny = [] } = {}) => [...TOOLS, ...TEST_TOOLS].filter((t) => !(dev && DEV_BLOCKED.has(t.name)) && !deny.includes(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })).concat(dev && quit ? [QUIT_TOOL] : [], dev && show ? [SHOW_TOOL] : []);
 
+// Compares in constant time, so the token cannot be guessed a character at a time from how long a refusal takes.
+const sameSecret = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
 export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev = false, deny = [], port: wantPort = 0, token = crypto.randomBytes(24).toString('hex') }) {
   const mcpTools = toolList(dev, { quit: !!onQuit, show: !!onShow, deny });
   let port = 0;
@@ -39,7 +42,7 @@ export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev 
     const fail = (code) => { if (!res.headersSent) res.writeHead(code).end(); };
     try {
       if (req.headers.host !== `127.0.0.1:${port}`) return fail(403);
-      if (req.headers.authorization !== `Bearer ${token}`) return fail(401);
+      if (!sameSecret(req.headers.authorization, `Bearer ${token}`)) return fail(401);
       if (req.url !== '/mcp') return fail(404);
       if (req.method !== 'POST') return fail(405); // stateless JSON mode: no SSE stream needed
 

@@ -15,6 +15,7 @@ import { createRpc } from "./rpc.js";
 import * as watch from "./lib/watch.js";
 import * as settings from "./lib/settings.js";
 import { startMcpServer } from "./lib/mcp-server.js";
+import { lockFile } from "./lib/private-file.js";
 import * as schedule from "./lib/schedule.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
@@ -26,16 +27,21 @@ const TYPES = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg
 const DIR = path.join(os.homedir(), ".sqiril-copilot");
 const TOKEN_FILE = path.join(DIR, "token");
 
+// The pairing token file is readable by this user only. Modes do nothing on Windows, so lockFile also removes the inherited
+// permissions there (icacls). An existing file is locked again at each start, which also fixes one made by an older version.
 export function loadToken() {
   try {
     const t = fs.readFileSync(TOKEN_FILE, "utf8").trim();
-    if (t.length >= 32) return t;
+    if (t.length >= 32) { if (process.platform === "win32" && !tokenLocked) { lockFile(TOKEN_FILE); tokenLocked = true; } return t; }
   } catch {}
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   const t = crypto.randomBytes(24).toString("hex");
   fs.writeFileSync(TOKEN_FILE, t, { mode: 0o600 });
+  lockFile(TOKEN_FILE);
+  tokenLocked = true;
   return t;
 }
+let tokenLocked = false;
 
 const sameToken = (a, b) => {
   const x = Buffer.from(String(a || ""));

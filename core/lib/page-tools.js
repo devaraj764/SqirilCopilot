@@ -4,6 +4,7 @@
 import * as siteKnowledge from './site-packs.js';
 import * as siteOwner from './site-owner.js';
 import { isPackUrl } from './site-file.js';
+import { targetScript, secretField, defang } from './action-guard.js';
 
 // Runs inside the page or one of its frames (it is turned into source text, so it must not use anything from this file).
 // Numbers the interactive elements from `start`, notes their state, and reads the text around the current view.
@@ -297,11 +298,11 @@ export class PageTools {
     // Page content is UNTRUSTED data; wrap it so the model can tell it apart from instructions.
     return (
       `<tabs>\n${this.listTabs()}\n</tabs>\n` + site +
-      `<page_snapshot url="${s.url}" title="${s.title.replace(/"/g, "'")}" scroll="${s.scrollY}/${s.scrollMax}"${s.panel ? ` panel_scroll="${s.panel}"` : ''}>\n` +
-      `Interactive elements:\n${s.items.join('\n') || '(none)'}\n\n` +
-      (inFrames.length ? inFrames.join('\n\n') + '\n\n' : '') +
-      (s.outline ? `Page outline (↑ above the view, • in view, ↓ below):\n${s.outline}\n\n` : '') +
-      `Visible text:\n${s.text}\n</page_snapshot>`
+      `<page_snapshot url="${defang(s.url).replace(/"/g, '%22')}" title="${defang(s.title).replace(/"/g, "'")}" scroll="${s.scrollY}/${s.scrollMax}"${s.panel ? ` panel_scroll="${s.panel}"` : ''}>\n` +
+      `Interactive elements:\n${defang(s.items.join('\n')) || '(none)'}\n\n` +
+      (inFrames.length ? defang(inFrames.join('\n\n')) + '\n\n' : '') +
+      (s.outline ? `Page outline (↑ above the view, • in view, ↓ below):\n${defang(s.outline)}\n\n` : '') +
+      `Visible text:\n${defang(s.text)}\n</page_snapshot>`
     );
   }
 
@@ -372,6 +373,13 @@ export class PageTools {
     return r;
   }
 
+  // What an element is (label, type, autocomplete, the button that submits its form), for the checks in action-guard.js.
+  // which: { id }, { x, y } or { focused: true }. null when there is nothing there.
+  async targetInfo(which) {
+    try { return await this.inFrame(which.id, `(() => {${HELPERS}
+ return ${targetScript(which)}; })()`); } catch { return null; }
+  }
+
   async click(id) {
     const r = await this.inFrame(id, `(() => {${HELPERS}
       const el = find(${Number(id)});
@@ -398,6 +406,9 @@ export class PageTools {
   }
 
   async type(id, text, submit = false) {
+    // Never type a password or card number, whatever the model was told: the user types those in the tab themselves.
+    const secret = secretField(await this.targetInfo({ id }));
+    if (secret) throw new Error(`Refused: [${id}] is ${secret}. Sqiril never types passwords or card details. Ask the user to type it in the tab themselves (confirm_with_user with show_tab), then continue.`);
     const r = await this.inFrame(id, `(() => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;

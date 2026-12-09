@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Logo } from "@/components/logo"
+import { Logo, Wordmark } from "@/components/logo"
 
 declare const chrome: any
 
@@ -11,7 +11,7 @@ export function Pairing({ hasToken, problem }: { hasToken: boolean; problem: str
   const [token, setToken] = useState("")
   return (
     <div className="flex h-screen flex-col justify-center gap-4 p-5">
-      <div className="flex items-center gap-2"><Logo className="size-6" /><span className="text-sm font-medium">Sqiril Copilot</span></div>
+      <div className="flex items-center gap-2"><Logo className="size-6" /><Wordmark className="h-4 w-auto" /></div>
       <p className="text-xs text-muted-foreground">
         {!hasToken
           ? "Pair Chrome with your local Sqiril app. Run sqiril-copilot (it opens the control panel for you) and copy the pairing token from there."
