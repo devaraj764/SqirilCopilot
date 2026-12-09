@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { HeartPulse, Activity, BarChart3, Bot, Brain, FlaskConical, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
+import { ArrowUpCircle, HeartPulse, Plug, Activity, BarChart3, Bot, Brain, FlaskConical, KeyRound, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
+import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
 import { Logo } from "@/components/logo"
 import { Overview } from "@/components/overview"
@@ -9,18 +10,20 @@ import { ChatsPage } from "@/components/chats-page"
 import { ActivityPage } from "@/components/activity-page"
 import { KnowledgePanel } from "@/components/knowledge-panel"
 import { SiteKnowledgePage } from "@/components/site-packs-page"
+import { ConnectorsPage } from "@/components/connectors-page"
 import { WebTestingPage } from "@/components/web-testing-page"
 import { MyFilesSection } from "@/components/my-files-page"
 import { SettingsPanel } from "@/components/settings-panel"
 import { UsagePanel } from "@/components/usage-panel"
-import { SetupPage } from "@/components/setup-page"
+import { SetupPage, AgentsTab } from "@/components/setup-page"
+import { MaintenancePanel } from "@/components/maintenance-panel"
 import { PageShell } from "@/components/page-shell"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 
-type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "webtest" | "files" | "usage" | "setup" | "settings"
+type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "settings"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
   { label: "Workspace", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -30,17 +33,20 @@ const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIco
   { label: "Knowledge", items: [
     { id: "brain", label: "Brain", icon: Brain },
     { id: "packs", label: "Site packs", icon: Package },
+    { id: "connectors", label: "Connectors", icon: KeyRound },
     { id: "webtest", label: "Web testing", icon: FlaskConical },
     { id: "files", label: "My files", icon: FolderOpen },
   ] },
   { label: "System", items: [
     { id: "setup", label: "Setup & health", icon: HeartPulse },
+    { id: "mcp", label: "Connect MCP", icon: Plug },
+    { id: "updates", label: "Updates & data", icon: ArrowUpCircle },
     { id: "usage", label: "Usage", icon: BarChart3 },
     { id: "settings", label: "Settings", icon: Bot },
   ] },
 ]
 const ALL = GROUPS.flatMap((g) => g.items)
-const fromUrl = (): Page => ALL.find((p) => p.id === new URLSearchParams(location.search).get("page"))?.id ?? "overview"
+const fromUrl = (): Page => ALL.find((p) => p.id === segs()[0])?.id ?? "overview"
 
 function Dot({ on }: { on: boolean }) {
   return <span className={cn("relative inline-flex size-2 rounded-full", on ? "bg-emerald-500" : "bg-muted-foreground/40")}>{on && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/60" />}</span>
@@ -50,7 +56,7 @@ function Dot({ on }: { on: boolean }) {
 export default function App() {
   const [page, setPage] = useState<Page>(fromUrl)
   const [conn, setConn] = useState({ core: core.connected, ext: core.extension })
-  const go = (p: Page) => { setPage(p); const u = new URL(location.href); u.search = p === "overview" ? "" : `?page=${p}`; history.pushState(null, "", u) }
+  const go = (p: Page) => { setPage(p); history.pushState(null, "", p === "overview" ? "/" : `/${p}`) }
   useEffect(() => { const f = () => setPage(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
   useEffect(() => core.on(() => setConn({ core: core.connected, ext: core.extension })), [])
 
@@ -91,9 +97,12 @@ export default function App() {
         {page === "activity" && <ActivityPage />}
         {page === "brain" && <KnowledgePanel />}
         {page === "packs" && <SiteKnowledgePage />}
+        {page === "connectors" && <ConnectorsPage />}
         {page === "webtest" && <WebTestingPage />}
         {page === "files" && <PageShell icon={FolderOpen} title="My files" description="Files the copilot can attach when a page asks for one."><Card><CardContent><MyFilesSection /></CardContent></Card></PageShell>}
         {page === "setup" && <SetupPage />}
+        {page === "mcp" && <PageShell icon={Plug} title="Connect MCP" description="Let outside coding agents use your Chrome through Sqiril Copilot."><AgentsTab /></PageShell>}
+        {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}
         {page === "settings" && <SettingsPanel onClose={() => go("overview")} onSaved={() => {}} onDirty={() => {}} />}
       </main>

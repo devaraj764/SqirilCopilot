@@ -35,6 +35,12 @@ export const sqiril = {
   chatsGet: (id) => invoke('chats:get', id),
   chatsSave: (c) => invoke('chats:save', c),
   chatsDelete: (id) => invoke('chats:delete', id),
+  connectorsList: () => invoke('connectors:list'),
+  connectorsConnect: (id) => invoke('connectors:connect', id),
+  connectorsConnectCustom: (name, host) => invoke('connectors:connectCustom', name, host),
+  connectorsTest: (id) => invoke('connectors:test', id),
+  connectorsGuide: (id) => invoke('connectors:guide', id),
+  connectorsRemove: (id) => invoke('connectors:remove', id),
   filesList: () => invoke('files:list'),
   filesAdd: () => invoke('files:add'),
   filesAddDropped: (files) => invoke('files:addPaths', [...files].map((f) => { '' }).filter(Boolean)),
@@ -42,6 +48,9 @@ export const sqiril = {
   filesRemove: (id) => invoke('files:remove', id),
   filesShow: (id) => invoke('files:show', id),
   kbList: () => invoke('kb:list'),
+  brainSemantic: () => invoke('brain:semantic'),
+  brainSemanticRemove: () => invoke('brain:semanticRemove'),
+  brainSemanticSet: (a) => invoke('brain:semanticSet', a),
   kbSearch: (q) => invoke('kb:search', q),
   kbSavePage: () => invoke('kb:savePage'),
   kbTidy: () => invoke('kb:tidy'),
@@ -247,8 +256,19 @@ export const sqiril = {
 const PAGES = { welcome: "overview", settings: "settings", knowledge: "brain", packs: "packs", usage: "usage", files: "files" }
 const openControl = (name) => {
   const page = PAGES[String(name).split("#")[0]] ?? "overview"
-  if (location.protocol === "chrome-extension:") { window.open("http://127.0.0.1:17871/?page=" + page, "_blank"); return }
-  history.pushState(null, "", "?page=" + page); window.dispatchEvent(new PopStateEvent("popstate"))
+  if (location.protocol === "chrome-extension:") {
+    // The control panel only opens for a browser the core let in: the paired token buys a one-time code, which signs this tab in.
+    const path = page === "overview" ? "/" : "/" + page
+    void (async () => {
+      const { token, port } = (await chrome.storage.local.get(["token", "port"])) as { token?: string; port?: number }
+      const base = `http://127.0.0.1:${Number.isInteger(port) && (port as number) > 1023 ? port : 17871}`
+      let code = ""
+      try { const r = await fetch(base + "/launch", { method: "POST", headers: { authorization: `Bearer ${token ?? ""}` } }); if (r.ok) code = ((await r.json()) as { code: string }).code } catch { /* the plain address then explains how to open it */ }
+      window.open(base + path + (code ? `?code=${encodeURIComponent(code)}` : ""), "_blank")
+    })()
+    return
+  }
+  history.pushState(null, "", page === "overview" ? "/" : "/" + page); window.dispatchEvent(new PopStateEvent("popstate"))
 }
 // A file the control panel hands to the browser's downloads, and a file the user picks (the core never opens file dialogs).
 const saveFile = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000) }

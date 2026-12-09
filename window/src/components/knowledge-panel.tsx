@@ -1,3 +1,4 @@
+import { setTabParam } from "@/lib/route"
 import { ArrowLeft, Box, Brain, Building2, CalendarClock, Check, Compass, Copy, Database, Download, ExternalLink, Eye, FileText, FolderKanban, Globe, Hash, History, ListChecks, MapPin, Network, Package, Pencil, Pin, Play, Plus, RefreshCw, Search, Settings2, Shapes, Tag, Trash2, User, X } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -5,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Rich } from "@/components/chat-panel"
 import { cn } from "@/lib/utils"
 import { MyFilesSection } from "@/components/my-files-page"
+import { HybridBrain } from "@/components/hybrid-brain"
 import { Select } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -449,7 +451,7 @@ function Watchers() {
 
 /* ---------- pages ---------- */
 
-// One document on its own page (sqiril://knowledge?doc=ID): opened from the "Open in new tab" button.
+// One document on its own page (/brain/doc/ID): opened from the "Open in new tab" button.
 function DocPage({ id }: { id: number }) {
   const [doc, setDoc] = useState<{ title: string; content: string; kind: string } | null | undefined>(undefined)
   const [raw, setRaw] = useState(false)
@@ -476,8 +478,8 @@ function DocPage({ id }: { id: number }) {
 }
 
 export function KnowledgePanel() {
-  const m = /^\d+$/.exec(new URLSearchParams(location.search).get("doc") ?? "")
-  return m ? <div className="h-screen overflow-auto bg-background text-foreground"><div className="mx-auto max-w-3xl p-6 pt-8"><DocPage id={Number(m[0])} /></div></div> : <KnowledgeHome />
+  const m = /^\/brain\/doc\/(\d+)\/?$/.exec(location.pathname)
+  return m ? <div className="h-screen overflow-auto bg-background text-foreground"><div className="mx-auto max-w-3xl p-6 pt-8"><DocPage id={Number(m[1])} /></div></div> : <KnowledgeHome />
 }
 
 const dayOf = (t?: number) => {
@@ -496,6 +498,7 @@ function KnowledgeHome() {
   const [q, setQ] = useState("")
   const [hits, setHits] = useState<Awaited<ReturnType<typeof window.sqiril.memSearch>> | null>(null)
   const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["entities", "relations", "keywords", "tasks", "docs", "sites", "scheduled", "memory"] as string[]).includes(t ?? "") ? (t as Tab) : "entities" })
+  useEffect(() => { setTabParam(tab === "entities" ? null : tab) }, [tab])
   const [typeFilter, setTypeFilter] = useState<EntityType | "all">("all")
   const [open, setOpen] = useState<number | null>(null)
   const [fact, setFact] = useState("")
@@ -735,6 +738,7 @@ function KnowledgeHome() {
         siteGroups.length === 0 ? <Empty icon={Globe} title="No sites yet" hint="After a task goes well, Sqiril Copilot notes how the site works. Pages you save are grouped under their site too." />
           : <div className="grid gap-2">{siteGroups.map((g) => <SiteCard key={g.host} host={g.host} rows={g.rows} onDelete={remove} onMsg={setMsg} onForget={forget} />)}</div>
       ) : tab === "memory" ? (
+        <div className="grid gap-4"><HybridBrain />
           <div className="grid gap-3 rounded-xl border bg-card p-4">
           <div className="flex items-start gap-3">
             <div className="grid flex-1 gap-0.5">
@@ -754,6 +758,7 @@ function KnowledgeHome() {
             <Button variant="ghost" size="sm" onClick={tidy} disabled={busy}>Tidy up memory</Button>
             <Button variant="ghost" size="sm" className="text-destructive" onClick={clearAll}>Delete everything</Button>
           </div>
+        </div>
         </div>
       ) : <Scheduled onMsg={setMsg} />}
 

@@ -8,6 +8,7 @@ import { shotsDir } from "./lib/tools.js";
 import * as settings from "./lib/settings.js";
 import * as chats from "./lib/chats.js";
 import * as myfiles from "./lib/myfiles.js";
+import * as connectors from "./lib/connectors.js";
 import * as activity from "./lib/activity.js";
 import * as schedule from "./lib/schedule.js";
 import * as flowrun from "./lib/flowrun.js";
@@ -18,6 +19,7 @@ import { resolveCommand, envFor } from "./lib/bin.js";
 import { pathReady } from "./lib/shell-path.js";
 import * as mem from "./lib/memory.js";
 import * as kb from "./lib/knowledge.js";
+import * as emb from "./lib/embed.js";
 import * as siteKnowledge from "./lib/site-packs.js";
 import * as webProjects from "./lib/web-projects.js";
 import * as siteOwner from "./lib/site-owner.js";
@@ -53,8 +55,14 @@ const version = (cmd) =>
   }));
 
 export function createRpc({ runner, push, callExt = async () => { throw new Error("no extension"); }, extConnected = () => false, port = 17871, connect = { info: () => ({ enabled: false, url: "", token: "" }), set: async () => { throw new Error("not available"); } } }) {
+  // Semantic search for the Brain (local model, see embed.js): apply the saved choice, then embed anything not yet embedded.
+  { const c = settings.load(); emb.setModel(c.embedModel); emb.setEnabled(c.semanticSearch); if (c.semanticSearch && emb.installed()) kb.scheduleEmbed(); }
+  let semanticError = "";
+  const semanticView = () => ({ enabled: settings.load().semanticSearch, installed: emb.installed(), installing: emb.isInstalling(), model: emb.currentModel(), models: Object.entries(emb.MODELS).map(([id, m]) => ({ id, name: m.name, mb: m.mb })), error: semanticError, running: emb.running(), phase: emb.progress.phase, pct: emb.progress.pct, file: emb.progress.file, log: emb.getLog(), ...kb.vecStats() });
   // A page saved to the Brain gets a summary and keywords in the background, so related wording still finds it.
   kb.hooks.pageSaved = async (id) => { const cfg = settings.load(); if (cfg.learnFromChats !== false) await enrichPage(id, { settings: cfg }).catch(() => {}); };
+  // Put a question in the Chrome side panel (the extension stores it and opens the panel); with no extension, broadcast it.
+  const askChat = (a) => { callExt("chat.ask", a).catch(() => push("chat:ask", a)); };
   recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
   recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
@@ -144,6 +152,24 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     },
     // knowledge base
     "kb:list": () => kb.list(),
+    "brain:semantic": () => semanticView(),
+    "brain:semanticRemove": async () => {
+      try { await settings.save({ semanticSearch: false }); emb.setEnabled(false); if (emb.isInstalling()) throw new Error("Wait for the install to finish first."); emb.uninstall(); kb.clearVectors(); return { ok: true, status: semanticView() }; }
+      catch (e) { return fail(e); }
+    },
+    "brain:semanticSet": async ({ enabled, model } = {}) => {
+      try {
+        if (model !== undefined) { await settings.save({ embedModel: String(model) }); emb.setModel(settings.load().embedModel); }
+        if (enabled === false) { await settings.save({ semanticSearch: false }); emb.setEnabled(false); }
+        if (enabled === true) {
+          semanticError = "";
+          await settings.save({ semanticSearch: true }); emb.setEnabled(true);
+          if (!emb.installed()) emb.install().then(() => kb.scheduleEmbed()).catch((e) => { semanticError = String(e.message || e); settings.save({ semanticSearch: false }); emb.setEnabled(false); }); // takes a minute: the page polls brain:semantic
+        }
+        if (emb.installed() && settings.load().semanticSearch) kb.scheduleEmbed();
+        return { ok: true, status: semanticView() };
+      } catch (e) { return fail(e); }
+    },
     "kb:search": (q) => kb.search(q, 10),
     "kb:get": (id) => { const e = kb.get(id); return e && ["doc", "data", "page"].includes(e.kind) ? { title: e.title, content: e.content, kind: e.kind, url: e.url } : null; },
     "kb:edit": (id, text) => tryIt(() => kb.edit(id, text)),
@@ -197,6 +223,9 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:remove": (p) => { let r = { ok: true }; try { siteKnowledge.remove(String(p)); } catch (e) { r = { ok: false, error: `Could not remove the pack: ${String(e.message || e)}` }; } push("packs:changed"); return r; },
     "packs:tipRemove": (p, text) => { try { siteKnowledge.removeTip(String(p), String(text)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:shortcutRemove": (p, url) => { try { siteKnowledge.removeShortcut(String(p), String(url)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "packs:suggestionAccept": (p, name) => { try { siteKnowledge.acceptSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "packs:suggestionDismiss": (p, name) => { try { siteKnowledge.dismissSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "packs:flowRestore": (p, name) => { try { siteKnowledge.restoreFlow(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:flowEnable": (p, name, on) => { try { siteKnowledge.setFlowEnabled(String(p), String(name), !!on); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:enable": (p, on) => { siteKnowledge.setEnabled(String(p), !!on); push("packs:changed"); },
     "packs:recordings": (p) => { try { const x = siteKnowledge.list().find((k) => k.path === String(p)); if (!x) return []; const res = x.matches.map((g) => siteKnowledge.globToRe(g)); return recorder.listRecordings().filter((r) => res.some((re) => re.test(String(r.start || "")) || re.test(String(r.start || "").replace(/\/?$/, "/")))); } catch { return []; } },
@@ -209,7 +238,9 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},
     // /flows in the side panel: your flows for the page, and flows its site publishes that you can add
-    "flows:forUrl": (url) => { try { return siteKnowledge.flowsForUrl(String(url || "")); } catch (e) { return { ok: false, reason: String(e.message || e), mine: [], available: [] }; } },
+    "flows:forUrl": async (url) => { try { await siteOwner.refresh(String(url || "")); return siteKnowledge.flowsForUrl(String(url || "")); } catch (e) { return { ok: false, reason: String(e.message || e), mine: [], available: [], wanted: [] }; } },
+    // Create a flow the site's discovery guide asks for: the Copilot does the task once and Sqiril saves what worked (see startWanted)
+    "flows:wantedCreate": (url, name) => { try { const r = siteKnowledge.startWanted(String(url || ""), String(name || "")); askChat({ shown: r.shown, task: r.task }); return { ok: true, host: r.host }; } catch (e) { return fail(e); } },
     "flows:find": (url, text) => { try { return { ok: true, ...siteKnowledge.findFlows(String(url || ""), String(text || "")) }; } catch (e) { return { ok: false, here: [], other: [], error: String(e.message || e) }; } },
     "packs:flowCreate": (target, d) => { try { const r = { ok: true, ...siteKnowledge.createFlow(String(target), d || {}) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
     "flows:add": (url, name) => { try { const r = { ok: true, ...siteKnowledge.addPublishedFlow(String(url), String(name)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
@@ -274,7 +305,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "problems:url": (note) => problems.reportUrl(String(note || "").slice(0, 2000)),
     "problems:ui": (message, stack) => { problems.record("Error in the control panel", String(message || ""), String(stack || "")); },
     // the control panel asks the chat to do something, or to open an earlier chat
-    "sqiril:ask": (shown) => { if (typeof shown === "string" && shown.trim()) { const t = shown.trim().slice(0, 500); push("chat:ask", { shown: t, task: t }); } },
+    "sqiril:ask": (shown) => { if (typeof shown === "string" && shown.trim()) { const t = shown.trim().slice(0, 500); askChat({ shown: t, task: t }); } },
     "chat:resume": (id) => { push("chat:open", String(id)); },
     // history
     "chats:list": () => chats.list(),
@@ -283,6 +314,12 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "chats:save": (c) => { chats.save(c); },
     "chats:delete": (id) => { chats.remove(id); },
     // files, activity, reminders, flows
+    "connectors:list": () => connectors.list(),
+    "connectors:connect": (id) => { try { const t = connectors.connectTask(String(id || "")); askChat({ shown: t.shown, task: t.task }); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "connectors:connectCustom": (name, host) => { try { const t = connectors.customConnectTask(name, host); askChat({ shown: t.shown, task: t.task }); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "connectors:test": async (id) => { try { return await connectors.check(String(id || "")); } catch (e) { return { ok: false, status: 0, note: String(e.message || e) }; } },
+    "connectors:guide": (id) => connectors.guideFor(String(id || "")),
+    "connectors:remove": (id) => connectors.remove(String(id || "")),
     "files:list": () => myfiles.list(),
     "activity:list": (n) => activity.list(Math.min(Math.max(Number(n) || 40, 1), 500)),
     "activity:clear": () => activity.clear(),

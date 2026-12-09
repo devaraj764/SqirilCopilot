@@ -39,7 +39,7 @@ export async function ask(send, action, opts = {}) {
     const finish = (allow, why, value = allow) => { clearTimeout(entry.timer); pending.delete(id); send({ kind: 'approval-done', text: JSON.stringify({ id, decision: why }) }); resolve(value); };
     const entry = { finish, key, command, timer: setTimeout(() => finish(false, 'expired'), TIMEOUT_MS) };
     pending.set(id, entry);
-    if (opts.question) { entry.question = true; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
+    if (opts.question) { entry.question = true; entry.secret = !!opts.secret; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, secret: !!opts.secret, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
     send({ kind: 'approval', text: JSON.stringify({ id, action, command, key, risky, canRemember: !!key && !risky, canAll: !risky, preview: opts.preview ? String(opts.preview).slice(0, 3000) : '' }) });
   });
 }
@@ -59,8 +59,8 @@ export async function answer(id, decision) {
 export function reply(id, text) {
   const e = pending.get(id);
   if (!e || !e.question) return;
-  const t = String(text || '').trim().slice(0, 2000);
-  e.finish(!!t, t ? 'Answered: ' + t.slice(0, 200) : 'skipped', t || false);
+  const t = String(text || '').trim().slice(0, e.secret ? 4000 : 2000);
+  e.finish(!!t, t ? (e.secret ? 'Answered: (kept private)' : 'Answered: ' + t.slice(0, 200)) : 'skipped', t || false);
 }
 
 /** A run was stopped: anything still waiting is denied. */

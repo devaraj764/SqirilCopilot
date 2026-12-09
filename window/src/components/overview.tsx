@@ -1,3 +1,4 @@
+import { navigate } from "@/lib/route"
 import { useEffect, useState } from "react"
 import { Activity, ArrowRight, BarChart3, Brain, CalendarClock, Check, Copy, Eye, EyeOff, FolderOpen, KeyRound, MessageSquare, Package, PanelRight, Plug, Sparkles, Workflow } from "lucide-react"
 import { core } from "@/lib/core"
@@ -118,7 +119,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
       {!conn.ext && (
         <Card className="border-primary/30">
           <CardContent className="grid gap-3">
-            <div className="flex items-center gap-2 font-medium"><KeyRound className="size-4 text-primary" />Pair Chrome<Button variant="outline" size="sm" className="ml-auto" onClick={() => { history.pushState(null, "", "?page=setup&tab=guide"); window.dispatchEvent(new PopStateEvent("popstate")) }}>Open the install guide</Button></div>
+            <div className="flex items-center gap-2 font-medium"><KeyRound className="size-4 text-primary" />Pair Chrome<Button variant="outline" size="sm" className="ml-auto" onClick={() => { navigate("/setup?tab=guide") }}>Open the install guide</Button></div>
             <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
               <li>Open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the <code>extension</code> folder.</li>
               <li>Click the Sqiril Copilot icon. The chat opens in Chrome's side panel.</li>

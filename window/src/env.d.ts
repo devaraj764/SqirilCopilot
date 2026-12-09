@@ -17,6 +17,8 @@ export interface PublicSettings {
   searchUrl: string
   searchName: string
   learnFromChats: boolean
+  semanticSearch: boolean
+  embedModel: string
   rememberPages: boolean
   restoreTabs: boolean
   sleepTabs: boolean
@@ -72,6 +74,9 @@ export interface SqirilApi {
   rateDown(): void
   run(goal: string, history?: { role: "user" | "assistant"; text: string }[], agent?: string): void
   kbList(): Promise<KbEntry[]>
+  brainSemantic(): Promise<SemanticStatus>
+  brainSemanticRemove(): Promise<{ ok: boolean; status?: SemanticStatus; error?: string }>
+  brainSemanticSet(a: { enabled?: boolean; model?: string }): Promise<{ ok: boolean; status?: SemanticStatus; error?: string }>
   kbGet(id: number): Promise<{ title: string; content: string; kind: string; url: string } | null>
   kbExport(id: number): Promise<{ ok: boolean; path?: string; error?: string }>
   kbSearch(q: string): Promise<{ id: number; kind: string; title: string; url: string; snippet: string }[]>
@@ -178,6 +183,12 @@ export interface SqirilApi {
   historyRemove(id: number): void
   historyClear(): void
   downloadsList(): Promise<DownloadItem[]>
+  connectorsList(): Promise<Connector[]>
+  connectorsConnect(id: string): Promise<{ ok: boolean; error?: string }>
+  connectorsConnectCustom(name: string, host: string): Promise<{ ok: boolean; error?: string }>
+  connectorsTest(id: string): Promise<{ ok: boolean; status: number; note: string }>
+  connectorsGuide(id: string): Promise<string>
+  connectorsRemove(id: string): Promise<boolean>
   filesList(): Promise<MyFile[]>
   filesAdd(): Promise<{ ok: boolean; added: string[]; errors: string[] }>
   filesAddDropped(files: File[] | FileList): Promise<{ ok: boolean; added: string[]; errors: string[] }>
@@ -293,10 +304,15 @@ export type MoreState = { web: boolean; bookmarked: boolean; canReopen: boolean;
 
 export type ProfList = { current: string; names: string[]; default: string; ask: boolean; colors: Record<string, string> }
 
-export type FlowInfo = { name: string; enabled: boolean; description: string; source: string; status: string; inputs: string[]; successes: number; fails: number; lastUsed: string; trial: boolean; failsAt: number; failNote: string; command: string }
+export type FlowInfo = { name: string; enabled: boolean; description: string; source: string; status: string; inputs: string[]; successes: number; fails: number; lastUsed: string; trial: boolean; failsAt: number; failNote: string; command: string; health: FlowHealth; suggestion: FlowSuggestion | null; canUndo: boolean }
+export type FlowHealth = { state: 'new' | 'healthy' | 'drifting' | 'failing'; runs: number; okRuns: number; failStreak: number; note: string; failsAt: number }
+export type FlowSuggestion = { at: string; reason: 'failed' | 'adapted'; note: string; failsAt: number; text: string; old: string }
 export type ShortcutInfo = { url: string; description: string; status: string; successes: number; fails: number; lastUsed: string }
 /** What Sqiril knows about one site (a folder in site-packs/). */
 export type SiteGuide = { host: string; name: string; flows: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }
 export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; flows: string[]; flowInfo: FlowInfo[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string; fileFlows: string[] }
 
 export type PackTestResult = { name: string; pass: boolean; checks: { label: string; ok: boolean }[]; answer: string; flows: string[] }
+
+export type SemanticStatus = { enabled: boolean; installed: boolean; installing: boolean; model: string; models: { id: string; name: string; mb: number }[]; error: string; running: boolean; phase: "" | "runtime" | "model"; pct: number; file: string; log: string[]; total: number; done: number }
+export type Connector = { id: string; name: string; about: string; hosts: string[]; keyUrl: string; keyName: string; custom: boolean; connected: boolean; via: "" | "file" | "env"; status: string; checked: string; used: string; env: string }

@@ -9,6 +9,7 @@
     "ws": "^8.23.1"
   },
   "scripts": {
+    "dev": "npm run dev:window & npm run dev:panel & node bin/sqiril-copilot.js; kill 0",
     "start": "node bin/sqiril-copilot.js",
     "build:window": "vite build",
     "build:panel": "vite build --config vite.panel.config.ts",

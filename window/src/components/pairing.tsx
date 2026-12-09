@@ -14,8 +14,8 @@ export function Pairing({ hasToken, problem }: { hasToken: boolean; problem: str
       <div className="flex items-center gap-2"><Logo className="size-6" /><span className="text-sm font-medium">Sqiril Copilot</span></div>
       <p className="text-xs text-muted-foreground">
         {!hasToken
-          ? "Pair Chrome with your local Sqiril app. Open the control panel at http://127.0.0.1:17871/ and copy the pairing token."
-          : problem || "Looking for the Sqiril app. Is it running? Start it with npm start."}
+          ? "Pair Chrome with your local Sqiril app. Run sqiril-copilot (it opens the control panel for you) and copy the pairing token from there."
+          : problem || "Looking for the Sqiril app. Is it running? Start it with: sqiril-copilot"}
       </p>
       <div className="grid gap-1.5">
         <Label htmlFor="tok">Pairing token</Label>

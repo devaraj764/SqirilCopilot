@@ -20,7 +20,7 @@ export const validSearchUrl = (u) => { try { const s = String(u); return s.lengt
 /** The web address that searches for this text with your chosen engine. */
 export const searchUrlFor = (text) => { const t = load().searchUrl; return (validSearchUrl(t) ? t : DEFAULTS.searchUrl).replace(/%s/g, encodeURIComponent(String(text))); };
 
-export const DEFAULTS = { provider: 'claude-code', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
+export const DEFAULTS = { provider: 'claude-code', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
 const SECRET_KEYS = ['externalToken', 'apiKeyEnc']; // stored too, but never shown to the UI
 
 function readAll() {
@@ -65,6 +65,8 @@ export async function save(patch) {
   next.searchName = known ? known.name : String(next.searchName || '').trim().slice(0, 60) || new URL(next.searchUrl.replace(/%s/g, 'x')).hostname;
   next.allowExternal = !!next.allowExternal;
   next.learnFromChats = !!next.learnFromChats;
+  next.semanticSearch = !!next.semanticSearch;
+  if (!['Xenova/bge-small-en-v1.5', 'Xenova/multilingual-e5-small', 'Xenova/bge-base-en-v1.5'].includes(next.embedModel)) next.embedModel = DEFAULTS.embedModel;
   next.rememberPages = !!next.rememberPages;
   next.restoreTabs = !!next.restoreTabs;
   next.sleepTabs = next.sleepTabs !== false;

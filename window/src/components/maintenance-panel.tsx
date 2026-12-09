@@ -49,7 +49,7 @@ function MoveData() {
   )
 }
 
-/** Setup › Updates and data. */
+/** Updates and data page. */
 export function MaintenancePanel() {
   return (
     <div className="grid max-w-2xl gap-6">

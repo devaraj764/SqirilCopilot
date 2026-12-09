@@ -194,6 +194,8 @@ export class ChromeBrowser {
     await this.sync();
     return true;
   }
+  /** Show the tab the Copilot is working in, because the user has to look at it or act on it. */
+  async focusTab() { if (this.current != null) await this.ext.call('tabs.focus', { tabId: this.current }).catch(() => {}); }
   switchTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.current = t.id; return true; }
   closeTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.ext.call('tabs.close', { tabId: t.id }).catch(() => {}); this.wcs.delete(t.id); if (this.current === t.id) this.current = null; return true; }
   async readTabs(max = 2500) {

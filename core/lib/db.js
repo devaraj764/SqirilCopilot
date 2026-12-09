@@ -143,6 +143,8 @@ const MIGRATIONS = [
      id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', last4 TEXT NOT NULL, brand TEXT NOT NULL DEFAULT '',
      exp_month INTEGER NOT NULL, exp_year INTEGER NOT NULL, secret TEXT NOT NULL, at INTEGER NOT NULL
    );`,
+  // Semantic search (embed.js, knowledge.js): one normalised float32 vector per archive item, for the model named in `model`.
+  `CREATE TABLE knowledge_vec (id INTEGER PRIMARY KEY, model TEXT NOT NULL, vec BLOB NOT NULL);`,
 ];
 
 export function getDb() {

@@ -4,7 +4,7 @@
 import { app } from './app-shim.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseSiteFile, isDevHost, isPackUrl, doneNote, WELL_KNOWN } from './site-file.js';
+import { parseSiteFile, parseWantedFile, isDevHost, isPackUrl, doneNote, WELL_KNOWN, WELL_KNOWN_MD } from './site-file.js';
 import { packsRoot } from './site-packs.js';
 import { load as loadSettings } from './settings.js';
 
@@ -38,15 +38,24 @@ function store(host, e) {
 const enabled = () => loadSettings().siteGuides !== false;
 const hostOfUrl = (url) => { try { const u = new URL(url); return u.protocol === 'https:' && !isDevHost(u.hostname) ? u.hostname : ''; } catch { return ''; } };
 
-async function fetchFile(host) {
-  const ses = null;
-  const r = await fetch(`https://${host}${WELL_KNOWN}`, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { accept: 'application/json' } });
-  if (r.status !== 200) return { missing: true };
+async function fetchText(host, file, accept) {
+  const r = await fetch(`https://${host}${file}`, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { accept } });
+  if (r.status !== 200) return null;
   const len = Number(r.headers.get('content-length') || 0);
   if (len > MAX_BYTES) throw new Error('the file is too large');
   const text = await r.text();
   if (text.length > MAX_BYTES) throw new Error('the file is too large');
-  return parseSiteFile(text, host);
+  return text;
+}
+
+/** Both files a site may publish: sqiril.json (its own flows) and sqiril.md (the tasks it wants flows for, and where its docs are). */
+async function fetchFile(host) {
+  const [json, md] = await Promise.all([fetchText(host, WELL_KNOWN, 'application/json'), fetchText(host, WELL_KNOWN_MD, 'text/markdown, text/plain')]);
+  const out = {};
+  if (json != null) { try { const r = parseSiteFile(json, host); out.pack = r.pack; out.problems = r.problems; } catch (err) { out.problems = [`sqiril.json: ${String(err.message || err)}`]; } } // a bad json file does not hide a good guide
+  if (md != null) { const w = parseWantedFile(md, host); out.wanted = { guide: w.guide, tasks: w.tasks, problems: w.problems }; }
+  if (!out.pack && !out.wanted && !out.problems) out.missing = true;
+  return out;
 }
 
 /**
@@ -63,9 +72,9 @@ export async function refresh(url, wait = 2500) {
     inflight.set(k, (async () => {
       try {
         const r = await fetchFile(host);
-        store(host, { host, fetched: Date.now(), ...(r.missing ? {} : { pack: r.pack, problems: r.problems }) });
+        store(host, { host, fetched: Date.now(), ...(r.missing ? {} : { ...(r.pack ? { pack: r.pack } : {}), ...(r.problems ? { problems: r.problems } : {}), ...(r.wanted ? { wanted: r.wanted } : {}) }) });
       } catch (err) {
-        store(host, { host, fetched: Date.now(), error: String(err.message || err).slice(0, 200), ...(e?.pack ? { pack: e.pack } : {}) });
+        store(host, { host, fetched: Date.now(), error: String(err.message || err).slice(0, 200), ...(e?.pack ? { pack: e.pack } : {}), ...(e?.wanted ? { wanted: e.wanted } : {}) });
       } finally { inflight.delete(k); }
     })());
   }
@@ -93,9 +102,9 @@ export function packFor(url) {
 export function list() {
   let names = [];
   try { names = fs.readdirSync(dir()).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)); } catch { /* none yet */ }
-  return names.map((k) => entry(k)).filter((e) => e?.pack || e?.off).map((e) => ({
-    host: keyOf(e.host), name: e.pack?.name || keyOf(e.host), flows: (e.pack?.flows || []).map((f) => ({ name: f.name, description: f.description })),
-    hasGuide: !!e.pack?.guide, checked: e.pack?.checked || '', tests: e.pack?.tests || null, fetched: e.fetched || 0, off: !!e.off, problems: e.problems || [], error: e.error || '',
+  return names.map((k) => entry(k)).filter((e) => e?.pack || e?.wanted || e?.off).map((e) => ({
+    host: keyOf(e.host), name: e.pack?.name || keyOf(e.host), wanted: (e.wanted?.tasks || []).length, flows: (e.pack?.flows || []).map((f) => ({ name: f.name, description: f.description })),
+    hasGuide: !!e.pack?.guide, checked: e.pack?.checked || '', tests: e.pack?.tests || null, fetched: e.fetched || 0, off: !!e.off, problems: [...(e.problems || []), ...(e.wanted?.problems || [])], error: e.error || '',
   })).sort((a, b) => a.host.localeCompare(b.host));
 }
 
@@ -104,4 +113,13 @@ export function setOff(host, off) {
   const e = entry(host);
   if (!e && !off) return;
   store(host, { ...(e || { host }), off: !!off, fetched: off ? e?.fetched || 0 : 0 });
+}
+
+/** What the site's discovery guide (sqiril.md) says for this address: { host, guide, tasks, problems } or null. Switched off with the site. */
+export function wantedFor(url) {
+  const host = hostOfUrl(url);
+  if (!host || !isPackUrl(url) || !enabled()) return null;
+  const e = entry(host);
+  if (!e?.wanted || e.off) return null;
+  return { host: keyOf(host), guide: e.wanted.guide || '', tasks: e.wanted.tasks || [], problems: e.wanted.problems || [] };
 }

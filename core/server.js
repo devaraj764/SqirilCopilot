@@ -43,7 +43,20 @@ const sameToken = (a, b) => {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
+// Who may open the control panel. The page carries the pairing token, so it is only served to a browser that was let in:
+// the launcher (or the extension) asks POST /launch for a one-time code with the token, and opening /?code=... sets this cookie.
+// A program that can only reach the port (not read the private token file) gets a locked page, not the token.
+const SESSION_COOKIE = "sqiril_session";
+const sessionOf = (token) => crypto.createHmac("sha256", token).update("sqiril-panel-session-v1").digest("hex");
+const cookieOf = (req, name) => { for (const part of String(req.headers.cookie || "").split(";")) { const i = part.indexOf("="); if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim(); } return ""; };
+const LOCKED = `<!doctype html><meta charset="utf-8"><title>Sqiril Copilot</title><body style="font:15px system-ui;max-width:34rem;margin:15vh auto;padding:0 1rem;color:#222"><h1 style="font-size:1.2rem">Open Sqiril from the app</h1><p>This page is not opened by typing its address. Start it with <code>sqiril-copilot</code> in a terminal, or press <b>Open control panel</b> in the Sqiril side panel in Chrome. They sign you in for you.</p></body>`;
+const CODE_TTL_MS = 60_000;
+
 export function start({ port = PORT, token = loadToken(), log = console.log } = {}) {
+  const session = sessionOf(token);
+  const codes = new Map(); // one-time launch codes -> expiry
+  const newCode = () => { const now = Date.now(); for (const [c, t] of codes) if (t < now) codes.delete(c); if (codes.size >= 20) codes.delete(codes.keys().next().value); const c = crypto.randomBytes(18).toString("hex"); codes.set(c, now + CODE_TTL_MS); return c; };
+  const useCode = (c) => { const t = codes.get(String(c || "")); codes.delete(String(c || "")); return !!t && t > Date.now(); };
   const hostOk = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
   const originOk = (o) => o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}`;
 
@@ -54,7 +67,33 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
       return;
     }
     const route = (req.url || "/").split("?")[0];
-    if (req.method === "GET" && (route === "/" || route === "/index.html")) {
+    // POST /launch: the token (read from the private file by the launcher, or kept by the paired extension) buys a one-time code.
+    // A website cannot call this: it has no token, and a cross-origin request with that header is stopped by the browser first.
+    if (req.method === "POST" && route === "/launch") {
+      const o = req.headers.origin;
+      if ((o && !o.startsWith("chrome-extension://") && !originOk(o)) || !sameToken((req.headers.authorization || "").replace(/^Bearer /, ""), token)) {
+        res.writeHead(401, { "cache-control": "no-store" }).end("unauthorized");
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ code: newCode() }));
+      return;
+    }
+    // Every page of the control panel is a real path (/packs/github.com, /setup); the app reads it.
+    if (req.method === "GET" && (route === "/" || route === "/index.html" || !route.startsWith("/assets/"))) {
+      const u = new URL(req.url || "/", "http://x");
+      if (u.searchParams.has("code")) {
+        // Arrived from the launcher: swap the one-time code for a cookie, then drop the code from the address.
+        const ok = useCode(u.searchParams.get("code"));
+        u.searchParams.delete("code");
+        const back = u.pathname + (u.search || "");
+        res.writeHead(ok ? 302 : 401, { "cache-control": "no-store", ...(ok ? { location: back, "set-cookie": `${SESSION_COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000` } : { "content-type": "text/html; charset=utf-8" }) });
+        res.end(ok ? "" : LOCKED);
+        return;
+      }
+      if (!sameToken(cookieOf(req, SESSION_COOKIE), session)) {
+        res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" }).end(LOCKED);
+        return;
+      }
       // The built window if there is one, otherwise the plain prototype panel.
       const file = fs.existsSync(path.join(DIST, "index.html")) ? path.join(DIST, "index.html") : OLD_PANEL;
       const html = fs.readFileSync(file, "utf8").replaceAll("__TOKEN__", token).replaceAll("__PORT__", String(port));

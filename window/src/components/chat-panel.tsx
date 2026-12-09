@@ -13,7 +13,7 @@ import { Tip } from "@/components/ui/tooltip"
 import { Ctx } from "@/components/ui/context-menu"
 
 type Msg = { kind: "user" | "assistant" | "action" | "thinking" | "status" | "error" | "approval"; text: string }
-type Approval = { id: string; action: string; command: string; key: string; risky: boolean; canRemember: boolean; canAll: boolean; preview?: string; question?: boolean; multiple?: boolean; options?: string[]; decision?: string }
+type Approval = { id: string; action: string; command: string; key: string; risky: boolean; canRemember: boolean; canAll: boolean; preview?: string; question?: boolean; secret?: boolean; multiple?: boolean; options?: string[]; decision?: string }
 const parseApproval = (t: string): Approval | null => { try { return JSON.parse(t) } catch { return null } }
 type Step = { kind: "thinking" | "action" | "status" | "approval"; text: string }
 type Item =
@@ -76,7 +76,7 @@ function ApprovalCard({ a, onAnswer, onReply }: { a: Approval; onAnswer: (id: st
     <div className={cn("grid min-w-0 gap-2 rounded-lg border px-3 py-2.5 text-[13px]", a.risky ? "border-destructive/40 bg-destructive/5" : "bg-background")}>
       <div className="flex items-center gap-2 font-medium">
         {a.command ? <Terminal className={cn("size-4 shrink-0", a.risky && "text-destructive")} /> : <ShieldQuestion className="size-4 shrink-0 text-muted-foreground" />}
-        <span className={wrap}>{a.question ? "Sqiril has a question" : a.command ? "Sqiril wants to run a command" : a.preview ? "Sqiril wants to save what it learned about this site" : "Sqiril needs your approval"}</span>
+        <span className={wrap}>{a.secret ? "Private box: nothing typed here is shown or sent to the AI" : a.question ? "Sqiril has a question" : a.command ? "Sqiril wants to run a command" : a.preview ? "Sqiril wants to save what it learned about this site" : "Sqiril needs your approval"}</span>
       </div>
       <p className={cn(wrap, "text-xs text-muted-foreground")}>{a.action}</p>
       {a.preview && <pre className="max-h-64 max-w-full overflow-auto rounded-lg bg-background px-2.5 py-2 font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{a.preview}</pre>}
@@ -93,7 +93,7 @@ function ApprovalCard({ a, onAnswer, onReply }: { a: Approval; onAnswer: (id: st
             </div>
           ) : <div className="flex flex-wrap gap-1.5">{a.options.map((o) => <button key={o} type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onReply(a.id, o)}>{o}</button>)}</div>) : null}
           <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (full) onReply(a.id, full) }}>
-            <input value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={a.multiple && a.options?.length ? "Something else (optional)..." : "Or say something else..."} className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1 text-xs outline-none focus:border-primary" />
+            <input value={txt} onChange={(e) => setTxt(e.target.value)} {...(a.secret ? { type: "password", autoComplete: "off", spellCheck: false, name: "sqiril-secret" } : {})} placeholder={a.secret ? "Paste the key here" : a.multiple && a.options?.length ? "Something else (optional)..." : "Or say something else..."} className="min-w-0 flex-1 rounded-full border bg-background px-3 py-1 text-xs outline-none focus:border-primary" />
             <button type="submit" className={cn(btn, "border-primary bg-primary text-primary-foreground")} disabled={!full}>Send</button>
             <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onReply(a.id, "")}>Skip</button>
           </form>
@@ -428,7 +428,8 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   }
   const replyQuestion = (id: string, text: string) => {
     window.sqiril.replyQuestion(id, text)
-    const decision = text.trim() ? "Answered: " + text.trim().slice(0, 200) : "skipped"
+    const secret = !!parseApproval(msgs.find((x) => x.kind === "approval" && parseApproval(x.text)?.id === id)?.text ?? "")?.secret
+    const decision = text.trim() ? (secret ? "Answered: (kept private)" : "Answered: " + text.trim().slice(0, 200)) : "skipped"
     setMsgs((m) => m.map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && a.id === id && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision }) } : x }))
   }
   const echo = (text: string) => setMsgs((m) => [...m, { kind: "user", text }]) // a typed command shows up as the user's message
@@ -496,20 +497,26 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       if (!l.length) return say("Nothing logged yet.")
       say(l.slice(0, 25).map((x) => `- ${new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · **${x.tool.replace(/_/g, " ")}** ${x.what}${x.ok ? "" : ` (failed${x.error ? ": " + x.error : ""})`}${x.url && x.tool !== "navigate" ? ` — ${x.url.slice(0, 60)}` : ""}`).join("\n"))
     } },
-    { name: "flows", hint: "/flows [words]: flows for this site; /flows add <number>, /flows run <number>", info: "Lists the flows you have for the site in this tab, and flows the site publishes that you do not have yet. /flows create filters by words. /flows add 3 adds flow 3 to your pack (the pack is created if this site has none); /flows run 3 adds it and runs it.", run: async (a) => {
+    { name: "flows", hint: "/flows [words]: flows for this site; /flows add|run|create <number>", info: "Lists the flows you have for the site in this tab, flows the site publishes that you do not have yet, and tasks the site's guide says are worth a flow. /flows <words> filters. /flows add 3 adds flow 3 to your pack (the pack is created if this site has none); /flows run 3 adds it and runs it; /flows create 5 has the Copilot do task 5 once and saves what worked as a flow.", run: async (a) => {
       if (!/^https:/i.test(url ?? "")) return say("Open a secure (https) website in this tab first. Site packs are only for https sites.", "error")
-      type Item = { kind: "mine" | "new"; name: string; description: string; enabled?: boolean; inputs: string[]; from?: string }
+      type Item = { kind: "mine" | "new" | "wanted"; name: string; description: string; enabled?: boolean; inputs: string[]; from?: string }
       const load = async () => {
-        const r = await core.rpc("flows:forUrl", [url], true) as { ok: boolean; reason?: string; host: string; mine: { name: string; description: string; inputs: string[]; enabled: boolean }[]; available: { name: string; description: string; inputs: string[]; from: string }[] }
+        const r = await core.rpc("flows:forUrl", [url], true) as { ok: boolean; reason?: string; host: string; mine: { name: string; description: string; inputs: string[]; enabled: boolean }[]; available: { name: string; description: string; inputs: string[]; from: string }[]; wanted?: { name: string; description: string; inputs: string[] }[] }
         if (!r.ok) throw new Error(r.reason || "Could not read the flows.")
-        return { host: r.host, items: [...r.mine.map((f): Item => ({ ...f, kind: "mine" })), ...r.available.map((f): Item => ({ ...f, kind: "new" }))] }
+        return { host: r.host, items: [...r.mine.map((f): Item => ({ ...f, kind: "mine" })), ...r.available.map((f): Item => ({ ...f, kind: "new" })), ...(r.wanted ?? []).map((f): Item => ({ ...f, kind: "wanted" }))] }
       }
       try {
-        const t = a.trim(), act = /^(add|run)\s+(.+)$/i.exec(t)
+        const t = a.trim(), act = /^(add|run|create)\s+(.+)$/i.exec(t)
         const { host, items } = await load()
         if (act) {
           const key = act[2].trim().toLowerCase(), f = /^\d+$/.test(key) ? items[Number(key) - 1] : items.find((x) => x.name.toLowerCase() === key || x.name.toLowerCase().replace(/-/g, " ") === key)
           if (!f) return say(`No flow "${act[2].trim()}" for ${host}. Try /flows to see the numbers.`, "error")
+          if (f.kind === "wanted") {
+            if (act[1].toLowerCase() !== "create") return say(`**${f.name}** is a task the site lists, not a flow yet. Use /flows create ${f.name} and the Copilot will do it once and save what worked.`, "error")
+            const r = await core.rpc("flows:wantedCreate", [url, f.name], true) as { ok: boolean; error?: string }
+            return r.ok ? undefined : say(r.error ?? "Could not start that.", "error")
+          }
+          if (act[1].toLowerCase() === "create") return say(`**${f.name}** already exists. Use /flows run ${f.name}.`, "error")
           if (f.kind === "new") {
             const r = await core.rpc("flows:add", [url, f.name], true) as { ok: boolean; error?: string }
             if (!r.ok) return say(r.error ?? "Could not add that flow.", "error")
@@ -521,9 +528,9 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
         const words = t.toLowerCase().split(/\s+/).filter(Boolean)
         const hit = (f: Item) => words.every((w) => `${f.name} ${f.description}`.toLowerCase().includes(w))
         const line = (f: Item, i: number) => `${i + 1}. **${f.name.replace(/-/g, " ")}**${f.inputs.length ? ` (${f.inputs.join(", ")})` : ""}${f.enabled === false ? " · off" : ""}${f.description ? `: ${f.description}` : ""}`
-        const mine = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "mine" && hit(f)), fresh2 = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "new" && hit(f))
-        if (!mine.length && !fresh2.length) return say(items.length ? `No flow for ${host} matches "${t}". /flows lists them all.` : `No flows for ${host} yet. Do a task here and Sqiril saves one, or record one with /record. If the site publishes flows for Sqiril they appear here.`)
-        say([`**Flows for ${host}**`, mine.length ? `\nIn your pack (/flows run <number>)\n${mine.map(([f, i]) => line(f, i)).join("\n")}` : "", fresh2.length ? `\nPublished by the site, not in your pack yet (/flows add <number>, or /flows run <number> to add and run)\n${fresh2.map(([f, i]) => line(f, i)).join("\n")}` : ""].filter(Boolean).join("\n"))
+        const mine = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "mine" && hit(f)), fresh2 = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "new" && hit(f)), wanted = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "wanted" && hit(f))
+        if (!mine.length && !fresh2.length && !wanted.length) return say(items.length ? `No flow for ${host} matches "${t}". /flows lists them all.` : `No flows for ${host} yet. Do a task here and Sqiril saves one, or record one with /record. If the site publishes flows for Sqiril they appear here.`)
+        say([`**Flows for ${host}**`, mine.length ? `\nIn your pack (/flows run <number>)\n${mine.map(([f, i]) => line(f, i)).join("\n")}` : "", fresh2.length ? `\nPublished by the site, not in your pack yet (/flows add <number>, or /flows run <number> to add and run)\n${fresh2.map(([f, i]) => line(f, i)).join("\n")}` : "", wanted.length ? `\nTasks the site lists, no flow yet (/flows create <number>: the Copilot does it once and saves what worked)\n${wanted.map(([f, i]) => line(f, i)).join("\n")}` : ""].filter(Boolean).join("\n"))
       } catch (e) { say(String((e as Error).message ?? e), "error") }
     } },
     { name: "find-flow", hint: "/find-flow <what you want to do>: find the flow for a task", info: "Describe the task in your own words, e.g. /find-flow check where my order is. Sqiril ranks the flows of this site (yours, then ones the site publishes) by how well they fit, and says how to run or add the best one. If nothing here fits, it looks at your flows for other sites.", run: async (a) => {

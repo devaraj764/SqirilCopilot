@@ -217,3 +217,77 @@ export function parseSiteFile(data, host) {
   if (!pack.guide && !flows.length) throw new Error(problems.length ? `no usable flows (${problems.join('; ')})` : 'empty');
   return { pack, problems };
 }
+
+// ---- The discovery guide: https://<site>/.well-known/sqiril.md ----------------------------------------------------------------
+// Not flows: a list of the tasks worth having a flow for, and where the site explains them. Each user's Copilot writes and repairs
+// the steps itself (learn.js), so nothing in the file can go out of date when the interface changes.
+//   # My Shop                                  <- optional title, then free text: what the site is, anything the Copilot should know
+//   ## Flow: track-order
+//   Find where an order is and when it arrives.      <- the goal, one or two sentences
+//   - inputs: order_number
+//   - start: https://myshop.com/orders
+//   - docs: https://myshop.com/help/orders, https://myshop.com/help/tracking
+//   - done: the page shows the order status for {order_number}
+//   - risk: login            <- optional, any of: login, posts, sends, buys, deletes
+//   - note: Orders older than a year are under "Archive".
+export const WELL_KNOWN_MD = '/.well-known/sqiril.md';
+const WANTED_MAX = 30, DOCS_MAX = 4, DONE_MAX = 6, INPUTS_MAX = 6, NOTE_MAX = 3;
+export const RISKS = ['login', 'posts', 'sends', 'buys', 'deletes'];
+const NOT_IN_A_FILE = /\b(password|passwd|api[_-]?key|secret|token)\b\s*[:=]\s*\S{6,}|\b(?:\d[ -]?){13,19}\b|sk-[a-z0-9_-]{16,}/i;
+const bareHost = (h) => String(h || '').toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '');
+/** An https address on the site itself (its host, a subdomain of it, or the host it is a subdomain of): the only places a guide may send the Copilot. */
+export function onSameSite(url, host) {
+  try {
+    const u = new URL(url); if (u.protocol !== 'https:' || isDevHost(u.hostname)) return false;
+    const a = bareHost(u.hostname), b = bareHost(host);
+    return a === b || a.endsWith('.' + b) || b.endsWith('.' + a);
+  } catch { return false; }
+}
+const slugOf = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const oneLineOf = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+/**
+ * Read a discovery guide. Returns { guide, tasks: [{ name, description, inputs, start, docs, done, risks, notes }], problems }.
+ * A task without a goal or without a "done" line is left out (and reported): without a way to tell it worked, nobody can trust the flow.
+ * Everything is cut to a safe size; addresses must be https on the site itself; text that looks like a secret is left out.
+ */
+export function parseWantedFile(text, host) {
+  const problems = [], tasks = [], seen = new Set();
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const intro = [];
+  let cur = null;
+  const finish = () => {
+    if (!cur) return;
+    const t = cur; cur = null;
+    const where = `"${t.name || t.head}"`;
+    if (t.name.length < 3) return void problems.push(`${where}: the name needs at least 3 letters or digits (create-issue).`);
+    if (seen.has(t.name)) return void problems.push(`${where}: listed twice.`);
+    t.description = oneLineOf(t.desc.join(' '), 200);
+    if (t.description.length < 10) return void problems.push(`${where}: add a sentence saying what the task is.`);
+    if (!t.done.length) return void problems.push(`${where}: add a "done:" line, how to tell the task worked (for example: the page shows "Thank you").`);
+    if (tasks.length >= WANTED_MAX) return void problems.push(`${where}: only the first ${WANTED_MAX} tasks are read.`);
+    seen.add(t.name);
+    tasks.push({ name: t.name, description: t.description, inputs: t.inputs, start: t.start, docs: t.docs, done: t.done, risks: t.risks, notes: t.notes });
+  };
+  for (const raw of lines) {
+    if (/^##\s/.test(raw) && !/^##\s+flow\s*:/i.test(raw)) { finish(); intro.push(raw); continue; } // another section: part of the guide text
+    const h = /^##\s+flow\s*:\s*(.+?)\s*#*\s*$/i.exec(raw);
+    if (h) { finish(); cur = { head: h[1], name: slugOf(h[1]), desc: [], inputs: [], start: '', docs: [], done: [], risks: [], notes: [] }; continue; }
+    if (!cur) { if (!/^#\s/.test(raw)) intro.push(raw); continue; }
+    const kv = /^\s*(?:[-*]\s+)?(inputs?|start|docs?|done|risks?|notes?)\s*:\s*(.*)$/i.exec(raw);
+    if (!kv) { if (raw.trim() && !/^\s*[-*]\s*$/.test(raw)) cur.desc.push(raw.trim()); continue; }
+    const key = kv[1].toLowerCase().replace(/s$/, ''), val = kv[2].trim();
+    if (!val) continue;
+    if (NOT_IN_A_FILE.test(val)) { problems.push(`"${cur.name}": a "${key}" line looks like it holds a secret, so it was left out.`); continue; }
+    if (key === 'input') cur.inputs.push(...val.split(/[,\s]+/).map((x) => x.replace(/^\{|\}$/g, '').toLowerCase()).filter((x) => /^[a-z][a-z0-9_]{0,30}$/.test(x)));
+    else if (key === 'start') { if (onSameSite(val, host)) cur.start = val.slice(0, 300); else problems.push(`"${cur.name}": "start" must be an https address on ${host}.`); }
+    else if (key === 'doc') for (const u of val.split(/[\s,]+/).filter(Boolean)) { if (onSameSite(u, host)) { if (cur.docs.length < DOCS_MAX) cur.docs.push(u.slice(0, 300)); } else problems.push(`"${cur.name}": the docs address ${u.slice(0, 60)} is not an https address on ${host}, so it was left out.`); }
+    else if (key === 'done') { if (cur.done.length < DONE_MAX) cur.done.push(oneLineOf(val, 200)); }
+    else if (key === 'risk') cur.risks.push(...val.toLowerCase().split(/[,\s]+/).filter((x) => RISKS.includes(x)));
+    else if (key === 'note') { if (cur.notes.length < NOTE_MAX) cur.notes.push(oneLineOf(val, 300)); }
+  }
+  finish();
+  for (const t of tasks) { t.inputs = [...new Set(t.inputs)].slice(0, INPUTS_MAX); t.risks = [...new Set(t.risks)]; }
+  const guide = intro.join('\n').trim().slice(0, GUIDE_MAX);
+  return { guide: NOT_IN_A_FILE.test(guide) ? '' : guide, tasks, problems };
+}

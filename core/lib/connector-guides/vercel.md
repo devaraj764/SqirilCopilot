@@ -1,0 +1,12 @@
+# Vercel: an access token
+
+Key page: https://vercel.com/account/tokens
+Looks like: a 24-character string
+
+Step 0: call ask_user as a checklist (several can be ticked) with "What do you want Sqiril to do in Vercel?" and give the matching access options below. Pick only what they tick; read-only if that is enough.
+
+1. Open the key page in a new tab. If asked to sign in, ask with ask_user and show_tab=true, never type their password.
+2. Click "Create". Name: "Sqiril Copilot". Scope: their account or the one team they named. Expiration: 90 days unless they say otherwise. Click "Create Token" and copy it.
+Then bring the tab to the front (ask_user with show_tab=true: "copy it, then tell me") and call connect_service. The key is shown once and never repeated by you.
+
+If the screen differs from this, follow what you see. Test: GET /v2/user. 403 = the token is not scoped to that team.

@@ -7,10 +7,10 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { ConnectAgents } from "@/components/connect-agents"
-import { MaintenancePanel } from "@/components/maintenance-panel"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { Provider } from "@/env"
 import { core } from "@/lib/core"
+import { param } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 type Check = { id: string; group: string; label: string; status: "ok" | "warn" | "fail"; detail?: string; fix?: string; muted?: boolean }
@@ -92,7 +92,7 @@ function HealthTab({ h, loading, run }: { h: Health | null; loading: boolean; ru
   )
 }
 
-function AgentsTab() {
+export function AgentsTab() {
   const [provider, setProvider] = useState<Provider | null>(null)
   useEffect(() => { window.sqiril.getSettings().then((x) => setProvider(x.provider)).catch(() => setProvider("claude-code")) }, [])
   return (
@@ -104,15 +104,17 @@ function AgentsTab() {
 }
 
 function GuideTab({ h }: { h: Health | null }) {
-  const dir = h?.extensionDir ?? "…/SqirilCopilot/extension"
+  const dir = h?.extensionDir ?? "~/.sqiril-copilot/extension"
   return (
     <div className="grid gap-4">
       <Card><CardContent>
         <ol className="grid">
-          <Step n={1} title="Build the app once">
-            <p>In the project folder, run this. It builds this control panel and the chat that lives in Chrome's side panel.</p>
-            <CopyBox text="npm install --legacy-peer-deps && npm run build" label="Build command" />
-            <p>Then keep the core running with <code className="rounded bg-muted px-1">npm start</code>. This page is served by it.</p>
+          <Step n={1} title="Install and start Sqiril Copilot">
+            <p>You need Node 24 or newer. Install it once, then start it. This page is served by the running app, so you are already past this step.</p>
+            <CopyBox text="npm install -g sqiril-copilot" label="Install command" />
+            <CopyBox text="sqiril-copilot" label="Start command" />
+            <p>Or run it without installing: <code className="rounded bg-muted px-1">npx sqiril-copilot</code>. Keep it running while you use the chat. <code className="rounded bg-muted px-1">sqiril-copilot extension</code> prints the extension folder again, <code className="rounded bg-muted px-1">sqiril-copilot setup</code> reopens this guide, and <code className="rounded bg-muted px-1">sqiril-copilot test</code> runs UI tests.</p>
+            <p>Working from the source folder instead? Run <code className="rounded bg-muted px-1">npm install --legacy-peer-deps</code>, then <code className="rounded bg-muted px-1">npm run dev</code> (or <code className="rounded bg-muted px-1">npm run build</code> and <code className="rounded bg-muted px-1">npm start</code>).</p>
           </Step>
           <Step n={2} title="Open Chrome's extensions page">
             <p>Chrome does not let a web page open <code className="rounded bg-muted px-1">chrome://</code> links, so copy this into a new tab's address bar:</p>
@@ -122,9 +124,9 @@ function GuideTab({ h }: { h: Health | null }) {
             <p>Use the switch at the top right of the extensions page.</p>
           </Step>
           <Step n={4} title="Load the extension folder">
-            <p>Press <b className="text-foreground">Load unpacked</b> and choose this folder:</p>
+            <p>Press <b className="text-foreground">Load unpacked</b> and choose this folder. It is a stable copy that Sqiril Copilot refreshes every time it starts, so it survives upgrades:</p>
             <CopyBox text={dir} label="Extension folder" />
-            <p>It appears as <b className="text-foreground">Sqiril Copilot</b>. If it was loaded before, press its reload button instead. After an update, reload it every time.</p>
+            <p>It appears as <b className="text-foreground">Sqiril Copilot</b>. If it was loaded before, press its reload button instead. After an update, restart Sqiril Copilot and press the reload button on the extension.</p>
           </Step>
           <Step n={5} title="Pin the icon and open the chat">
             <p>Click the puzzle icon in Chrome's toolbar and pin <b className="text-foreground">Sqiril Copilot</b>. Click it: the chat opens in the side panel.</p>
@@ -150,7 +152,7 @@ function GuideTab({ h }: { h: Health | null }) {
       <Card><CardContent className="grid gap-2">
         <div className="flex items-center gap-2 text-sm font-medium"><PanelRight className="size-4 text-primary" />If the side panel stays on "Pair" or shows nothing</div>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>Check that <code className="rounded bg-muted px-1">npm start</code> is running and prints <i>Sqiril core listening on http://127.0.0.1:17871</i>.</li>
+          <li>Check that <code className="rounded bg-muted px-1">sqiril-copilot</code> is running and prints <i>Sqiril core listening on http://127.0.0.1:17871</i>.</li>
           <li>A line starting <i>rejected</i> in that terminal says why: a wrong token, or a wrong origin.</li>
           <li>Port 17871 busy? Another copy of the core is probably running. Stop it first.</li>
           <li>Reload the extension, close the side panel, open it again.</li>
@@ -161,8 +163,9 @@ function GuideTab({ h }: { h: Health | null }) {
 }
 
 export function SetupPage() {
-  const tabParam = new URLSearchParams(location.search).get("tab")
-  const initial = ["guide", "agents", "data"].includes(tabParam ?? "") ? tabParam! : "health"
+  const fromUrl = () => (param("tab") === "guide" ? "guide" : "health")
+  const [tab, setTab] = useState(fromUrl)
+  useEffect(() => { const f = () => setTab(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
   const [h, setH] = useState<Health | null>(null)
   const [loading, setLoading] = useState(false)
   const run = useCallback(async () => {
@@ -173,17 +176,13 @@ export function SetupPage() {
   const attention = (h?.fail ?? 0) + (h?.warn ?? 0)
   return (
     <PageShell icon={HeartPulse} title="Setup and health" description="Check that everything is working, and install the Chrome extension step by step.">
-      <Tabs defaultValue={initial}>
+      <Tabs value={tab} onValueChange={(v) => { setTab(v as string); history.pushState(null, "", v === "guide" ? "?tab=guide" : location.pathname) }}>
         <TabsList>
           <TabsTrigger value="health">Health checks{attention ? <Badge variant="outline" className="ml-1.5">{attention}</Badge> : null}</TabsTrigger>
           <TabsTrigger value="guide">Install the extension</TabsTrigger>
-          <TabsTrigger value="agents">Connect agents</TabsTrigger>
-          <TabsTrigger value="data">Updates and data</TabsTrigger>
         </TabsList>
         <TabsContent value="health" className="mt-4"><HealthTab h={h} loading={loading} run={run} /></TabsContent>
         <TabsContent value="guide" className="mt-4"><GuideTab h={h} /></TabsContent>
-        <TabsContent value="agents" className="mt-4"><AgentsTab /></TabsContent>
-        <TabsContent value="data" className="mt-4"><MaintenancePanel /></TabsContent>
       </Tabs>
     </PageShell>
   )

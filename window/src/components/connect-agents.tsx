@@ -70,7 +70,7 @@ function InstallCard({ provider, selected, version, installed, onChange }: { pro
         Lets {name} open pages, click, type, read, take screenshots and run UI tests, for example to test your web product. It adds Sqiril to {name}'s MCP servers and installs the testing skill (<code>sqiril-browser/SKILL.md</code>). {name} then starts Sqiril by itself when it needs a browser, hidden and in a separate <code>dev</code> profile, so your own browsing is never used; ask it to show the window to watch. It closes again when {name} quits.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy} onClick={install}>{busy ? "Working…" : installed ? `Upgrade for ${name}` : `Install for ${name}`}</Button>
+        <Button size="sm" disabled={busy} onClick={install} className={installed ? "bg-amber-500 text-white hover:bg-amber-500/85 dark:bg-amber-500 dark:text-white" : undefined}>{busy ? "Working…" : installed ? `Upgrade for ${name}` : `Install for ${name}`}</Button>
         {installed && <Button variant="outline" size="sm" disabled={busy} onClick={disable}>Disable</Button>}
         <Button variant="ghost" size="sm" onClick={async () => { await navigator.clipboard.writeText(await window.sqiril.skillText()); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
           {copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy skill text"}

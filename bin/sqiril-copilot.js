@@ -52,6 +52,18 @@ function syncExtension() {
   return EXT_DEST;
 }
 
+// The control panel only opens for a browser we signed in: ask the running core for a one-time code (it needs the token, which only
+// this user can read) and put it on the address. If that fails, the plain address still shows a page saying how to open it.
+async function openPanel(port, page) {
+  let url = `http://127.0.0.1:${port}${page}`;
+  try {
+    const { loadToken } = await import("../core/server.js");
+    const r = await fetch(`http://127.0.0.1:${port}/launch`, { method: "POST", headers: { authorization: `Bearer ${loadToken()}` }, signal: AbortSignal.timeout(3000) });
+    if (r.ok) url += (page.includes("?") ? "&" : "?") + "code=" + encodeURIComponent((await r.json()).code);
+  } catch {}
+  openUrl(url);
+}
+
 function openUrl(url) {
   const [cmd, a] = process.platform === "darwin" ? ["open", []] : process.platform === "win32" ? ["cmd", ["/c", "start", ""]] : ["xdg-open", []];
   try { spawn(cmd, [...a, url], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
@@ -74,7 +86,7 @@ const { start, PORT } = await import("../core/server.js");
 (await import("../core/lib/problems.js")).install(); // keep a short, private list of the core's own crashes
 const port = Number(process.env.SQIRIL_PORT || PORT);
 const first = !fs.existsSync(SEEN) || args[0] === "setup";
-const page = first ? "/?page=setup&tab=guide" : "/";
+const page = first ? "/setup?tab=guide" : "/";
 
 let s;
 try {
@@ -82,19 +94,18 @@ try {
 } catch (e) {
   if (e.code === "EADDRINUSE") {
     console.log(`Sqiril Copilot is already running on port ${port}.`);
-    if (!flag("--no-open")) openUrl(`http://127.0.0.1:${port}${page}`);
+    if (!flag("--no-open")) await openPanel(port, page);
     process.exit(0);
   }
   throw e;
 }
 
-const url = `http://127.0.0.1:${s.port}${page}`;
 console.log(`\nSqiril Copilot ${pkg.version} is running`);
 console.log(`  Control panel  http://127.0.0.1:${s.port}/`);
 console.log(`  Extension      ${dest}`);
 if (first) console.log(`\nFirst time? The install guide opens in your browser. It walks you through loading the extension and pairing it.`);
 console.log(`\nPress Ctrl+C to stop.\n`);
 try { fs.writeFileSync(SEEN, new Date().toISOString()); } catch {}
-if (!flag("--no-open")) openUrl(url);
+if (!flag("--no-open")) await openPanel(s.port, page);
 
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { s.close(); process.exit(0); });

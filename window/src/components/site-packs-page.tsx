@@ -1,3 +1,4 @@
+import { segs } from "@/lib/route"
 import { ArrowLeft, FolderInput, FilePlus, FileText, FolderOpen, Globe, Pencil, Play, Save, Search, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -17,10 +18,13 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "tests", label: "Tests", hint: "Check that the flows still work on the real site." },
   { id: "files", label: "Files (advanced)", hint: "The raw files of this site's folder. Most people never need this tab." },
 ]
+/** The part of a flow file people compare: its steps, without the front matter. */
+const stepsOf = (t: string) => t.replace(/^---\n[\s\S]*?\n---\n?/, "").trim()
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
 const q = () => new URLSearchParams(location.search)
 /** Sub-tab state (?file=) is written in place, so it does not add a Back step for every click. */
 export const setParam = (k: string, v: string | null) => { const p = q(); if (v) p.set(k, v); else p.delete(k); const s = p.toString(); history.replaceState(null, "", s ? `?${s}` : location.pathname) }
+const packFromUrl = () => segs()[0] === "packs" ? segs()[1] ?? "" : ""
 const isTab = (t: string | null): t is Tab => TABS.some((x) => x.id === t)
 const SOURCE: Record<string, string> = { learned: "learned by Sqiril", pack: "imported", user: "written by you", imported: "imported", project: "from a project folder" }
 const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago` }
@@ -66,11 +70,11 @@ export function SiteKnowledgePage() {
   const flash = (m: string, bad = false) => { setOk(bad ? "" : m); setErr(bad ? m : "") }
 
   // The address is the source of truth for where you are:
-  //   ?pack=<host>&tab=overview|flows|shortcuts|tests|files   one site and its tab      &file=<path> (Files tab)
-  //   ?run=<host>                                             open the site's tests and run them once
+  //   /packs/<host>?tab=overview|flows|shortcuts|tests|files   one site and its tab      &file=<path> (Files tab)
+  //   /packs/<host>?run=1                                      open the site's tests and run them once
   const ready = useRef(false)
   const applyUrl = useCallback((list: SitePack[]) => {
-    const p = q(), id = p.get("run") || p.get("pack")
+    const p = q(), id = packFromUrl()
     const r = id ? list.find((x) => x.id === id) : null
     if (!r) { setSel(""); return }
     setSel(r.path)
@@ -79,8 +83,8 @@ export function SiteKnowledgePage() {
   useEffect(() => {
     if (!loaded || ready.current) return
     applyUrl(rows)
-    const run = q().get("run"), r = run ? rows.find((x) => x.id === run) : null
-    if (r && !startedRun.current) { startedRun.current = true; history.replaceState(null, "", `?pack=${run}&tab=tests`); runTests(r.path) }
+    const r = q().get("run") ? rows.find((x) => x.id === packFromUrl()) : null
+    if (r && !startedRun.current) { startedRun.current = true; history.replaceState(null, "", `/packs/${encodeURIComponent(r.id)}?tab=tests`); runTests(r.path) }
     ready.current = true
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const on = () => applyUrl(rowsRef.current); window.addEventListener("popstate", on); return () => window.removeEventListener("popstate", on) }, [applyUrl])
@@ -88,12 +92,13 @@ export function SiteKnowledgePage() {
   useEffect(() => {
     if (!ready.current) return
     const p = new URLSearchParams(), old = q()
+    let path = "/packs"
     if (cur) {
-      p.set("pack", cur.id); p.set("tab", tab)
-      if (old.get("pack") === cur.id && old.get("tab") === tab) { const v = old.get("file"); if (v) p.set("file", v) }
+      path = `/packs/${encodeURIComponent(cur.id)}`; p.set("tab", tab)
+      if (packFromUrl() === cur.id && old.get("tab") === tab) { const v = old.get("file"); if (v) p.set("file", v) }
     } else if (sel) return // the site is not in the list yet
-    const s = p.toString()
-    if (s !== location.search.replace(/^\?/, "")) history.pushState(null, "", s ? `?${s}` : location.pathname)
+    const s = p.toString(), to = s ? `${path}?${s}` : path
+    if (to !== location.pathname + location.search) history.pushState(null, "", to)
   }, [sel, tab, cur?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const runTests = async (path: string) => {
@@ -313,6 +318,23 @@ function Flows({ x, flash }: { x: SitePack; flash: Flash }) {
           <p className="text-xs text-muted-foreground">{f.description}</p>
           {f.inputs.length > 0 && <p className="text-xs">Inputs: {f.inputs.map((i) => <code key={i} className="mr-1 rounded bg-muted px-1">{`{${i}}`}</code>)}</p>}
           {f.source === "learned" && <p className="text-xs text-muted-foreground">{record(f.successes, f.fails, f.lastUsed)}{f.status === "broken" ? ". Hidden from Sqiril until a successful run of the same task replaces it." : f.status === "verified" ? "" : ". Becomes verified after one more successful run."}</p>}
+          {f.health.state === "failing" && <p className="text-xs text-destructive">Failed in recent runs{f.health.failsAt ? ` at step ${f.health.failsAt}` : ""}{f.health.note ? `: ${f.health.note}` : ""}. {f.source === "learned" ? "Sqiril patches it by itself." : "Your flow stays as you wrote it; Sqiril proposes a fix below when it has one."}</p>}
+          {f.health.state === "drifting" && <p className="text-xs text-amber-600 dark:text-amber-400">Still works, but Sqiril had to work around{f.health.failsAt ? ` step ${f.health.failsAt}` : " a step"}{f.health.note ? `: ${f.health.note}` : ""}. The page has probably changed.</p>}
+          {f.suggestion && (
+            <div className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5 text-xs">
+              <span className="font-medium">Suggested fix{f.suggestion.failsAt ? ` for step ${f.suggestion.failsAt}` : ""}: {f.suggestion.reason === "adapted" ? "the page changed and Sqiril found another way" : "a step stopped working"}</span>
+              {f.suggestion.note && <span className="text-muted-foreground">{f.suggestion.note}</span>}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-1"><span className="text-muted-foreground">Now</span><pre className="max-h-48 overflow-auto rounded bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{stepsOf(f.suggestion.old)}</pre></div>
+                <div className="grid gap-1"><span className="text-muted-foreground">Suggested</span><pre className="max-h-48 overflow-auto rounded bg-background p-2 font-mono text-[11px] whitespace-pre-wrap">{stepsOf(f.suggestion.text)}</pre></div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={async () => { const r = (await core.rpc("packs:suggestionDismiss", [x.path, f.name], true)) as { ok: boolean; error?: string }; if (!r.ok) flash(r.error || "Could not dismiss.", true) }}>Dismiss</Button>
+                <Button size="sm" onClick={async () => { const r = (await core.rpc("packs:suggestionAccept", [x.path, f.name], true)) as { ok: boolean; error?: string }; if (r.ok) flash(`Updated ${f.name}. You can undo it from the flow.`); else flash(r.error || "Could not apply the fix.", true) }}>Use this fix</Button>
+              </div>
+            </div>
+          )}
+          {f.canUndo && <p className="text-xs text-muted-foreground">Updated from a fix. <button type="button" className="underline" onClick={async () => { const r = (await core.rpc("packs:flowRestore", [x.path, f.name], true)) as { ok: boolean; error?: string }; if (r.ok) flash(`Went back to the earlier version of ${f.name}.`); else flash(r.error || "Could not undo.", true) }}>Undo</button></p>}
           {f.source === "learned" && f.trial && <p className="text-xs text-amber-600 dark:text-amber-400">Patched after a failed run{f.failsAt ? ` (step ${f.failsAt})` : ""}, on trial: the next run keeps the fix or goes back to the earlier version.{f.failNote ? ` ${f.failNote}` : ""}</p>}
           {open === f.name && (
             <div className="grid gap-2">

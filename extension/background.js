@@ -174,6 +174,13 @@ const methods = {
     await waitLoaded(tab.id);
     return { tabId: tab.id };
   },
+  // Bring a tab to the front (and its window), for when the user has to do something there.
+  async "tabs.focus"({ tabId }) {
+    await requireAllowed(tabId);
+    const t = await chrome.tabs.update(tabId, { active: true });
+    if (t && t.windowId != null) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    return { ok: true };
+  },
   async "tabs.navigate"({ tabId, url }) {
     await requireAllowed(tabId);
     await chrome.tabs.update(tabId, { url });
@@ -193,6 +200,15 @@ const methods = {
       }), [selector || ""]);
       return { text: r };
     } finally { chrome.tabs.remove(tab.id).catch(() => {}); }
+  },
+  // The app asks the chat something (Connect on a service, a wanted flow): the side panel picks it up from storage; opening it may need a click.
+  async "chat.ask"({ shown, task }) {
+    await chrome.storage.session.set({ ask: { id: Date.now() + Math.random(), shown: String(shown || ""), task: String(task || "") } });
+    let opened = false;
+    try { const w = await chrome.windows.getLastFocused(); await chrome.sidePanel.open({ windowId: w.id }); opened = true; } catch {}
+    if (opened) chrome.action.setBadgeText({ text: "" });
+    else { chrome.action.setBadgeText({ text: "1" }); chrome.action.setBadgeBackgroundColor({ color: "#6d4aff" }); }
+    return { ok: true, opened };
   },
   async "notify"({ title, message }) {
     await chrome.notifications.create({ type: "basic", iconUrl: "icons/icon-128.png", title: String(title || "Sqiril Copilot").slice(0, 100), message: String(message || "").slice(0, 300) });

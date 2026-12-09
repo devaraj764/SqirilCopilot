@@ -5,8 +5,10 @@
 //   doc   - a file/document Sqiril created for the user (title = file name, content = its text)
 // What Sqiril knows about the user and their world (people, places, preferences) is the memory graph in memory.js, not here.
 // How websites work (guides, learned tips, flows) is Site packs (site-packs.js), not here; old 'skill' rows were moved there.
-// Search is SQLite FTS5 (keyword + stemming) over title, text and summary.
+// Search is hybrid: SQLite FTS5 (keyword + stemming, BM25) plus local semantic vectors (embed.js), fused with reciprocal rank fusion.
+// Without the semantic runtime it is keyword search only.
 import { getDb } from './db.js';
+import * as emb from './embed.js';
 
 const MAX_CONTENT = 30000;
 const MAX_DOC = 200000;
@@ -29,6 +31,7 @@ export function add({ kind = 'doc', title, url = '', content, source, keywords =
     .run(kind, title, String(url).slice(0, 2000), content, now, now, src, kw ? `${content}\nKeywords: ${kw}` : '');
   const id = Number(r.lastInsertRowid);
   if (kind === 'page') hooks.pageSaved?.(id);
+  scheduleEmbed();
   return id;
 }
 
@@ -47,10 +50,10 @@ export function touch(ids) {
   for (const id of ids) st.run(now, Number(id));
 }
 
-export const setSummary = (id, summary) => { getDb().prepare('UPDATE knowledge SET summary = ? WHERE id = ?').run(String(summary).slice(0, 1200), Number(id)); };
+export const setSummary = (id, summary) => { getDb().prepare('UPDATE knowledge SET summary = ? WHERE id = ?').run(String(summary).slice(0, 1200), Number(id)); dropVec(id); scheduleEmbed(); };
 
-export const remove = (id) => { getDb().prepare('DELETE FROM knowledge WHERE id = ?').run(Number(id)); getDb().prepare('DELETE FROM mentions WHERE kid = ?').run(Number(id)); };
-export const clear = () => { getDb().exec('DELETE FROM knowledge; DELETE FROM mentions;'); };
+export const remove = (id) => { getDb().prepare('DELETE FROM knowledge WHERE id = ?').run(Number(id)); getDb().prepare('DELETE FROM mentions WHERE kid = ?').run(Number(id)); dropVec(id); };
+export const clear = () => { getDb().exec('DELETE FROM knowledge; DELETE FROM mentions; DELETE FROM knowledge_vec;'); };
 
 export function list() {
   return getDb().prepare(`SELECT id, kind, title, url, substr(content, 1, 240) AS preview, summary, length(content) AS size, created, source, use_count, last_used
@@ -84,8 +87,84 @@ function searchRows(text, limit) {
   } catch { return []; }
 }
 
+// ---- Semantic vectors ----
+const dropVec = (id) => { try { getDb().prepare('DELETE FROM knowledge_vec WHERE id = ?').run(Number(id)); } catch { /* table not there yet */ } };
+/** What gets embedded for an item: its title and its summary (or the start of its text). */
+const embedText = (r) => `${r.title}\n${r.summary ? r.summary : r.content}`.replace(/\s+/g, ' ').slice(0, 1500);
+
+let embedding = false, embedTimer = null;
+/** Embeds items that have no vector yet (new ones, or after a model change), a few at a time in the background. */
+export function scheduleEmbed() { clearTimeout(embedTimer); embedTimer = setTimeout(() => { backfill().catch(() => {}); }, 1500); embedTimer.unref?.(); }
+export async function backfill() {
+  if (embedding || !emb.enabled() || !emb.installed()) return;
+  embedding = true;
+  try {
+    const db = getDb(), model = emb.currentModel();
+    const put = db.prepare('INSERT INTO knowledge_vec(id, model, vec) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET model = excluded.model, vec = excluded.vec');
+    for (;;) {
+      const rows = db.prepare(`SELECT k.id, k.title, k.content, k.summary FROM knowledge k LEFT JOIN knowledge_vec v ON v.id = k.id
+        WHERE (v.id IS NULL OR v.model <> ?) AND k.superseded_by = 0 AND k.kind <> 'skill' ORDER BY k.id DESC LIMIT 16`).all(model);
+      if (!rows.length) break;
+      const vecs = await emb.embed(rows.map(embedText), 'passage');
+      if (!vecs) break; // not available right now: try again at the next save
+      rows.forEach((r, i) => put.run(r.id, model, emb.toBlob(vecs[i])));
+    }
+  } finally { embedding = false; }
+}
+/** Forget all vectors (after the runtime is removed). */
+export const clearVectors = () => { getDb().exec('DELETE FROM knowledge_vec'); };
+/** How many items have vectors, for the Settings page. */
+export function vecStats() {
+  const db = getDb();
+  return { total: db.prepare("SELECT count(*) n FROM knowledge WHERE superseded_by = 0 AND kind <> 'skill'").get().n, done: db.prepare('SELECT count(*) n FROM knowledge_vec WHERE model = ?').get(emb.currentModel()).n };
+}
+
+// cosine similarity (normalised vectors) below which an item is not considered related; bge models put unrelated text around 0.4-0.5
+export const VEC_MIN = Number(process.env.SQIRIL_VEC_MIN) || 0.55, VEC_STRONG = 0.72, RRF_K = 60, VEC_WEIGHT = Number(process.env.SQIRIL_VEC_W) || 3; // semantic ranks count double: keyword hits are noisy on reworded questions, but still win on exact terms
+const FIELDS = `k.id, k.kind, k.title, k.url, k.attr, CASE WHEN k.kind = 'episode' THEN k.content END AS content, k.source, k.confidence, k.pinned, k.use_count, k.created, k.updated`;
+
+/** Items closest in meaning to the text: [{id, cos}] best first, or null when semantic search is unavailable. */
+export async function vectorHits(text, limit = 30) {
+  if (!emb.enabled() || !emb.installed()) return null;
+  const q = await emb.embed([String(text).slice(0, 500)], 'query');
+  if (!q) return null;
+  const model = emb.currentModel();
+  const rows = getDb().prepare(`SELECT v.id, v.vec FROM knowledge_vec v JOIN knowledge k ON k.id = v.id
+      WHERE v.model = ? AND k.kind <> 'skill' AND ${WHERE_LIVE}`).all(model, Date.now());
+  const out = [];
+  for (const r of rows) { const cos = emb.dot(q[0], emb.fromBlob(r.vec)); if (cos >= VEC_MIN) out.push({ id: r.id, cos }); }
+  return out.sort((a, b) => b.cos - a.cos).slice(0, limit);
+}
+
+function rowsByIds(ids) {
+  if (!ids.length) return [];
+  return getDb().prepare(`SELECT ${FIELDS}, CASE WHEN k.summary <> '' THEN substr(k.summary, 1, instr(k.summary || char(10), char(10)) - 1) ELSE substr(k.content, 1, 200) END AS snippet, k.summary
+      FROM knowledge k WHERE k.id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+}
+
+/** Keyword and semantic matches, fused (reciprocal rank fusion). Each: {row, rank (bm25 or undefined), cos (or undefined), rrf}. */
+async function hybrid(text, limit) {
+  const bm = searchRows(text, limit);
+  const vec = await vectorHits(text, limit).catch(() => null);
+  const m = new Map();
+  bm.forEach((r, i) => m.set(r.id, { row: r, rank: r.rank, rrf: 1 / (RRF_K + i) }));
+  if (vec?.length) {
+    const missing = vec.filter((v) => !m.has(v.id)).map((v) => v.id);
+    const extra = new Map(rowsByIds(missing).map((r) => [r.id, r]));
+    vec.forEach((v, i) => {
+      const e = m.get(v.id);
+      if (e) { e.cos = v.cos; e.rrf += VEC_WEIGHT / (RRF_K + i); }
+      else if (extra.has(v.id)) m.set(v.id, { row: extra.get(v.id), cos: v.cos, rrf: VEC_WEIGHT / (RRF_K + i) });
+    });
+  }
+  return [...m.values()].sort((a, b) => b.rrf - a.rrf);
+}
+
 /** Best matches for a question (earlier tasks, pages, documents, data; site tips are shown on the site itself). Snippets, not whole pages. */
-export function search(text, limit = 5) { return searchRows(text, Math.min(Math.max(limit | 0, 1), 10)).map(({ rank, ...r }) => r); }
+export async function search(text, limit = 5) {
+  const n = Math.min(Math.max(limit | 0, 1), 10);
+  return (await hybrid(text, 30)).slice(0, n).map(({ row }) => { const { rank, summary, ...r } = row; return r; });
+}
 
 export function get(id) { return getDb().prepare('SELECT * FROM knowledge WHERE id = ?').get(Number(id)); }
 
@@ -103,21 +182,24 @@ const BUDGET = { episode: 3, other: 3 };
  * Archive items worth showing at the start of a task: those linked to the entities the task is about (from memory.js),
  * then keyword matches. Ranked by relevance and recency, cut to a small budget; one shared word is not enough.
  */
-export function recallItems(goal, linked = []) {
+export async function recallItems(goal, linked = []) {
   const words = new Set(wordsOf(goal));
   const byId = new Map();
   const first = (r) => (r.kind === 'episode' ? r.content : (r.summary ? r.summary.split('\n')[0] : String(r.content || '').slice(0, 200))) || '';
   for (const l of linked) if (l.kind !== 'skill') byId.set(l.id, { row: { ...l, snippet: first(l), content: l.kind === 'episode' ? l.content : undefined }, rel: 0.9 });
-  const hits = searchRows(goal, 20);
-  const best = hits.length ? Math.min(...hits.map((h) => h.rank)) : 0;
+  const hits = await hybrid(goal, 20);
+  const bms = hits.filter((h) => h.rank !== undefined).map((h) => h.rank), best = bms.length ? Math.min(...bms) : 0;
   for (const h of hits) {
-    if (byId.has(h.id)) continue;
-    if (words.size >= 3) {
-      const text = (h.title + ' ' + h.snippet).toLowerCase();
+    if (byId.has(h.row.id)) continue;
+    const strong = h.cos !== undefined && h.cos >= VEC_STRONG; // clearly about the same thing, even in other words
+    if (!strong && words.size >= 3) {
+      const text = (h.row.title + ' ' + h.row.snippet).toLowerCase();
       let n = 0; for (const w of words) if (text.includes(w)) n++;
-      if (n < 2) continue;
+      if (n < 2 && !(h.cos !== undefined && h.rank !== undefined)) continue; // one shared word is not enough unless both searches agree
     }
-    byId.set(h.id, { row: h, rel: best < 0 ? Math.min(1, h.rank / best) : 0.5 });
+    const relBm = h.rank !== undefined ? (best < 0 ? Math.min(1, h.rank / best) : 0.5) : 0;
+    const relVec = h.cos !== undefined ? Math.min(1, Math.max(0, (h.cos - VEC_MIN) / (0.9 - VEC_MIN))) : 0;
+    byId.set(h.row.id, { row: h.row, rel: Math.max(relBm, relVec) });
   }
   const ranked = [...byId.values()].map((c) => ({ ...c, s: (0.35 + 0.65 * c.rel) * (0.6 + 0.4 * recency(c.row)) + Math.min(0.1, 0.02 * (c.row.use_count || 0)) })).sort((a, b) => b.s - a.s);
   const taken = { episode: 0, other: 0 }, picked = [];

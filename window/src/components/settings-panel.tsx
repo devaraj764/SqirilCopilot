@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { InstallAgent } from "@/components/install-agent"
 import type { Provider, PublicSettings } from "@/env"
+import { HybridBrain } from "@/components/hybrid-brain"
 import { cn } from "@/lib/utils"
 
 type Found = Record<Provider, string | null> | null
@@ -20,8 +21,8 @@ const NAV = [
   { id: "ai", label: "Sqiril Copilot", icon: Bot, hint: "Who runs the assistant, and how." },
 ] as const
 type Page = (typeof NAV)[number]["id"]
-// The section lives in the address: sqiril://settings?page=profiles (old #profiles links still work).
-const pageFromUrl = (): Page => { const v = new URLSearchParams(location.search).get("page") ?? location.hash.slice(1); return NAV.find((n) => n.id === v)?.id ?? "ai" }
+// The section lives in the address: /settings?tab=ai.
+const pageFromUrl = (): Page => { const v = new URLSearchParams(location.search).get("tab") ?? location.hash.slice(1); return NAV.find((n) => n.id === v)?.id ?? "ai" }
 
 const hint = "text-xs text-muted-foreground"
 
@@ -146,6 +147,8 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
                     ))}
                   </div>
                 </Section>
+
+                <HybridBrain />
 
                 <p className="rounded-xl border p-3 text-xs text-muted-foreground">
                   <b className="text-foreground">Always your call:</b> Sqiril Copilot asks for your approval before purchases, sending messages, posting or deleting. This can't be turned off.

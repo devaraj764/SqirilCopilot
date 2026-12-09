@@ -274,7 +274,7 @@ export function entitiesIn(text, host = '') {
 }
 
 /** For the search box and search_knowledge: matching entities, relations and archive items. */
-export function search(text, limit = 10) {
+export async function search(text, limit = 10) {
   const q = clip(text, 200).toLowerCase();
   if (!q) return { entities: [], relations: [], items: [] };
   const like = `%${q.replace(/[%_]/g, '')}%`;
@@ -286,7 +286,7 @@ export function search(text, limit = 10) {
   const rel = getDb().prepare(`${SELECT} WHERE ${LIVE} AND (lower(r.text) LIKE ? OR r.pred LIKE ? ${words.length ? 'OR ' + words.map(() => 'lower(r.text) LIKE ?').join(' OR ') : ''}) LIMIT ?`)
     .all(now, like, like, ...words.map((w) => `%${w}%`), limit);
   for (const r of relations().filter((r) => ents.has(r.subj) || ents.has(r.obj))) if (!rel.some((x) => x.id === r.id) && rel.length < limit) rel.push(r);
-  return { entities: es, relations: rel, items: kb.search(q, limit) };
+  return { entities: es, relations: rel, items: await kb.search(q, limit) };
 }
 
 const DAY = 86400000;
@@ -319,7 +319,7 @@ export async function recall(goal, host = '') {
   const ids = [...hit.keys()];
   const linked = ids.length ? getDb().prepare(`SELECT DISTINCT k.id, k.kind, k.title, k.url, k.content, k.created, k.summary FROM mentions m JOIN knowledge k ON k.id = m.kid
       WHERE m.eid IN (${ids.map(() => '?').join(',')}) AND k.superseded_by = 0 ORDER BY k.created DESC LIMIT 8`).all(...ids) : [];
-  const items = kb.recallItems(goal, linked);
+  const items = await kb.recallItems(goal, linked);
 
   const used = [...profile.filter((r) => touched(r) || r.pinned).map((r) => r.text), ...related.map((r) => r.text), ...items.map((i) => i.label)];
   if (!profile.length && !related.length && !items.length) return { block: '', used: [], ids: { entities: [], relations: [], items: [] } };

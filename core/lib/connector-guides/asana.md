@@ -1,0 +1,13 @@
+# Asana: a personal access token
+
+Key page: https://app.asana.com/0/my-apps
+Looks like: a long string like `1/1234...:abcd...`
+
+Step 0: call ask_user as a checklist (several can be ticked) with "What do you want Sqiril to do in Asana?" and give the matching access options below. Pick only what they tick; read-only if that is enough.
+
+1. Open the key page in a new tab. If asked to sign in, ask with ask_user and show_tab=true, never type their password.
+2. Under "Personal access tokens" click "Create new token".
+3. Name: "Sqiril Copilot". Accept the terms. Click "Create token".
+Then bring the tab to the front (ask_user with show_tab=true: "copy it, then tell me") and call connect_service. The key is shown once and never repeated by you.
+
+If the screen differs from this, follow what you see. Test: GET /api/1.0/users/me. 401 = wrong or deleted token. Personal tokens have the user's full access; there are no scopes.
