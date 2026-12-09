@@ -14,7 +14,7 @@ export const MODELS = {
   'Xenova/multilingual-e5-small': { name: 'E5 small multilingual', mb: 120, ramMb: 620, dim: 384, langs: 'About 100 languages', speed: 'Fast', about: 'Understands many languages at once, so a Spanish note can be found with an English question. Choose it if you save pages or write tasks in languages other than English. On English it matched BGE small in our test, but uses about three times the memory.', query: 'query: ', passage: 'passage: ', pooling: 'mean' },
 };
 export const DEFAULT_MODEL = 'Xenova/bge-small-en-v1.5';
-const IDLE_MS = 5 * 60 * 1000;
+let idleMs = 5 * 60 * 1000; // 0 = never unload
 const WORKER_SRC = fileURLToPath(new URL('./embed-worker.js', import.meta.url));
 const mlDir = () => process.env.SQIRIL_ML_DIR || path.join(app.getPath('userData'), 'ml');
 const modelDir = () => path.join(mlDir(), 'models');
@@ -44,6 +44,10 @@ export const enabled = () => on;
 export const isDownloaded = (id) => fs.existsSync(path.join(modelDir(), ...id.split('/')));
 
 export const setModel = (m) => { if (MODELS[m] && m !== model) { model = m; stop(); } };
+/** Minutes of quiet before the model leaves memory; 0 keeps it loaded (and loads it now). */
+export const setIdleMinutes = (min) => { idleMs = Math.max(0, Number(min) || 0) * 60000; clearTimeout(idle); if (child && idleMs > 0) { idle = setTimeout(stop, idleMs); idle.unref?.(); } };
+/** Loads the model now so the first search is not slow (used by "always loaded"). */
+export const warm = () => { if (on && idleMs === 0 && installed() && isDownloaded(model)) call(['warm up'], spec().passage, 300000).catch(() => {}); };
 export const currentModel = () => model;
 export const spec = () => MODELS[model];
 
@@ -79,7 +83,7 @@ function call(texts, prefix, timeout) {
     const timer = setTimeout(() => { waiting.delete(id); stop(); reject(new Error('embedding timed out')); }, timeout);
     waiting.set(id, { resolve, reject, timer });
     c.send({ id, texts, prefix, pooling: spec().pooling });
-    clearTimeout(idle); idle = setTimeout(stop, IDLE_MS); idle.unref?.();
+    clearTimeout(idle); if (idleMs > 0) { idle = setTimeout(stop, idleMs); idle.unref?.(); }
   });
 }
 

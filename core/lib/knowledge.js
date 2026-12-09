@@ -9,6 +9,7 @@
 // Without the semantic runtime it is keyword search only.
 import { getDb } from './db.js';
 import * as emb from './embed.js';
+import { chunkText, GIST } from './chunk.js';
 
 const MAX_CONTENT = 30000;
 const MAX_DOC = 200000;
@@ -43,6 +44,7 @@ export function edit(id, text) {
   text = String(text || '').trim().slice(0, 300);
   if (!text) throw new Error('Nothing to save');
   getDb().prepare("UPDATE knowledge SET content = ?, summary = '', source = 'user', updated = ? WHERE id = ? AND kind = 'episode'").run(text, Date.now(), Number(id));
+  dropVec(id); scheduleEmbed();
 }
 /** Recalled items count as used, so ones that keep helping rank higher. */
 export function touch(ids) {
@@ -53,7 +55,7 @@ export function touch(ids) {
 export const setSummary = (id, summary) => { getDb().prepare('UPDATE knowledge SET summary = ? WHERE id = ?').run(String(summary).slice(0, 1200), Number(id)); dropVec(id); scheduleEmbed(); };
 
 export const remove = (id) => { getDb().prepare('DELETE FROM knowledge WHERE id = ?').run(Number(id)); getDb().prepare('DELETE FROM mentions WHERE kid = ?').run(Number(id)); dropVec(id); };
-export const clear = () => { getDb().exec('DELETE FROM knowledge; DELETE FROM mentions; DELETE FROM knowledge_vec;'); };
+export const clear = () => { getDb().exec('DELETE FROM knowledge; DELETE FROM mentions; DELETE FROM knowledge_chunk;'); vecCache = null; };
 
 export function list() {
   return getDb().prepare(`SELECT id, kind, title, url, substr(content, 1, 240) AS preview, summary, length(content) AS size, created, source, use_count, last_used
@@ -88,52 +90,94 @@ function searchRows(text, limit) {
 }
 
 // ---- Semantic vectors ----
-const dropVec = (id) => { try { getDb().prepare('DELETE FROM knowledge_vec WHERE id = ?').run(Number(id)); } catch { /* table not there yet */ } };
-/** What gets embedded for an item: its title and its summary (or the start of its text). */
-const embedText = (r) => `${r.title}\n${r.summary ? r.summary : r.content}`.replace(/\s+/g, ' ').slice(0, 1500);
+// Each item is cut into passages (chunk.js) and each passage has its own vector in knowledge_chunk. seq 0 is the item's gist: its title,
+// keywords and the start of its text. A question is compared with every passage and an item scores as its best passage, so an answer
+// deep inside a long page is found, and the matching passage is what the result shows.
+let vecCache = null; // {model, rows: [{kid, seq, start, len, v}]}, dropped whenever a vector changes
+const dropVec = (id) => { vecCache = null; try { getDb().prepare('DELETE FROM knowledge_chunk WHERE kid = ?').run(Number(id)); } catch { /* table not there yet */ } };
+
+/** The texts to embed for an item: [{seq, start, len, text}]. A short item is just its gist. */
+export function passagesOf(r) {
+  const content = String(r.content || ''), title = String(r.title || '');
+  const kwm = /\nKeywords: ([^\n]*)$/.exec(r.summary || '');
+  const kw = kwm ? kwm[1] : '', sum = kwm ? '' : String(r.summary || '');
+  const gistLen = Math.min(content.length, GIST);
+  const gist = [title, (sum || content).slice(0, GIST), kw && `Keywords: ${kw}`].filter(Boolean).join('\n').replace(/\s+/g, ' ');
+  const out = [{ seq: 0, start: 0, len: gistLen, text: gist }];
+  if (content.length > GIST + 200) {
+    for (const c of chunkText(content)) {
+      if (c.start + c.len <= GIST) continue; // the gist already covers it
+      const body = content.slice(c.start, c.start + c.len).replace(/\s+/g, ' ').trim();
+      out.push({ seq: out.length, start: c.start, len: c.len, text: `${title}${c.heading ? ` › ${c.heading}` : ''}\n${body}` });
+    }
+  }
+  return out;
+}
 
 let embedding = false, embedTimer = null;
-/** Embeds items that have no vector yet (new ones, or after a model change), a few at a time in the background. */
+/** Embeds items that have no vectors yet (new ones, or after a model change), a few at a time in the background. */
 export function scheduleEmbed() { clearTimeout(embedTimer); embedTimer = setTimeout(() => { backfill().catch(() => {}); }, 1500); embedTimer.unref?.(); }
 export async function backfill() {
   if (embedding || !emb.enabled() || !emb.installed()) return;
   embedding = true;
   try {
     const db = getDb(), model = emb.currentModel();
-    const put = db.prepare('INSERT INTO knowledge_vec(id, model, vec) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET model = excluded.model, vec = excluded.vec');
+    const put = db.prepare('INSERT OR REPLACE INTO knowledge_chunk(kid, seq, model, start, len, vec) VALUES(?,?,?,?,?,?)');
+    const del = db.prepare('DELETE FROM knowledge_chunk WHERE kid = ?');
     for (;;) {
-      const rows = db.prepare(`SELECT k.id, k.title, k.content, k.summary FROM knowledge k LEFT JOIN knowledge_vec v ON v.id = k.id
-        WHERE (v.id IS NULL OR v.model <> ?) AND k.superseded_by = 0 AND k.kind <> 'skill' ORDER BY k.id DESC LIMIT 16`).all(model);
+      const rows = db.prepare(`SELECT k.id, k.title, k.content, k.summary FROM knowledge k LEFT JOIN knowledge_chunk c ON c.kid = k.id AND c.seq = 0
+        WHERE (c.kid IS NULL OR c.model <> ?) AND k.superseded_by = 0 AND k.kind <> 'skill' ORDER BY k.id DESC LIMIT 8`).all(model);
       if (!rows.length) break;
-      const vecs = await emb.embed(rows.map(embedText), 'passage');
+      const ps = rows.map(passagesOf), flat = ps.flat();
+      const vecs = await emb.embed(flat.map((p) => p.text), 'passage');
       if (!vecs) break; // not available right now: try again at the next save
-      rows.forEach((r, i) => put.run(r.id, model, emb.toBlob(vecs[i])));
+      let i = 0;
+      db.exec('BEGIN');
+      try { rows.forEach((r, k) => { del.run(r.id); for (const p of ps[k]) put.run(r.id, p.seq, model, p.start, p.len, emb.toBlob(vecs[i++])); }); db.exec('COMMIT'); }
+      catch (e) { try { db.exec('ROLLBACK'); } catch { /* none open */ } throw e; }
+      vecCache = null;
     }
+    await (await import('./memory.js')).embedRelations(); // the memory graph's relation sentences too
   } finally { embedding = false; }
 }
 /** Forget all vectors (after the runtime is removed). */
-export const clearVectors = () => { getDb().exec('DELETE FROM knowledge_vec'); };
+export const clearVectors = () => { getDb().exec('DELETE FROM knowledge_chunk; DELETE FROM relation_vec'); vecCache = null; };
 /** How many items have vectors, for the Settings page. */
 export function vecStats() {
   const db = getDb();
-  return { total: db.prepare("SELECT count(*) n FROM knowledge WHERE superseded_by = 0 AND kind <> 'skill'").get().n, done: db.prepare('SELECT count(*) n FROM knowledge_vec WHERE model = ?').get(emb.currentModel()).n };
+  return { total: db.prepare("SELECT count(*) n FROM knowledge WHERE superseded_by = 0 AND kind <> 'skill'").get().n, done: db.prepare('SELECT count(*) n FROM knowledge_chunk WHERE seq = 0 AND model = ?').get(emb.currentModel()).n };
 }
 
 // cosine similarity (normalised vectors) below which an item is not considered related; bge models put unrelated text around 0.4-0.5
-export const VEC_MIN = Number(process.env.SQIRIL_VEC_MIN) || 0.55, VEC_STRONG = 0.72, RRF_K = 60, VEC_WEIGHT = Number(process.env.SQIRIL_VEC_W) || 3; // semantic ranks count double: keyword hits are noisy on reworded questions, but still win on exact terms
+export const MIN_SCORE = Number(process.env.SQIRIL_MIN_SCORE) || 0.2, REL_KEEP = Number(process.env.SQIRIL_REL_KEEP) || 0.3;
+export const VEC_MIN = Number(process.env.SQIRIL_VEC_MIN) || 0.55, VEC_STRONG = 0.72, VEC_TOP = Number(process.env.SQIRIL_VEC_TOP) || 0.8, VEC_SHARE = Number(process.env.SQIRIL_VEC_SHARE) || 0.8; // similarity VEC_MIN..VEC_TOP maps to 0..1; meaning counts for VEC_SHARE of the score, keywords for the rest
 const FIELDS = `k.id, k.kind, k.title, k.url, k.attr, CASE WHEN k.kind = 'episode' THEN k.content END AS content, k.source, k.confidence, k.pinned, k.use_count, k.created, k.updated`;
 
-/** Items closest in meaning to the text: [{id, cos}] best first, or null when semantic search is unavailable. */
+/** Every passage vector for the current model, kept in memory between searches (a few MB for thousands of items). */
+function passageVectors(model) {
+  if (vecCache?.model === model) return vecCache.rows;
+  const rows = getDb().prepare("SELECT c.kid, c.seq, c.start, c.len, c.vec FROM knowledge_chunk c JOIN knowledge k ON k.id = c.kid WHERE c.model = ? AND k.kind <> 'skill'")
+    .all(model).map((r) => ({ kid: r.kid, seq: r.seq, start: r.start, len: r.len, v: emb.fromBlob(r.vec) }));
+  vecCache = { model, rows };
+  return rows;
+}
+
+/** Items closest in meaning to the text, each scored by its best passage: [{id, cos, seq, start, len}] best first, or null when semantic search is unavailable. */
 export async function vectorHits(text, limit = 30) {
   if (!emb.enabled() || !emb.installed()) return null;
   const q = await emb.embed([String(text).slice(0, 500)], 'query');
   if (!q) return null;
-  const model = emb.currentModel();
-  const rows = getDb().prepare(`SELECT v.id, v.vec FROM knowledge_vec v JOIN knowledge k ON k.id = v.id
-      WHERE v.model = ? AND k.kind <> 'skill' AND ${WHERE_LIVE}`).all(model, Date.now());
-  const out = [];
-  for (const r of rows) { const cos = emb.dot(q[0], emb.fromBlob(r.vec)); if (cos >= VEC_MIN) out.push({ id: r.id, cos }); }
-  return out.sort((a, b) => b.cos - a.cos).slice(0, limit);
+  const best = new Map();
+  for (const r of passageVectors(emb.currentModel())) {
+    const cos = emb.dot(q[0], r.v);
+    if (cos < VEC_MIN) continue;
+    const b = best.get(r.kid);
+    if (!b || cos > b.cos) best.set(r.kid, { id: r.kid, cos, seq: r.seq, start: r.start, len: r.len });
+  }
+  const top = [...best.values()].sort((a, b) => b.cos - a.cos).slice(0, limit * 2);
+  if (!top.length) return [];
+  const live = new Set(getDb().prepare(`SELECT k.id FROM knowledge k WHERE k.id IN (${top.map(() => '?').join(',')}) AND ${WHERE_LIVE}`).all(...top.map((t) => t.id), Date.now()).map((r) => r.id));
+  return top.filter((t) => live.has(t.id)).slice(0, limit);
 }
 
 function rowsByIds(ids) {
@@ -142,28 +186,64 @@ function rowsByIds(ids) {
       FROM knowledge k WHERE k.id IN (${ids.map(() => '?').join(',')})`).all(...ids);
 }
 
-/** Keyword and semantic matches, fused (reciprocal rank fusion). Each: {row, rank (bm25 or undefined), cos (or undefined), rrf}. */
+/**
+ * Keyword and semantic matches, fused by score. Each: {row, rank (bm25 or undefined), cos (or undefined), chunk, score}.
+ * Reciprocal-rank fusion only used positions, so a weak word match that also appeared in the semantic list beat a far
+ * closer meaning match: "tips to rest better at night" put a hotel page (matched on "rest") above the sleep page.
+ * Here each search contributes how good the match is, not just where it came: similarity scaled between "unrelated" and
+ * "same thing", and the keyword score relative to the best keyword hit.
+ */
+// Items about an entity the question names get a lift (the graph knows they belong together even when the words differ).
+const GRAPH_BOOST = Number(process.env.SQIRIL_GRAPH_BOOST) || 0.15;
+async function linkedTo(text) {
+  try {
+    const mem = await import('./memory.js');
+    const ents = [...mem.entitiesIn(text, '')].filter(([, w]) => w >= 0.7).map(([id, w]) => ({ id, w }));
+    if (!ents.length) return new Map();
+    const rows = getDb().prepare(`SELECT m.kid, m.eid FROM mentions m JOIN knowledge k ON k.id = m.kid WHERE m.eid IN (${ents.map(() => '?').join(',')}) AND k.superseded_by = 0 AND k.kind <> 'skill' ORDER BY k.created DESC LIMIT 40`).all(...ents.map((e) => e.id));
+    const w = new Map(ents.map((e) => [e.id, e.w])), out = new Map();
+    for (const r of rows) out.set(r.kid, Math.max(out.get(r.kid) || 0, w.get(r.eid)));
+    return out;
+  } catch { return new Map(); }
+}
+
 async function hybrid(text, limit) {
   const bm = searchRows(text, limit);
+  const graph = await linkedTo(text);
   const vec = await vectorHits(text, limit).catch(() => null);
+  const bmBest = bm.length ? Math.min(...bm.map((r) => r.rank)) : 0;
   const m = new Map();
-  bm.forEach((r, i) => m.set(r.id, { row: r, rank: r.rank, rrf: 1 / (RRF_K + i) }));
+  bm.forEach((r) => m.set(r.id, { row: r, rank: r.rank, bn: bmBest < 0 ? Math.min(1, r.rank / bmBest) : 0.5, vn: 0 }));
   if (vec?.length) {
     const missing = vec.filter((v) => !m.has(v.id)).map((v) => v.id);
     const extra = new Map(rowsByIds(missing).map((r) => [r.id, r]));
-    vec.forEach((v, i) => {
+    for (const v of vec) {
+      const vn = Math.min(1, Math.max(0, (v.cos - VEC_MIN) / (VEC_TOP - VEC_MIN)));
       const e = m.get(v.id);
-      if (e) { e.cos = v.cos; e.rrf += VEC_WEIGHT / (RRF_K + i); }
-      else if (extra.has(v.id)) m.set(v.id, { row: extra.get(v.id), cos: v.cos, rrf: VEC_WEIGHT / (RRF_K + i) });
-    });
+      if (e) { e.cos = v.cos; e.chunk = v; e.vn = vn; }
+      else if (extra.has(v.id)) m.set(v.id, { row: extra.get(v.id), cos: v.cos, chunk: v, bn: 0, vn });
+    }
   }
-  return [...m.values()].sort((a, b) => b.rrf - a.rrf);
+  const lone = graph.size ? [...graph.keys()].filter((id) => !m.has(id)).slice(0, 5) : []; // linked, but matched neither search
+  for (const r of rowsByIds(lone)) m.set(r.id, { row: r, bn: 0, vn: 0 });
+  const out = [...m.values()].map((e) => ({ ...e, linked: graph.has(e.row.id), score: (vec ? VEC_SHARE * e.vn + (1 - VEC_SHARE) * e.bn : e.bn) + GRAPH_BOOST * (graph.get(e.row.id) || 0) })).sort((a, b) => b.score - a.score);
+  // a long item matched deep inside: show the passage that matched, not the start of the page
+  const deep = out.slice(0, 20).filter((e) => e.chunk && e.chunk.seq > 0);
+  if (deep.length) {
+    const got = new Map(getDb().prepare(`SELECT id, content FROM knowledge WHERE id IN (${deep.map(() => '?').join(',')})`).all(...deep.map((e) => e.row.id)).map((r) => [r.id, r.content]));
+    for (const e of deep) { const c = got.get(e.row.id); if (c) e.row = { ...e.row, snippet: c.slice(e.chunk.start, e.chunk.start + e.chunk.len).replace(/\s+/g, ' ').trim().slice(0, 240) }; }
+  }
+  out.semantic = vec !== null;
+  return out;
 }
 
 /** Best matches for a question (earlier tasks, pages, documents, data; site tips are shown on the site itself). Snippets, not whole pages. */
 export async function search(text, limit = 5) {
   const n = Math.min(Math.max(limit | 0, 1), 10);
-  return (await hybrid(text, 30)).slice(0, n).map(({ row }) => { const { rank, summary, ...r } = row; return r; });
+  const all = await hybrid(text, 30), top = all[0]?.score || 0;
+  // loosely related items are noise: keep what is a fair fraction of the best match, and nothing at all when even the best is barely related
+  const keep = all.semantic ? all.filter((e) => e.score >= Math.max(MIN_SCORE, REL_KEEP * top) || e.linked) : all; // keyword-only search keeps everything it finds
+  return keep.slice(0, n).map(({ row, rank }) => { const { rank: _r, summary, ...r } = row; return rank === undefined ? { ...r, byMeaning: true } : r; }); // byMeaning: found by similarity only, no shared keyword
 }
 
 export function get(id) { return getDb().prepare('SELECT * FROM knowledge WHERE id = ?').get(Number(id)); }
@@ -182,7 +262,8 @@ const BUDGET = { episode: 3, other: 3 };
  * Archive items worth showing at the start of a task: those linked to the entities the task is about (from memory.js),
  * then keyword matches. Ranked by relevance and recency, cut to a small budget; one shared word is not enough.
  */
-export async function recallItems(goal, linked = []) {
+/** opts.strict: nothing pointed at the user's own history, so only items that clearly match the goal are returned (at most two). */
+export async function recallItems(goal, linked = [], opts = {}) {
   const words = new Set(wordsOf(goal));
   const byId = new Map();
   const first = (r) => (r.kind === 'episode' ? r.content : (r.summary ? r.summary.split('\n')[0] : String(r.content || '').slice(0, 200))) || '';
@@ -192,6 +273,11 @@ export async function recallItems(goal, linked = []) {
   for (const h of hits) {
     if (byId.has(h.row.id)) continue;
     const strong = h.cos !== undefined && h.cos >= VEC_STRONG; // clearly about the same thing, even in other words
+    if (opts.strict && !strong) { // no personal wording: several shared words, or nothing
+      const text = (h.row.title + ' ' + h.row.snippet).toLowerCase();
+      let n = 0; for (const w of words) if (text.includes(w)) n++;
+      if (n < 3) continue;
+    }
     if (!strong && words.size >= 3) {
       const text = (h.row.title + ' ' + h.row.snippet).toLowerCase();
       let n = 0; for (const w of words) if (text.includes(w)) n++;
@@ -208,5 +294,6 @@ export async function recallItems(goal, linked = []) {
     if (taken[t] >= BUDGET[t] || c.s < 0.45) continue;
     taken[t]++; picked.push(c.row);
   }
+  if (opts.strict) picked.length = Math.min(picked.length, 2);
   return picked.map((r) => { const text = String(r.content || r.snippet || '').replace(/\s+/g, ' '); return { id: r.id, kind: r.kind, title: r.title, url: r.url, created: r.created, text, label: r.kind === 'episode' ? text : r.title }; });
 }

@@ -14,7 +14,7 @@ import type { EntityType, KbEntry, MemEntity, MemEntityDetail, MemKeyword, MemRe
 import { Tip } from "@/components/ui/tooltip"
 import { Ctx, type CtxItem } from "@/components/ui/context-menu"
 
-type Row = { id: number; kind: string; title: string; url: string; text: string; created?: number; uses?: number; lastUsed?: number }
+type Row = { id: number; kind: string; title: string; url: string; text: string; created?: number; uses?: number; lastUsed?: number; byMeaning?: boolean }
 type Tab = "entities" | "relations" | "keywords" | "tasks" | "docs" | "sites" | "scheduled" | "memory"
 type Icon = ComponentType<{ className?: string }>
 
@@ -39,10 +39,10 @@ const said = (p: string) => p.replace(/_/g, " ")
 
 const TYPES: { id: EntityType; label: string; icon: Icon; tint: string }[] = [
   { id: "person", label: "People", icon: User, tint: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-  { id: "organization", label: "Organizations", icon: Building2, tint: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400" },
+  { id: "organization", label: "Organizations", icon: Building2, tint: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
   { id: "place", label: "Places", icon: MapPin, tint: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
   { id: "site", label: "Sites", icon: Globe, tint: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
-  { id: "project", label: "Projects", icon: FolderKanban, tint: "bg-violet-500/15 text-violet-600 dark:text-violet-400" },
+  { id: "project", label: "Projects", icon: FolderKanban, tint: "bg-orange-500/15 text-orange-600 dark:text-orange-400" },
   { id: "product", label: "Products", icon: Package, tint: "bg-orange-500/15 text-orange-600 dark:text-orange-400" },
   { id: "topic", label: "Topics", icon: Hash, tint: "bg-pink-500/15 text-pink-600 dark:text-pink-400" },
   { id: "thing", label: "Things", icon: Box, tint: "bg-slate-500/15 text-slate-600 dark:text-slate-300" },
@@ -51,7 +51,7 @@ const typeOf = (t?: string | null) => TYPES.find((x) => x.id === t) ?? TYPES[TYP
 
 const META: Record<string, { icon: Icon; tint: string }> = {
   episode: { icon: ListChecks, tint: "bg-teal-500/15 text-teal-600 dark:text-teal-400" },
-  skill: { icon: Compass, tint: "bg-violet-500/15 text-violet-600 dark:text-violet-400" },
+  skill: { icon: Compass, tint: "bg-orange-500/15 text-orange-600 dark:text-orange-400" },
   data: { icon: Database, tint: "bg-rose-500/15 text-rose-600 dark:text-rose-400" },
   doc: { icon: FileText, tint: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
   page: { icon: Globe, tint: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
@@ -211,7 +211,7 @@ function Card({ r, onDelete, onMsg, onChanged }: { r: Row; onDelete: (id: number
       <div className="flex items-start gap-3">
         <span className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg ${m.tint}`}><I className="size-4" /></span>
         <button type="button" onClick={toggle} className={`grid min-w-0 flex-1 gap-0.5 text-left ${isDoc ? "" : "cursor-default!"}`}>
-          <span className={`text-sm ${plain ? "" : "truncate font-medium"}`}>{title}</span>
+          <span className={`text-sm ${plain ? "" : "truncate font-medium"}`}>{title}{r.byMeaning && <span title="No word matched. Found because the meaning is close." className="ml-2 rounded-full bg-primary/10 px-1.5 py-0.5 align-middle text-[10px] font-medium text-primary">by meaning</span>}</span>
           {sub && <span className="line-clamp-2 text-xs text-muted-foreground">{open !== null ? "Click to close" : sub}</span>}
           {r.created ? <span className="text-[11px] text-muted-foreground/80">{ago(r.created)}{r.kind === "data" ? " · collected from a site" : ""}{r.uses ? ` · used ${r.uses}×` : ""}</span> : null}
         </button>
@@ -434,7 +434,7 @@ function Watchers() {
       <p className="text-xs text-muted-foreground">Checked in the background without AI, with your sign-ins. You get a notification when something changes. Right-click a page › Watch for changes, or ask Sqiril Copilot “tell me when this price drops below 2,000”.</p>
       {list.length === 0 ? <Empty icon={Eye} title="No page watchers" hint="Right-click a price or a part of a page › Watch for changes." /> : list.map((w) => (
         <div key={w.id} className="group flex items-center gap-3 rounded-xl border bg-card p-3">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-400"><Eye className="size-4" /></span>
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400"><Eye className="size-4" /></span>
           <div className="grid min-w-0 flex-1 gap-0.5">
             <button type="button" className="truncate text-left text-sm hover:underline" onClick={() => window.sqiril.go(w.url)}>{w.title || host(w.url)}</button>
             <span className="truncate text-[11px] text-muted-foreground">{watchWhat(w)} · {host(w.url)}{w.number != null && (w.kind === "below" || w.kind === "above") ? ` · now ${w.number}` : ""} · {w.checked ? `checked ${new Date(w.checked).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "not checked yet"}</span>
@@ -669,7 +669,7 @@ function KnowledgeHome() {
           <div className="grid gap-5">
             {hits.entities.length > 0 && <Section icon={Shapes} title="Entities" n={hits.entities.length}><div className="flex flex-wrap gap-1.5">{hits.entities.map((e) => <EntityTag key={e.id} id={e.id} name={e.name} type={e.type} onOpen={openEntity} />)}</div></Section>}
             {hits.relations.length > 0 && <Section icon={Network} title="Relations" n={hits.relations.length}><div className="grid gap-2">{hits.relations.map((r) => <RelationRow key={r.id} r={r} onOpen={openEntity} onChanged={load} onMsg={setMsg} />)}</div></Section>}
-            {hits.items.length > 0 && <Section icon={ListChecks} title="Tasks, documents and pages" n={hits.items.length}><div className="grid gap-2">{hits.items.map((h) => <Card key={h.id} r={{ id: h.id, kind: h.kind, title: h.title, url: h.url, text: h.snippet }} onDelete={remove} onMsg={setMsg} onChanged={load} />)}</div></Section>}
+            {hits.items.length > 0 && <Section icon={ListChecks} title="Tasks, documents and pages" n={hits.items.length}><div className="grid gap-2">{hits.items.map((h) => <Card key={h.id} r={{ id: h.id, kind: h.kind, title: h.title, url: h.url, text: h.snippet, byMeaning: h.byMeaning }} onDelete={remove} onMsg={setMsg} onChanged={load} />)}</div></Section>}
           </div>
         )
       ) : tab === "entities" ? (

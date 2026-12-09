@@ -145,6 +145,12 @@ const MIGRATIONS = [
    );`,
   // Semantic search (embed.js, knowledge.js): one normalised float32 vector per archive item, for the model named in `model`.
   `CREATE TABLE knowledge_vec (id INTEGER PRIMARY KEY, model TEXT NOT NULL, vec BLOB NOT NULL);`,
+  // Passage vectors (chunk.js): an item has several, seq 0 covers its title, keywords and start, the rest slice its text [start, start + len).
+  // The one-vector-per-item table is dropped; items are embedded again (in the background) the next time Hybrid Brain runs.
+  `DROP TABLE knowledge_vec;
+   CREATE TABLE knowledge_chunk (kid INTEGER NOT NULL, seq INTEGER NOT NULL, model TEXT NOT NULL, start INTEGER NOT NULL, len INTEGER NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (kid, seq));`,
+  // Relation vectors (memory.js): one per relation sentence, so "who does my taxes" finds "Ravi is your accountant". txt is what was embedded, to spot edits.
+  `CREATE TABLE relation_vec (rid INTEGER PRIMARY KEY, model TEXT NOT NULL, txt TEXT NOT NULL, vec BLOB NOT NULL);`,
 ];
 
 export function getDb() {

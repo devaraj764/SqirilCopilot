@@ -46,6 +46,82 @@ const ITEMS = [
  ['tz', 'doc', 'Meeting notes: launch planning', 'Decided launch date, owners for marketing and support, and the risks around the payment provider migration.'],
  ['kyc', 'episode', 'Completed KYC for the trading account', 'Uploaded the identity card and a selfie, verified the phone number and waited for approval.'],
 ];
+
+// Long documents whose answer is buried deep (past the first 1500 characters), as a whole-page vector never sees it.
+// [key, kind, title, [[heading, text], ...]]
+const LONG = [
+ ['onb', 'doc', 'New hire onboarding handbook', [
+  ['Welcome', 'Welcome to the team. This handbook walks through your first month: who to meet, which tools you get, and how work is organised across squads. Read it once, then keep it handy; most questions are answered here.'],
+  ['Your first day', 'Arrive at ten, collect your laptop from the IT desk on the second floor and sign the equipment form. Your buddy will take you for lunch and introduce the people you will work with every day. There is no work expected on day one.'],
+  ['Accounts and tools', 'You will receive email, the chat workspace, the code hosting organisation and the ticket tracker. Enable two factor authentication on all of them before the end of the first week. Password manager licences are issued by the security team.'],
+  ['Working hours', 'Core hours are eleven to four so that people in different time zones overlap. Outside those hours work when it suits you. Meetings are avoided on Fridays and every team keeps a shared calendar of absences.'],
+  ['Expenses', 'Keep receipts for travel, meals with clients and software subscriptions. Submit the claim in the finance portal within thirty days; anything older is rejected. Flights above 400 dollars need approval from your manager before booking.'],
+  ['Parental leave', 'Primary caregivers receive twenty six weeks of fully paid leave, secondary caregivers eight weeks. Leave can be taken in blocks during the first year. Tell your manager at least two months before the expected date so cover can be planned.'],
+  ['Office dog policy', 'Well behaved dogs are welcome on Wednesdays. Owners must keep them on a lead in shared areas, clean up after them and respect colleagues who are allergic. A quiet room is kept dog free at all times.'],
+ ]],
+ ['kube', 'page', 'Operating a Kubernetes cluster in production', [
+  ['Introduction', 'Running containers at scale needs more than a deployment manifest. This guide collects lessons from operating clusters for several years: capacity, upgrades, observability and incident response.'],
+  ['Capacity planning', 'Set resource requests from measured usage, not guesses. Leave twenty percent headroom on every node and spread replicas across zones. Review the numbers each quarter because workloads drift.'],
+  ['Networking', 'Use network policies to deny traffic by default and allow only what a service needs. Keep ingress controllers on dedicated nodes. DNS latency is a common hidden cause of slow requests, so cache lookups locally.'],
+  ['Secrets', 'Never bake credentials into images. Mount them from an external secret store and rotate them on a schedule. Audit who can read secrets in each namespace.'],
+  ['Upgrades', 'Upgrade one minor version at a time, control plane first, then nodes in small batches. Read the deprecation notes beforehand and run the upgrade on a staging cluster that mirrors production. Always drain a node before replacing it so that pods move cleanly.'],
+  ['Autoscaling', 'The horizontal autoscaler reacts to CPU or custom metrics; set a stabilisation window so replicas do not flap when traffic is spiky. Scale the cluster itself with a node autoscaler that respects pod disruption budgets.'],
+  ['Backups', 'Back up the cluster state store every hour and test restoring it into an empty cluster once a month. A backup you have never restored is only a hope.'],
+ ]],
+ ['trip', 'doc', 'Japan trip planning notes', [
+  ['Overview', 'Two weeks in October, starting in Tokyo and ending in Osaka. Budget is moderate, we prefer trains over flights, and we want a mix of cities, temples and food.'],
+  ['Flights', 'Return tickets booked with a stopover in Singapore. Arrive on the third, leave on the seventeenth. Baggage allowance is twenty three kilograms each, so pack light for the souvenirs.'],
+  ['Tokyo', 'Stay in Asakusa for five nights. Visit the fish market early in the morning, the old town temples, and the electronics district. Reserve the observation tower tickets online to skip the queue.'],
+  ['Kyoto', 'Three nights near the station. Walk the bamboo grove at sunrise before the crowds, see the thousand red gates, and book a tea ceremony in advance because places are limited.'],
+  ['Getting around', 'Buy the seven day rail pass before leaving home; it cannot be bought cheaply once you arrive. Load a transit card for local metros. Taxis are expensive, and most people do not speak English at small stations so keep addresses written in Japanese.'],
+  ['Food list', 'Try ramen at a counter shop, conveyor belt sushi, okonomiyaki in Osaka, and convenience store egg sandwiches. Tipping is not customary and some restaurants are cash only.'],
+  ['Allergies', 'Ask for the printed allergy card in Japanese stating a severe peanut allergy and show it at every restaurant. Carry the auto injector in hand luggage with the doctor note.'],
+ ]],
+ ['mlnotes', 'page', 'Training neural networks: practical notes', [
+  ['Intro', 'Notes collected while training models: data first, then architecture, then tuning. Most failures come from the data pipeline rather than from the model.'],
+  ['Data', 'Inspect samples by eye before anything else. Split by user or session, not by row, so near duplicates do not leak between train and test. Track class balance and fix labelling errors early.'],
+  ['Baselines', 'Start with the simplest model that could work and record its score. A strong baseline often beats a clever architecture that was never compared to it.'],
+  ['Optimisation', 'Use the adaptive optimiser with a warm up and then decay the learning rate. Clip gradients when the loss spikes. If the loss turns into not a number, lower the rate and check for divisions by zero in custom layers.'],
+  ['Regularisation', 'Dropout, weight decay and augmentation fight overfitting. Early stopping on a validation set is the cheapest of all. Watch the gap between training and validation loss.'],
+  ['Evaluation', 'Report more than accuracy: precision, recall and calibration by slice. A model that is right on average can fail badly on a small but important group. Keep a frozen test set that you touch only once at the end.'],
+  ['Deployment', 'Quantise the model to cut memory and latency, then re-measure quality. Log inputs and predictions in production so drift can be detected and the model retrained.'],
+ ]],
+ ['mortgage', 'doc', 'Home loan comparison', [
+  ['Summary', 'Three lenders compared for a twenty year loan of sixty lakh rupees. We look at rate, fees, flexibility and how the lender treats late payments.'],
+  ['Lender A', 'Floating rate linked to the benchmark plus 2.1 percent. Processing fee half a percent. Part prepayment allowed without penalty. Online servicing is good and statements arrive monthly.'],
+  ['Lender B', 'Slightly lower spread of 1.95 percent but a one percent processing fee and a lock in of two years. Customer support only by phone during office hours.'],
+  ['Lender C', 'A public sector bank with the lowest rate but a slow approval process of up to six weeks. Requires physical visits to the branch for signatures.'],
+  ['Documents', 'Salary slips for the last three months, bank statements for six months, the property agreement, identity and address proof, and the latest tax return. Self employed applicants add audited accounts for two years.'],
+  ['Hidden charges', 'Ask about legal verification fees, valuation charges, insurance that the bank pushes bundled with the loan, and the penalty for switching to another lender. Convert the rate difference into rupees over the full term before deciding.'],
+  ['Decision', 'Choose lender A for its flexible prepayment, and negotiate the processing fee down. Revisit the rate after one year.'],
+ ]],
+ ['garden', 'page', 'Vegetable garden month by month', [
+  ['Overview', 'A calendar for a small backyard plot in a temperate climate, with what to sow, transplant and harvest each month.'],
+  ['Early spring', 'Start tomatoes, peppers and aubergines indoors on a bright windowsill. Sow peas and spinach directly once the soil can be worked. Prepare beds with compost.'],
+  ['Late spring', 'Harden off seedlings for a week, then transplant after the last frost. Sow beans, courgettes and cucumbers. Mulch to keep weeds down and water at the roots.'],
+  ['Summer', 'Water deeply twice a week instead of a little every day. Pinch out side shoots on tomatoes and tie them to stakes. Harvest courgettes small and often.'],
+  ['Pests', 'Slugs eat young lettuce at night: use beer traps or copper tape. Aphids on beans can be washed off with a hose. Attract ladybirds with flowers and avoid broad spectrum sprays that kill the helpful insects too.'],
+  ['Autumn', 'Lift potatoes after the foliage dies back and cure them in the dark. Sow garlic in November. Plant a green manure on empty beds to feed the soil over winter.'],
+  ['Tools', 'A good fork, trowel, hand pruners and a watering can with a fine rose are enough. Clean and oil the blades before storing for winter.'],
+ ]],
+];
+// Generic text every long page also has (navigation notes, revision history, boilerplate), which pushes the later sections deep.
+const FILLER = [
+ 'This document is maintained by a small group and reviewed every few months. If something looks out of date, tell the owners so it can be corrected, and check the revision history at the bottom for what changed recently.',
+ 'Readers come from different backgrounds, so terms are explained when first used. Where a link is given it points to a longer discussion, which is optional reading for people who want more detail than the summary provides.',
+ 'Examples throughout are simplified. Real situations have more exceptions, and the right choice depends on context, timing and the preferences of the people involved. Use judgement, and ask a colleague when unsure.',
+ 'Sections can be read in any order. A short list of related pages is collected at the end, together with a glossary and answers to a few questions that people ask again and again about the process described here.',
+ 'Changes to this page are announced in the usual channel. Comments are welcome and suggestions are usually folded into the next revision, with credit to the person who raised them.',
+ 'Nothing here is legal, medical or financial advice. It is a working summary, written for convenience, and it may not fit every case. Please read the original sources when the stakes are high.',
+];
+const LONG_QUERIES = [
+ ['deep', 'how many weeks off do new parents get', 'onb'], ['deep', 'are pets allowed in the workplace', 'onb'], ['deep', 'what is the limit before I need approval for a flight', 'onb'],
+ ['deep', 'how to safely move pods off a machine before maintenance', 'kube'], ['deep', 'stop pod counts bouncing up and down with bursty load', 'kube'], ['deep', 'verify that the state backups actually work', 'kube'],
+ ['deep', 'how to tell restaurants about my nut allergy abroad', 'trip'], ['deep', 'buy the train pass before leaving home', 'trip'],
+ ['deep', 'training loss becomes NaN what to do', 'mlnotes'], ['deep', 'making the model smaller and faster for production', 'mlnotes'], ['deep', 'measure performance beyond accuracy on subgroups', 'mlnotes'],
+ ['deep', 'what paperwork do banks want for a property loan', 'mortgage'], ['deep', 'extra costs the bank does not advertise', 'mortgage'],
+ ['deep', 'getting rid of slugs on lettuce', 'garden'], ['deep', 'when to plant garlic', 'garden'],
+];
 // [query, key] - paraphrase = shares few or no content words; keyword = exact terms/ids
 const QUERIES = [
  ['paraphrase', 'bills I got from the vendor', 'inv'], ['paraphrase', 'plane tickets to Portugal', 'flight'], ['paraphrase', 'login credential for my code hosting account', 'gh'],
@@ -63,10 +139,12 @@ const QUERIES = [
  ['paraphrase', 'identity verification for my brokerage', 'kyc'], ['paraphrase', 'what we agreed about the release', 'tz'],
  ['keyword', 'ERR_CONNECTION_REFUSED', 'err500'], ['keyword', 'git reset --soft HEAD~1', 'git'], ['keyword', 'Form 16 salary slips', 'tax'], ['keyword', 'Dutch oven 230 degrees', 'recipe'],
  ['keyword', 'Access-Control-Allow-Origin', 'cors'], ['keyword', 'GIN GiST indexes', 'sql'], ['keyword', 'Schengen', 'visa'], ['keyword', 'UPI 1840', 'elec'], ['keyword', 'python -m venv', 'py'],
- ['keyword', 'Notion project page task database', 'notion'], ['keyword', 'Lisbon', 'flight'], ['keyword', 'Stripe restricted key', 'stripe'],
+ ['keyword', 'Notion project page task database', 'notion'], ['keyword', '28000', 'rent'], ['keyword', '30000 euros', 'visa'], ['keyword', 'zero depreciation', 'car'], ['keyword', 'Team 79 dollars', 'news'], ['keyword', 'consumer number', 'elec'], ['keyword', 'discharge summary', 'health'], ['keyword', 'Dutch oven', 'recipe'], ['keyword', 'RAM notebooks keyboards', 'laptop'], ['keyword', 'bamboo grove', 'trip'], ['keyword', 'ladybirds', 'garden'], ['keyword', 'Lisbon', 'flight'], ['keyword', 'Stripe restricted key', 'stripe'],
 ];
 
 for (const [key, kind, title, text] of ITEMS) kb.add({ kind, title, content: text, source: 'eval' });
+for (const [key, kind, title, secs] of LONG) { kb.add({ kind, title, content: secs.map(([h, t], i) => (i ? `## ${h}\n\n${t}` : `# ${title}\n\n${t}`) + (i === 2 ? '\n\n' + FILLER.join('\n\n') : '')).join('\n\n'), source: 'eval' }); ITEMS.push([key, kind, title, '']); }
+QUERIES.push(...LONG_QUERIES);
 const idOf = new Map(); // key -> id by title
 const all = kb.list(); for (const [key, , title] of ITEMS) idOf.set(key, all.find((r) => r.title === title).id);
 
@@ -79,17 +157,20 @@ const score = (ranked, want) => { const i = ranked.indexOf(want); return { hit1:
 const modes = {
   'BM25 only': async (q) => { emb.setEnabled(false); const r = await kb.search(q, 10); emb.setEnabled(true); return r.map((x) => x.id); },
   'Semantic only': async (q) => (await kb.vectorHits(q, 10) || []).map((x) => x.id),
-  'Hybrid (RRF)': async (q) => (await kb.search(q, 10)).map((x) => x.id),
+  'Hybrid': async (q) => (await kb.search(q, 10)).map((x) => x.id),
 };
-for (const cat of ['paraphrase', 'keyword', 'all']) {
+for (const cat of ['paraphrase', 'keyword', 'deep', 'all']) {
   console.log(`\n${cat.toUpperCase()} queries (${QUERIES.filter((q) => cat === 'all' || q[0] === cat).length})`);
   console.log('mode'.padEnd(16) + 'top-1'.padStart(8) + 'top-3'.padStart(8) + 'MRR'.padStart(8));
   for (const [name, fn] of Object.entries(modes)) {
     let n = 0, h1 = 0, h3 = 0, rr = 0;
-    for (const [c, q, key] of QUERIES) { if (cat !== 'all' && c !== cat) continue; const s = score(await fn(q), idOf.get(key)); n++; h1 += s.hit1; h3 += s.hit3; rr += s.rr; }
+    for (const [c, q, key] of QUERIES) { if (cat !== 'all' && c !== cat) continue; const ranked = await fn(q); const s = score(ranked, idOf.get(key)); if (process.env.EVAL_VERBOSE && cat === 'all' && name.startsWith('Hybrid') && !s.hit1) console.log(`   miss: "${q}" want ${key}, got ${ranked.slice(0, 3).map((id) => [...idOf].find(([, v]) => v === id)?.[0]).join(', ')}`); n++; h1 += s.hit1; h3 += s.hit3; rr += s.rr; }
     console.log(name.padEnd(16) + `${(100 * h1 / n).toFixed(0)}%`.padStart(8) + `${(100 * h3 / n).toFixed(0)}%`.padStart(8) + (rr / n).toFixed(2).padStart(8));
   }
 }
+// Questions the archive has no answer to: fewer results is better (noise), measured on the real search path
+const NONE = ['what time is it in Tokyo', 'book a table for dinner', 'who won the football match yesterday', 'convert 50 dollars to euros', 'how tall is mount everest', 'play some relaxing music', 'translate hello to french', 'what is the capital of australia', 'latest news about the election', 'how many calories in a banana'];
+{ let tot = 0, any = 0; for (const q of NONE) { const r = await kb.search(q, 5); tot += r.length; if (r.length) any++; if (process.env.EVAL_VERBOSE) console.log(`   none: "${q}" -> ${r.length}`); } console.log(`\nunanswerable queries (${NONE.length}): ${any} returned something, ${(tot / NONE.length).toFixed(1)} results on average (lower is better)`); }
 const t1 = Date.now(); for (let i = 0; i < 10; i++) await kb.search('how do I cancel a subscription', 5); console.log(`\nhybrid search latency: ${((Date.now() - t1) / 10).toFixed(0)} ms/query`);
 try { const pid = (await import('node:child_process')).execSync("ps -eo rss,args | grep embed-worker | grep -v grep | head -1 | awk '{print $1}'").toString().trim(); if (pid) console.log(`embedder process memory: ${Math.round(pid / 1024)} MB`); } catch {}
 process.exit(0);

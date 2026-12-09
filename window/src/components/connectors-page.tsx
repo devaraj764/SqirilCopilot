@@ -29,6 +29,14 @@ function State({ c }: { c: Connector }) {
   return <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`size-1.5 rounded-full ${dot}`} />{text}</span>
 }
 
+/** What to tell the user after Connect: the side panel only opens by itself when Chrome allows it. */
+function started(r: { ok: boolean; error?: string; status?: string }, name: string) {
+  if (!r.ok) return r.error ?? "Could not start."
+  if (r.status === "offline") return "Chrome is not connected to Sqiril. Open Chrome with the Sqiril extension on, then press Connect again."
+  if (r.status === "badge") return `Chrome would not open the side panel by itself. Click the Sqiril icon in Chrome's toolbar (it shows a 1) and the Copilot will walk you through ${name}.`
+  return `The Copilot is walking you through ${name} in Chrome's side panel.`
+}
+
 function Row({ c, onChange, say }: { c: Connector; onChange: () => void; say: (m: string) => void }) {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
@@ -37,7 +45,7 @@ function Row({ c, onChange, say }: { c: Connector; onChange: () => void; say: (m
   const connect = async () => {
     setOpen(false)
     const r = await window.sqiril.connectorsConnect(c.id)
-    say(r.ok ? `The Copilot is waiting in Chrome's side panel to walk you through ${c.name}.` : r.error ?? "Could not start.")
+    say(started(r, c.name))
   }
   const test = async () => { setBusy(true); const r = await window.sqiril.connectorsTest(c.id); setBusy(false); say(`${c.name}: ${r.note}`); onChange() }
   const drop = async () => { if (!confirm(`Remove the saved ${c.name} key from this computer? Flows that use it will stop working until you connect again.`)) return; await window.sqiril.connectorsRemove(c.id); onChange() }
@@ -91,7 +99,7 @@ export function ConnectorsPage() {
   const [host, setHost] = useState("")
   const load = useCallback(() => window.sqiril.connectorsList().then(setRows).catch(() => {}), [])
   useEffect(() => { void load() }, [load])
-  const addCustom = async () => { const r = await window.sqiril.connectorsConnectCustom(name, host); setMsg(r.ok ? `The Copilot is waiting in Chrome's side panel to walk you through ${name}.` : r.error ?? ""); if (r.ok) { setName(""); setHost("") } }
+  const addCustom = async () => { const r = await window.sqiril.connectorsConnectCustom(name, host); setMsg(started(r, name)); if (r.ok) { setName(""); setHost("") } }
   const [q, setQ] = useState("")
   const needle = q.trim().toLowerCase()
   const shown = needle ? rows.filter((r) => `${r.name} ${r.id} ${r.hosts.join(" ")} ${r.about ?? ""}`.toLowerCase().includes(needle)) : rows

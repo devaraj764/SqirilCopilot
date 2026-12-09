@@ -76,7 +76,7 @@ export interface SqirilApi {
   kbList(): Promise<KbEntry[]>
   brainSemantic(): Promise<SemanticStatus>
   brainSemanticRemove(): Promise<{ ok: boolean; status?: SemanticStatus; error?: string }>
-  brainSemanticSet(a: { enabled?: boolean; model?: string }): Promise<{ ok: boolean; status?: SemanticStatus; error?: string }>
+  brainSemanticSet(a: { enabled?: boolean; model?: string; unloadMin?: number }): Promise<{ ok: boolean; status?: SemanticStatus; error?: string }>
   kbGet(id: number): Promise<{ title: string; content: string; kind: string; url: string } | null>
   kbExport(id: number): Promise<{ ok: boolean; path?: string; error?: string }>
   kbSearch(q: string): Promise<{ id: number; kind: string; title: string; url: string; snippet: string }[]>
@@ -90,7 +90,7 @@ export interface SqirilApi {
   memEntity(id: number): Promise<MemEntityDetail | null>
   memRelations(): Promise<MemRelation[]>
   memKeywords(): Promise<MemKeyword[]>
-  memSearch(q: string): Promise<{ entities: { id: number; name: string; type: EntityType }[]; relations: MemRelation[]; items: { id: number; kind: string; title: string; url: string; snippet: string }[] }>
+  memSearch(q: string): Promise<{ entities: { id: number; name: string; type: EntityType }[]; relations: MemRelation[]; items: { id: number; kind: string; title: string; url: string; snippet: string; byMeaning?: boolean }[] }>
   memRemember(text: string): Promise<Res>
   memRelate(r: { subject?: string; relation: string; object?: string; objectType?: EntityType; value?: string; text?: string }): Promise<Res>
   memAddEntity(name: string, type: EntityType): Promise<Res>
@@ -184,8 +184,8 @@ export interface SqirilApi {
   historyClear(): void
   downloadsList(): Promise<DownloadItem[]>
   connectorsList(): Promise<Connector[]>
-  connectorsConnect(id: string): Promise<{ ok: boolean; error?: string }>
-  connectorsConnectCustom(name: string, host: string): Promise<{ ok: boolean; error?: string }>
+  connectorsConnect(id: string): Promise<{ ok: boolean; error?: string; status?: string }>
+  connectorsConnectCustom(name: string, host: string): Promise<{ ok: boolean; error?: string; status?: string }>
   connectorsTest(id: string): Promise<{ ok: boolean; status: number; note: string }>
   connectorsGuide(id: string): Promise<string>
   connectorsRemove(id: string): Promise<boolean>
@@ -314,5 +314,5 @@ export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: st
 
 export type PackTestResult = { name: string; pass: boolean; checks: { label: string; ok: boolean }[]; answer: string; flows: string[] }
 
-export type SemanticStatus = { enabled: boolean; installed: boolean; installing: boolean; model: string; models: { id: string; name: string; mb: number; ramMb: number; langs: string; speed: string; about: string; downloaded: boolean }[]; error: string; running: boolean; phase: "" | "runtime" | "model"; pct: number; file: string; log: string[]; total: number; done: number }
+export type SemanticStatus = { enabled: boolean; installed: boolean; installing: boolean; model: string; unloadMin: number; models: { id: string; name: string; mb: number; ramMb: number; langs: string; speed: string; about: string; downloaded: boolean }[]; error: string; running: boolean; phase: "" | "runtime" | "model"; pct: number; file: string; log: string[]; total: number; done: number }
 export type Connector = { id: string; name: string; about: string; hosts: string[]; keyUrl: string; keyName: string; custom: boolean; connected: boolean; via: "" | "file" | "env"; status: string; checked: string; used: string; env: string }

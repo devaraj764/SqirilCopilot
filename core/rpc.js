@@ -56,13 +56,15 @@ const version = (cmd) =>
 
 export function createRpc({ runner, push, callExt = async () => { throw new Error("no extension"); }, extConnected = () => false, port = 17871, connect = { info: () => ({ enabled: false, url: "", token: "" }), set: async () => { throw new Error("not available"); } } }) {
   // Semantic search for the Brain (local model, see embed.js): apply the saved choice, then embed anything not yet embedded.
-  { const c = settings.load(); emb.setModel(c.embedModel); emb.setEnabled(c.semanticSearch); if (c.semanticSearch && emb.installed()) kb.scheduleEmbed(); }
+  { const c = settings.load(); emb.setModel(c.embedModel); emb.setIdleMinutes(c.embedUnloadMin); emb.setEnabled(c.semanticSearch); emb.warm(); if (c.semanticSearch && emb.installed()) kb.scheduleEmbed(); }
   let semanticError = "";
-  const semanticView = () => ({ enabled: settings.load().semanticSearch, installed: emb.installed(), installing: emb.isInstalling(), model: emb.currentModel(), models: Object.entries(emb.MODELS).map(([id, m]) => ({ id, name: m.name, mb: m.mb, ramMb: m.ramMb, langs: m.langs, speed: m.speed, about: m.about, downloaded: emb.isDownloaded(id) })), error: semanticError, running: emb.running(), phase: emb.progress.phase, pct: emb.progress.pct, file: emb.progress.file, log: emb.getLog(), ...kb.vecStats() });
+  const semanticView = () => ({ enabled: settings.load().semanticSearch, installed: emb.installed(), installing: emb.isInstalling(), model: emb.currentModel(), unloadMin: settings.load().embedUnloadMin, models: Object.entries(emb.MODELS).map(([id, m]) => ({ id, name: m.name, mb: m.mb, ramMb: m.ramMb, langs: m.langs, speed: m.speed, about: m.about, downloaded: emb.isDownloaded(id) })), error: semanticError, running: emb.running(), phase: emb.progress.phase, pct: emb.progress.pct, file: emb.progress.file, log: emb.getLog(), ...kb.vecStats() });
   // A page saved to the Brain gets a summary and keywords in the background, so related wording still finds it.
   kb.hooks.pageSaved = async (id) => { const cfg = settings.load(); if (cfg.learnFromChats !== false) await enrichPage(id, { settings: cfg }).catch(() => {}); };
   // Put a question in the Chrome side panel (the extension stores it and opens the panel); with no extension, broadcast it.
   const askChat = (a) => { callExt("chat.ask", a).catch(() => push("chat:ask", a)); };
+  // Same, but says how it went: "opened" (the panel is showing it), "badge" (Chrome needs a click on the toolbar icon), "offline" (the extension is not connected).
+  const askChatStatus = async (a) => { try { const r = await callExt("chat.ask", a); return r && r.opened ? "opened" : "badge"; } catch { return "offline"; } };
   recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
   recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
@@ -157,8 +159,9 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       try { await settings.save({ semanticSearch: false }); emb.setEnabled(false); if (emb.isInstalling()) throw new Error("Wait for the install to finish first."); emb.uninstall(); kb.clearVectors(); return { ok: true, status: semanticView() }; }
       catch (e) { return fail(e); }
     },
-    "brain:semanticSet": async ({ enabled, model } = {}) => {
+    "brain:semanticSet": async ({ enabled, model, unloadMin } = {}) => {
       try {
+        if (unloadMin !== undefined) { await settings.save({ embedUnloadMin: Number(unloadMin) }); emb.setIdleMinutes(settings.load().embedUnloadMin); emb.warm(); }
         if (model !== undefined) {
           await settings.save({ embedModel: String(model) }); emb.setModel(settings.load().embedModel);
           // a model that is not on disk yet is downloaded now (with the same progress and log as the install)
@@ -173,7 +176,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
           await settings.save({ semanticSearch: true }); emb.setEnabled(true);
           if (!emb.installed()) emb.install().then(() => kb.scheduleEmbed()).catch((e) => { semanticError = String(e.message || e); settings.save({ semanticSearch: false }); emb.setEnabled(false); }); // takes a minute: the page polls brain:semantic
         }
-        if (emb.installed() && settings.load().semanticSearch) kb.scheduleEmbed();
+        if (emb.installed() && settings.load().semanticSearch) { kb.scheduleEmbed(); emb.warm(); }
         return { ok: true, status: semanticView() };
       } catch (e) { return fail(e); }
     },
@@ -322,8 +325,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "chats:delete": (id) => { chats.remove(id); },
     // files, activity, reminders, flows
     "connectors:list": () => connectors.list(),
-    "connectors:connect": (id) => { try { const t = connectors.connectTask(String(id || "")); askChat({ shown: t.shown, task: t.task }); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
-    "connectors:connectCustom": (name, host) => { try { const t = connectors.customConnectTask(name, host); askChat({ shown: t.shown, task: t.task }); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "connectors:connect": async (id) => { try { const t = connectors.connectTask(String(id || "")); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "connectors:connectCustom": async (name, host) => { try { const t = connectors.customConnectTask(name, host); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "connectors:test": async (id) => { try { return await connectors.check(String(id || "")); } catch (e) { return { ok: false, status: 0, note: String(e.message || e) }; } },
     "connectors:guide": (id) => connectors.guideFor(String(id || "")),
     "connectors:remove": (id) => connectors.remove(String(id || "")),

@@ -2,6 +2,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Loader2, Triangl
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Select } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { SemanticStatus } from "@/env"
 import { cn } from "@/lib/utils"
@@ -14,6 +15,7 @@ export function HybridBrain() {
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(false)
   const [showLog, setShowLog] = useState(true)
+  const [details, setDetails] = useState<boolean | null>(null) // null: open until it is installed, then folded away
   const logRef = useRef<HTMLPreElement>(null)
   useEffect(() => { const e = logRef.current; if (e) e.scrollTop = e.scrollHeight }, [st?.log.length, showLog])
   const load = () => window.sqiril.brainSemantic().then(setSt).catch(() => {})
@@ -24,7 +26,7 @@ export function HybridBrain() {
 
     return () => clearInterval(t)
   }, [st?.installing, st?.enabled, st?.done, st?.total])
-  const set = async (a: { enabled?: boolean; model?: string }) => {
+  const set = async (a: { enabled?: boolean; model?: string; unloadMin?: number }) => {
     setBusy(true)
     const r = await window.sqiril.brainSemanticSet(a).catch(() => null)
     if (r?.status) setSt(r.status); else load()
@@ -37,8 +39,9 @@ export function HybridBrain() {
     setBusy(false)
   }
   if (!st) return null
+  const open = details ?? !st.installed
   const model = st.models.find((m) => m.id === st.model)
-  const state = st.enabled && st.installed ? (st.done < st.total ? `Indexing your memory: ${st.done} of ${st.total}…` : `Active. ${st.done} items searchable by meaning. The model loads when you search and unloads after 5 idle minutes.`)
+  const state = st.enabled && st.installed ? (st.done < st.total ? `Indexing your memory: ${st.done} of ${st.total}…` : `Active. ${st.done} items searchable by meaning. ${st.unloadMin === 0 ? "The model stays loaded in memory, so searches are instant." : `The model loads when you search and unloads after ${st.unloadMin} idle minute${st.unloadMin === 1 ? "" : "s"}.`}`)
     : "Off. The Brain matches words only."
   return (
     <section className="grid gap-3">
@@ -66,8 +69,24 @@ export function HybridBrain() {
         {(st.installing || st.error || st.log.length > 0) && <InstallProgress st={st} show={showLog} toggle={() => setShowLog(!showLog)} logRef={logRef} />}
         {!st.installing && !st.error && <p className={hint}>{state}</p>}
         {st.installed && !st.installing && <div><Button size="sm" variant="outline" disabled={busy} onClick={remove}>Remove it and free the disk space</Button></div>}
-        <Requirements model={model} />
-        <div className="grid gap-2">
+        {st.installed && (
+          <div className="flex items-center gap-4">
+            <span className="grid flex-1 gap-0.5">
+              <span className="text-sm font-medium">Keep the model in memory</span>
+              <span className={hint}>Unloading frees memory when you are not searching, but the first search afterwards takes a few seconds. "Always loaded" keeps about {model?.ramMb ?? 200} MB in use all the time and makes every search instant.</span>
+            </span>
+            <Select aria-label="Unload the model" className="w-44 text-xs" value={String(st.unloadMin)} onValueChange={(v) => set({ unloadMin: Number(v) })}
+              options={[{ value: "1", label: "Unload after 1 minute" }, { value: "5", label: "Unload after 5 minutes" }, { value: "15", label: "Unload after 15 minutes" }, { value: "30", label: "Unload after 30 minutes" }, { value: "60", label: "Unload after 1 hour" }, { value: "0", label: "Always loaded" }]} />
+          </div>
+        )}
+        {st.installed && (
+          <button type="button" onClick={() => setDetails(!open)} className="flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            {open ? "Hide models and requirements" : `Models and requirements (using ${model?.name ?? "BGE small"})`}
+          </button>
+        )}
+        {open && <Requirements model={model} unloadMin={st.unloadMin} />}
+        {open && <div className="grid gap-2">
           <span className="text-xs font-medium text-muted-foreground">Choose a model</span>
           {st.models.map((m) => {
             const current = st.model === m.id
@@ -92,7 +111,7 @@ export function HybridBrain() {
               </div>
             )
           })}
-        </div>
+        </div>}
       </div>
     </section>
   )
@@ -175,10 +194,10 @@ function Pill({ st }: { st: SemanticStatus }) {
 }
 
 /** What a computer needs for Hybrid Brain. */
-function Requirements({ model }: { model?: { mb: number; ramMb: number } }) {
+function Requirements({ model, unloadMin }: { model?: { mb: number; ramMb: number }; unloadMin: number }) {
   const rows: [string, string][] = [
     ["Disk space", `about ${130 + (model?.mb ?? 34)} MB (130 MB search engine + the model). Removing it frees all of it.`],
-    ["Memory", `about ${model?.ramMb ?? 200} MB, only while it is searching or indexing. It unloads after 5 idle minutes.`],
+    ["Memory", `about ${model?.ramMb ?? 200} MB, ${unloadMin === 0 ? "all the time, because you chose Always loaded." : `only while it is searching or indexing. It unloads after ${unloadMin} idle minute${unloadMin === 1 ? "" : "s"}.`}`],
     ["Internet", "only once, to download the search engine and the model. Searching works offline."],
     ["Software", "Node.js 24 or newer with npm (you already have it if you installed Sqiril Copilot with npm)."],
     ["Computer", "Windows, macOS or Linux, 64-bit (Intel/AMD or Apple/ARM). No graphics card needed."],

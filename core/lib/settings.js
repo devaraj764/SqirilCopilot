@@ -20,7 +20,7 @@ export const validSearchUrl = (u) => { try { const s = String(u); return s.lengt
 /** The web address that searches for this text with your chosen engine. */
 export const searchUrlFor = (text) => { const t = load().searchUrl; return (validSearchUrl(t) ? t : DEFAULTS.searchUrl).replace(/%s/g, encodeURIComponent(String(text))); };
 
-export const DEFAULTS = { provider: 'claude-code', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
+export const DEFAULTS = { provider: 'claude-code', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
 const SECRET_KEYS = ['externalToken', 'apiKeyEnc']; // stored too, but never shown to the UI
 
 function readAll() {
@@ -67,6 +67,7 @@ export async function save(patch) {
   next.learnFromChats = !!next.learnFromChats;
   next.semanticSearch = !!next.semanticSearch;
   if (!['Xenova/bge-small-en-v1.5', 'Xenova/multilingual-e5-small', 'Xenova/bge-base-en-v1.5'].includes(next.embedModel)) next.embedModel = DEFAULTS.embedModel;
+  next.embedUnloadMin = [0, 1, 5, 15, 30, 60].includes(Number(next.embedUnloadMin)) ? Number(next.embedUnloadMin) : 5; // 0 = keep the model loaded
   next.rememberPages = !!next.rememberPages;
   next.restoreTabs = !!next.restoreTabs;
   next.sleepTabs = next.sleepTabs !== false;
