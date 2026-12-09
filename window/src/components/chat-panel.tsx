@@ -328,7 +328,12 @@ function SubModelPick({ provider, models, disabled }: { provider?: Provider; mod
   )
 }
 
-const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings"]) // a flow command may not take these names
+const PANEL_PAGES: { id: "settings" | "brain" | "connectors" | "packs" | "files" | "usage" | "activity" | "chats" | "mcp" | "updates" | "setup" | "webtest" | "overview"; name: string }[] = [
+  { id: "settings", name: "Settings" }, { id: "brain", name: "Brain" }, { id: "connectors", name: "Connectors" }, { id: "packs", name: "Site packs" },
+  { id: "files", name: "My files" }, { id: "usage", name: "Usage" }, { id: "activity", name: "Activity" }, { id: "chats", name: "Chats" },
+  { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Setup & health" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
+]
+const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings", "agent", "status"]) // a flow command may not take these names
 export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
   // Sqiril Copilot runs on a coding agent already installed on this computer. If there is none, say so up front.
@@ -485,6 +490,57 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     { name: "explain-sitemap", hint: "/explain-sitemap [focus]: explain how the current site is laid out (sections, key pages, what you can do where)", info: "Explains how the current site is laid out. The copilot reads the page, tries /sitemap.xml and robots.txt in a new tab, and looks at the navigation, footer and account areas. It never clicks anything that changes data. You get the main sections, the key pages with links, where the common tasks happen, and anything confusing. It saves nothing itself; Sqiril learns about the site as it works. Add a focus to narrow it, e.g. /explain-sitemap checkout and returns.", run: (a) => {
       const task = `Explain the sitemap of the site open in the current tab, in plain language. Read the page; also try its /sitemap.xml (and robots.txt) in a new tab if they exist, and look at the main navigation, footer links and any account/settings areas. Do not click anything that changes data. ${a ? `Focus on: ${a}. ` : ""}Reply with a short outline: the main sections and what each is for, the most useful pages (with their URLs), where the main tasks happen (search, account, checkout, downloads...), and anything confusing or hidden. Do not save anything yourself.`
       start(a ? `/explain-sitemap ${a}` : "/explain-sitemap", task, historyOf())
+    } },
+    // Settings you can reach from the chat. These are commands you type: the Copilot (the AI) has no tool for settings.
+    { name: "settings", hint: "/settings [page]: open the control panel (settings, brain, connectors, packs, files, usage, activity, chats, mcp, updates, setup)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
+      const want = a.trim().toLowerCase().replace(/^site ?packs?$/, "packs").replace(/^(web ?testing|tests?)$/, "webtest").replace(/^(my )?files$/, "files").replace(/^memory$/, "brain")
+      const page = PANEL_PAGES.find((p) => p.id === (want || "settings"))
+      if (!page) return say(`No page "${a.trim()}". Pages: ${PANEL_PAGES.map((p) => p.id).join(", ")}.`, "error")
+      window.sqiril.openApp(page.id)
+      say(`Opened **${page.name}** in the control panel.`)
+    } },
+    { name: "status", hint: "Show the agent, model, mode, Hybrid Brain, connectors and reminders", info: "A quick look at how Sqiril Copilot is set up right now, without leaving the chat.", run: async () => {
+      const [sem, cons, rem] = await Promise.all([window.sqiril.brainSemantic().catch(() => null), window.sqiril.connectorsList().catch(() => []), window.sqiril.scheduleList().catch(() => [])])
+      const p = PROVIDERS.find((x) => x.id === provider)
+      const brain = !sem ? "unknown" : sem.installing || sem.running ? `installing (${sem.pct || 0}%)` : sem.enabled && sem.installed ? `on (${sem.models.find((m) => m.id === sem.model)?.name ?? sem.model}${sem.total ? `, ${sem.done} of ${sem.total} items indexed` : ""})` : "off (keyword search only)"
+      const on = cons.filter((c) => c.connected)
+      say([
+        "**Status**",
+        `- Coding agent: **${p?.name ?? "none"}**${provider && found[provider] === null ? " (not installed on this computer)" : ""}`,
+        `- Model: ${provider && models?.[provider] ? models[provider] : "Default"}`,
+        `- Mode: ${AGENT_LIST.find((x) => x.id === agent)?.name ?? agent}`,
+        `- Hybrid Brain: ${brain}`,
+        `- Connectors: ${on.length ? on.map((c) => c.name).join(", ") : "none connected"}`,
+        `- Reminders and watchers: ${rem.length}`,
+        "",
+        "Change them with /agent, /model, /general (or another mode), or /settings.",
+      ].join("\n"))
+    } },
+    { name: "agent", hint: "/agent [claude-code|codex|antigravity|opencode]: choose the coding agent that does the thinking", info: "With no name, lists the coding agents and which are installed. With a name, switches to it for the next message. The same as the agent menu under the chat box.", run: async (a) => {
+      const t = a.trim().toLowerCase().replace(/\s+/g, "-")
+      if (!t) return say(`**Coding agents**\n\n${PROVIDERS.map((x) => `- ${x.id === provider ? "**" + x.name + "** (in use)" : x.name}: \`/agent ${x.id}\`${found[x.id] === null ? " · not installed" : ""}`).join("\n")}`)
+      const x = PROVIDERS.find((p) => p.id === t || p.id.startsWith(t) || p.name.toLowerCase().replace(/\s+/g, "-") === t)
+      if (!x) return say(`No agent "${a.trim()}". Choose ${PROVIDERS.map((p) => p.id).join(", ")}.`, "error")
+      if (running) return say("Wait for the current task to finish, then switch.", "error")
+      if (found[x.id] === null) return say(`${x.name} is not installed on this computer. Install it from /settings.`, "error")
+      if (x.id === provider) return say(`Already using ${x.name}.`)
+      await window.sqiril.setSettings({ provider: x.id })
+      say(`Switched to **${x.name}**. It answers your next message.`)
+    } },
+    { name: "model", hint: "/model [name|default]: choose the model the coding agent uses", info: "With no name, lists the models of the current coding agent. With a name (or part of one), switches to it; /model default goes back to the agent's own setting.", run: async (a) => {
+      if (!provider) return say("Choose a coding agent first with /agent.", "error")
+      const p = PROVIDERS.find((x) => x.id === provider)!
+      if (provider === "antigravity") return say("Antigravity picks its own model; there is nothing to choose here.")
+      const list = await window.sqiril.agentModels(provider).catch(() => [] as { id: string; name: string; note: string }[])
+      const cur = models?.[provider] ?? ""
+      const t = a.trim().toLowerCase()
+      if (!t) return say(`**Models for ${p.name}**\n\n- ${!cur ? "**Default** (in use)" : "Default"}: \`/model default\`\n${list.map((m) => `- ${m.id === cur ? `**${m.name}** (in use)` : m.name}: \`/model ${m.id}\``).join("\n")}${list.length ? "" : "\n\nCould not read this agent's model list."}`)
+      if (running) return say("Wait for the current task to finish, then switch.", "error")
+      const pick = t === "default" ? { id: "", name: "Default" } : list.find((m) => m.id.toLowerCase() === t) ?? list.find((m) => m.name.toLowerCase() === t) ?? list.find((m) => m.id.toLowerCase().includes(t) || m.name.toLowerCase().includes(t))
+      if (!pick) return say(`No ${p.name} model matches "${a.trim()}". /model lists them.`, "error")
+      if (pick.id === cur) return say(`Already using ${pick.name}.`)
+      await window.sqiril.setSettings({ models: { ...models, [provider]: pick.id } })
+      say(`${p.name} now uses **${pick.name}**${pick.id ? "" : " (its own setting)"} from your next message.`)
     } },
     { name: "save", hint: "Save the current page to the Brain", info: "Saves the current page to your Brain so you can search it later.", run: async () => { const r = await window.sqiril.kbSavePage(); say(r.ok ? `Saved “${r.title}” to the Brain.` : r.error ?? "Open a web page first", r.ok ? "assistant" : "error") } },
     ...(pack?.commands ?? []).filter((fc) => !BUILTIN.has(fc.command)).map((fc) => ({ name: fc.command, hint: `/${fc.command} [details]: ${fc.description || fc.flow} (${pack!.name} flow)`, info: `${fc.description || fc.flow}. This is a flow from the “${pack!.name}” site pack.${fc.asks.length ? ` Before it runs, Sqiril Copilot asks you: ${fc.asks.map((q) => q.split("|")[0].trim()).join(" · ")}` : ""}`, run: (a: string) => {

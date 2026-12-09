@@ -1,6 +1,9 @@
 // Runs UI tests in Sqiril Copilot, with no AI, in your Chrome. Exit code 1 if any test fails, 2 if Sqiril could not be reached.
 // Start it with `sqiril-copilot test` (the core must be running, with Chrome open and the extension paired).
-//   sqiril-copilot test [folder | test.md | test.json]   (default: the project's .sqiril/tests) [--lenient] [--slow[=ms]] [--report=file.html] [--junit=file.xml] [--update-screens] [--keep] [--publish[=folder]] [key=value ...]
+//   sqiril-copilot test [folder | test.md | test.json ...]   (default: the project's .sqiril/tests) [--grep=text] [--failed] [--lenient] [--slow[=ms]] [--report=file.html] [--junit=file.xml] [--update-screens] [--keep] [--publish[=folder]] [key=value ...]
+// Several paths can be given (so a shell glob such as tests/checkout-*.md works), and a folder includes its subfolders.
+// --grep=text: only tests whose file path or "# Title" contains the text (case ignored). --failed: only the tests that failed
+// the last time they ran (kept in .sqiril/.last-run.json, which can stay out of git).
 // --report writes one HTML page with every test, its steps and, for a failure, the screenshot, the last requests and console
 // messages. --junit writes JUnit XML, which CI systems (GitHub, GitLab, Jenkins) show as test results.
 // Visual checks ("Expect the page to look like "home"") compare with PNGs in __screens__/<test file name>/ next to the tests: a
@@ -19,9 +22,35 @@ const slow = Number((args.find((a) => a.startsWith('--slow=')) || '').slice(7)) 
 const flag = (n) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
 // Without a target: the project's .sqiril/tests (from this folder or one above it).
 const findUp = (from, rel) => { let d = path.resolve(from); for (;;) { if (fs.existsSync(path.join(d, rel))) return path.join(d, rel); const up = path.dirname(d); if (up === d) return ''; d = up; } };
-const target = args.find((a) => !a.startsWith('--') && !/^\w+=/.test(a)) || findUp('.', path.join('.sqiril', 'tests'));
+const given = args.filter((a) => !a.startsWith('--') && !/^\w+=/.test(a));
+const targets = given.length ? given : [findUp('.', path.join('.sqiril', 'tests'))].filter(Boolean);
+const target = targets[0]; // where the project's .sqiril folder (flows, site file, last run) is looked for
 const vars = Object.fromEntries(args.filter((a) => /^\w+=/.test(a)).map((a) => a.split(/=(.*)/s).slice(0, 2)));
-if (!target) { console.error('No .sqiril/tests folder here. Usage: sqiril-test [folder|test.md|test.json] [--lenient] [--slow[=ms]] [--report=file.html] [--junit=file.xml] [--update-screens] [--keep] [--publish=folder] [key=value ...]'); process.exit(2); }
+if (!target) { console.error('No .sqiril/tests folder here. Usage: sqiril-test [folder|test.md|test.json ...] [--grep=text] [--failed] [--lenient] [--slow[=ms]] [--report=file.html] [--junit=file.xml] [--update-screens] [--keep] [--publish=folder] [key=value ...]'); process.exit(2); }
+
+// The tests to run: every .md and .json file in the folders (subfolders included, not __screens__), and the files given.
+const missing = targets.filter((t) => !fs.existsSync(t));
+if (missing.length) { console.error(`Not found: ${missing.join(', ')}`); process.exit(2); }
+const walkTests = (d) => fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap((e) => {
+  if (e.name.startsWith('.') || e.name.startsWith('_')) return [];
+  const f = path.join(d, e.name);
+  return e.isDirectory() ? walkTests(f) : /\.(json|md)$/.test(e.name) ? [f] : [];
+});
+let files = [...new Set(targets.flatMap((t) => (fs.statSync(t).isDirectory() ? walkTests(t) : [t])).map((f) => path.resolve(f)))];
+const sqirilHome = findUp(fs.statSync(target).isDirectory() ? target : path.dirname(target), '.sqiril');
+const lastRunFile = sqirilHome ? path.join(sqirilHome, '.last-run.json') : '';
+const lastRun = (() => { try { return JSON.parse(fs.readFileSync(lastRunFile, 'utf8')); } catch { return {}; } })(); // { "tests/a.md": "fail", ... }
+const keyOf = (f) => (sqirilHome ? path.relative(sqirilHome, f) : f).split(path.sep).join('/');
+const grep = flag('grep')?.toLowerCase();
+if (grep) {
+  const titleOf = (f) => { try { const t = fs.readFileSync(f, 'utf8'); return f.endsWith('.md') ? (/^#\s+(.+)$/m.exec(t)?.[1] || '') : (JSON.parse(t).name || ''); } catch { return ''; } };
+  files = files.filter((f) => keyOf(f).toLowerCase().includes(grep) || titleOf(f).toLowerCase().includes(grep));
+  if (!files.length) { console.error(`No test's file name or title contains "${flag('grep')}".`); process.exit(2); }
+}
+if (args.includes('--failed')) {
+  files = files.filter((f) => lastRun[keyOf(f)] === 'fail');
+  if (!files.length) { console.log('No failed tests from the last run.'); process.exit(0); }
+}
 
 // The core must be running (sqiril-copilot) with Chrome open and the extension paired: the tests run in that Chrome, in a tab of their own.
 const DATA = path.join(os.homedir(), '.sqiril-copilot'); // where the core keeps its pairing token
@@ -61,7 +90,6 @@ const flows = flowsDir ? Object.fromEntries(fs.readdirSync(flowsDir).filter((x) 
 const readTest = (f) => (f.endsWith('.md') ? { markdown: fs.readFileSync(f, 'utf8'), flows } : { spec: JSON.parse(fs.readFileSync(f, 'utf8')), flows });
 const fill = (v) => (typeof v === 'string' ? v.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m) : Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v);
 
-const files = fs.statSync(target).isDirectory() ? fs.readdirSync(target).filter((x) => /\.(json|md)$/.test(x)).sort().map((x) => path.join(target, x)) : [target];
 const reportFile = flag('report'), junitFile = flag('junit');
 const results = [];
 let failed = 0;
@@ -92,9 +120,11 @@ for (const f of files) {
   const pass = !r.error && text.startsWith('PASS');
   if (!pass) failed++;
   results.push({ file: path.basename(f), pass, text, res });
+  lastRun[keyOf(f)] = pass ? 'pass' : 'fail';
   console.log(text + '\n');
 }
-console.log(failed ? `${failed} of ${files.length} test(s) failed` : `all ${files.length} test(s) passed`);
+console.log(failed ? `${failed} of ${files.length} test(s) failed. Run only those again with: sqiril-copilot test --failed` : `all ${files.length} test(s) passed`);
+if (lastRunFile) { try { fs.writeFileSync(lastRunFile, JSON.stringify(lastRun, null, 1) + '\n'); } catch { /* --failed just finds nothing next time */ } }
 if (reportFile) { fs.writeFileSync(reportFile, htmlReport(results, Date.now() - t0)); console.log(`Report: ${path.resolve(reportFile)}`); }
 if (junitFile) { fs.writeFileSync(junitFile, junit(results, Date.now() - t0)); console.log(`JUnit results: ${path.resolve(junitFile)}`); }
 const publishTo = flag('publish');

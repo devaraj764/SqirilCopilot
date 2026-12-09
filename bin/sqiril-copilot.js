@@ -23,7 +23,7 @@ Usage: sqiril-copilot [command] [options]
   (none)        start the core and open the control panel
   extension     copy the Chrome extension to a stable folder and print its path
   setup         start and open the install guide
-  test [path]   run UI tests (.sqiril/tests) in your Chrome; --report=f.html --junit=f.xml --publish
+  test [paths]  run UI tests (.sqiril/tests, subfolders included) in your Chrome; --grep=text --failed --report=f.html --junit=f.xml --publish
 
 Options:
   --no-open     do not open a browser

@@ -124,7 +124,7 @@ function ProjectCard({ p, connect, open, toggle, onRemove }: { p: Project; conne
           {p.hasSqiril && p.tests.length > 0 && (
             <Section title="Run the tests">
               <Copyable text={p.command} />
-              <p className="text-xs text-muted-foreground">Run it in a terminal while Chrome is open with the extension paired. Add <code>--slow</code> to watch it, <code>--report=report.html</code> for a page with screenshots of failures, or <code>--junit=results.xml</code> for CI.</p>
+              <p className="text-xs text-muted-foreground">Run it in a terminal while Chrome is open with the extension paired. Add a file or folder to run only those, <code>--grep=cart</code> for tests whose name or title contains a word, <code>--failed</code> to re-run what failed last time, <code>--slow</code> to watch it, <code>--report=report.html</code> for a page with screenshots of failures, or <code>--junit=results.xml</code> for CI.</p>
             </Section>
           )}
 
