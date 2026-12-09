@@ -314,5 +314,5 @@ export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: st
 
 export type PackTestResult = { name: string; pass: boolean; checks: { label: string; ok: boolean }[]; answer: string; flows: string[] }
 
-export type SemanticStatus = { enabled: boolean; installed: boolean; installing: boolean; model: string; models: { id: string; name: string; mb: number }[]; error: string; running: boolean; phase: "" | "runtime" | "model"; pct: number; file: string; log: string[]; total: number; done: number }
+export type SemanticStatus = { enabled: boolean; installed: boolean; installing: boolean; model: string; models: { id: string; name: string; mb: number; ramMb: number; langs: string; speed: string; about: string; downloaded: boolean }[]; error: string; running: boolean; phase: "" | "runtime" | "model"; pct: number; file: string; log: string[]; total: number; done: number }
 export type Connector = { id: string; name: string; about: string; hosts: string[]; keyUrl: string; keyName: string; custom: boolean; connected: boolean; via: "" | "file" | "env"; status: string; checked: string; used: string; env: string }

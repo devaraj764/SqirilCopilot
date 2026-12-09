@@ -9,9 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MODELS = {
-  'Xenova/bge-small-en-v1.5': { name: 'BGE small (English)', mb: 34, dim: 384, query: 'Represent this sentence for searching relevant passages: ', passage: '', pooling: 'cls' },
-  'Xenova/multilingual-e5-small': { name: 'E5 small (100 languages)', mb: 120, dim: 384, query: 'query: ', passage: 'passage: ', pooling: 'mean' },
-  'Xenova/bge-base-en-v1.5': { name: 'BGE base (English, more accurate)', mb: 110, dim: 768, query: 'Represent this sentence for searching relevant passages: ', passage: '', pooling: 'cls' },
+  'Xenova/bge-small-en-v1.5': { name: 'BGE small', mb: 34, ramMb: 200, dim: 384, langs: 'English', speed: 'Fastest', about: 'The best balance, and the default. Good at finding earlier tasks, notes and pages when you word things differently. In our test it matched or beat the larger models.', query: 'Represent this sentence for searching relevant passages: ', passage: '', pooling: 'cls' },
+  'Xenova/bge-base-en-v1.5': { name: 'BGE base', mb: 110, ramMb: 350, dim: 768, langs: 'English', speed: 'About 2x slower', about: 'A larger English model that can pick up finer shades of meaning in long or technical text. In our small test it was not more accurate than BGE small, so choose it only if you save lots of long documents.', query: 'Represent this sentence for searching relevant passages: ', passage: '', pooling: 'cls' },
+  'Xenova/multilingual-e5-small': { name: 'E5 small multilingual', mb: 120, ramMb: 620, dim: 384, langs: 'About 100 languages', speed: 'Fast', about: 'Understands many languages at once, so a Spanish note can be found with an English question. Choose it if you save pages or write tasks in languages other than English. On English it matched BGE small in our test, but uses about three times the memory.', query: 'query: ', passage: 'passage: ', pooling: 'mean' },
 };
 export const DEFAULT_MODEL = 'Xenova/bge-small-en-v1.5';
 const IDLE_MS = 5 * 60 * 1000;
@@ -40,6 +40,8 @@ const waiting = new Map();
 let on = true;
 export const setEnabled = (v) => { on = !!v; if (!on) stop(); };
 export const enabled = () => on;
+
+export const isDownloaded = (id) => fs.existsSync(path.join(modelDir(), ...id.split('/')));
 
 export const setModel = (m) => { if (MODELS[m] && m !== model) { model = m; stop(); } };
 export const currentModel = () => model;
@@ -110,12 +112,22 @@ export function install() {
     p.stdout.on('data', feed); p.stderr.on('data', feed);
     p.on('error', reject);
     p.on('exit', (code) => { if (code !== 0) return reject(new Error('npm install failed (code ' + code + '); see the log')); try { addLog('Removing files for other systems and GPUs to save disk space…'); prune(); addLog('Runtime installed (' + sizeMb(dirSize(mlDir())) + ').'); resolve(); } catch (e) { reject(e); } });
-  }).then(async () => {
-    addLog(`Downloading the model ${model} (about ${spec().mb} MB)…`);
-    const v = await embed(['warm up'], 'passage'); // loads the model, which downloads it
-    if (!v) throw new Error('the model could not be downloaded; see the log');
-    addLog('Done. Hybrid Brain is ready.');
-  }).catch((e) => { addLog('Failed: ' + (e.message || e)); throw e; }).finally(() => { installing = null; progress.phase = ''; });
+  }).then(fetchModel).catch((e) => { addLog('Failed: ' + (e.message || e)); throw e; }).finally(() => { installing = null; progress.phase = ''; });
+  return installing;
+}
+
+async function fetchModel() {
+  addLog(`Downloading the model ${model} (about ${spec().mb} MB)…`);
+  failedAt = 0;
+  const v = await embed(['warm up'], 'passage'); // loads the model, which downloads it
+  if (!v) throw new Error('the model could not be downloaded; see the log');
+  addLog('Done. Hybrid Brain is ready.');
+}
+
+/** Download the chosen model if it is not on disk yet (runtime already installed). Same progress and log as the install. */
+export function downloadModel() {
+  if (installing) return installing;
+  installing = fetchModel().catch((e) => { addLog('Failed: ' + (e.message || e)); throw e; }).finally(() => { installing = null; progress.phase = ''; });
   return installing;
 }
 

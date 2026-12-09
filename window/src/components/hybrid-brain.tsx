@@ -66,12 +66,33 @@ export function HybridBrain() {
         {(st.installing || st.error || st.log.length > 0) && <InstallProgress st={st} show={showLog} toggle={() => setShowLog(!showLog)} logRef={logRef} />}
         {!st.installing && !st.error && <p className={hint}>{state}</p>}
         {st.installed && !st.installing && <div><Button size="sm" variant="outline" disabled={busy} onClick={remove}>Remove it and free the disk space</Button></div>}
-        <label className="flex items-center gap-3 text-sm">
-          <span className="text-muted-foreground">Model</span>
-          <select className="h-8 rounded-md border bg-background px-2 text-sm" value={st.model} disabled={busy || st.installing} onChange={(e) => set({ model: e.target.value })}>
-            {st.models.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.mb} MB</option>)}
-          </select>
-        </label>
+        <Requirements model={model} />
+        <div className="grid gap-2">
+          <span className="text-xs font-medium text-muted-foreground">Choose a model</span>
+          {st.models.map((m) => {
+            const current = st.model === m.id
+            return (
+              <div key={m.id} className={cn("grid gap-1.5 rounded-lg border p-3", current && "border-primary/60 bg-primary/5")}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium">{m.name}</span>
+                  {current && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">{st.enabled && st.installed ? "In use" : "Selected"}</span>}
+                  {m.downloaded && <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Downloaded</span>}
+                  <Button size="sm" variant={current ? "ghost" : "outline"} className="ml-auto h-7" disabled={busy || st.installing || current}
+                    onClick={() => set({ model: m.id })}>
+                    {current ? "Current" : st.enabled && st.installed && !m.downloaded ? `Download ${m.mb} MB and use` : "Use this model"}
+                  </Button>
+                </div>
+                <p className={hint}>{m.about}</p>
+                <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted-foreground">
+                  <span>Languages: <b className="font-medium text-foreground/80">{m.langs}</b></span>
+                  <span>Download: <b className="font-medium text-foreground/80">{m.mb} MB</b></span>
+                  <span>Memory while working: <b className="font-medium text-foreground/80">about {m.ramMb} MB</b></span>
+                  <span>Speed: <b className="font-medium text-foreground/80">{m.speed}</b></span>
+                </div>
+              </div>
+            )
+          })}
+        </div>
       </div>
     </section>
   )
@@ -150,5 +171,24 @@ function Pill({ st }: { st: SemanticStatus }) {
       </span>
       {text}
     </span>
+  )
+}
+
+/** What a computer needs for Hybrid Brain. */
+function Requirements({ model }: { model?: { mb: number; ramMb: number } }) {
+  const rows: [string, string][] = [
+    ["Disk space", `about ${130 + (model?.mb ?? 34)} MB (130 MB search engine + the model). Removing it frees all of it.`],
+    ["Memory", `about ${model?.ramMb ?? 200} MB, only while it is searching or indexing. It unloads after 5 idle minutes.`],
+    ["Internet", "only once, to download the search engine and the model. Searching works offline."],
+    ["Software", "Node.js 24 or newer with npm (you already have it if you installed Sqiril Copilot with npm)."],
+    ["Computer", "Windows, macOS or Linux, 64-bit (Intel/AMD or Apple/ARM). No graphics card needed."],
+  ]
+  return (
+    <div className="grid gap-1.5 rounded-lg bg-muted/40 p-3">
+      <span className="text-xs font-medium text-muted-foreground">Requirements</span>
+      <dl className="grid gap-1 text-xs sm:grid-cols-[7rem_1fr]">
+        {rows.map(([k, v]) => (<div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>))}
+      </dl>
+    </div>
   )
 }

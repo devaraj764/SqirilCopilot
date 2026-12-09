@@ -58,7 +58,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
   // Semantic search for the Brain (local model, see embed.js): apply the saved choice, then embed anything not yet embedded.
   { const c = settings.load(); emb.setModel(c.embedModel); emb.setEnabled(c.semanticSearch); if (c.semanticSearch && emb.installed()) kb.scheduleEmbed(); }
   let semanticError = "";
-  const semanticView = () => ({ enabled: settings.load().semanticSearch, installed: emb.installed(), installing: emb.isInstalling(), model: emb.currentModel(), models: Object.entries(emb.MODELS).map(([id, m]) => ({ id, name: m.name, mb: m.mb })), error: semanticError, running: emb.running(), phase: emb.progress.phase, pct: emb.progress.pct, file: emb.progress.file, log: emb.getLog(), ...kb.vecStats() });
+  const semanticView = () => ({ enabled: settings.load().semanticSearch, installed: emb.installed(), installing: emb.isInstalling(), model: emb.currentModel(), models: Object.entries(emb.MODELS).map(([id, m]) => ({ id, name: m.name, mb: m.mb, ramMb: m.ramMb, langs: m.langs, speed: m.speed, about: m.about, downloaded: emb.isDownloaded(id) })), error: semanticError, running: emb.running(), phase: emb.progress.phase, pct: emb.progress.pct, file: emb.progress.file, log: emb.getLog(), ...kb.vecStats() });
   // A page saved to the Brain gets a summary and keywords in the background, so related wording still finds it.
   kb.hooks.pageSaved = async (id) => { const cfg = settings.load(); if (cfg.learnFromChats !== false) await enrichPage(id, { settings: cfg }).catch(() => {}); };
   // Put a question in the Chrome side panel (the extension stores it and opens the panel); with no extension, broadcast it.
@@ -159,7 +159,14 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     },
     "brain:semanticSet": async ({ enabled, model } = {}) => {
       try {
-        if (model !== undefined) { await settings.save({ embedModel: String(model) }); emb.setModel(settings.load().embedModel); }
+        if (model !== undefined) {
+          await settings.save({ embedModel: String(model) }); emb.setModel(settings.load().embedModel);
+          // a model that is not on disk yet is downloaded now (with the same progress and log as the install)
+          if (settings.load().semanticSearch && emb.installed() && !emb.isDownloaded(emb.currentModel()) && !emb.isInstalling()) {
+            semanticError = "";
+            emb.downloadModel().then(() => kb.scheduleEmbed()).catch((e) => { semanticError = String(e.message || e); });
+          }
+        }
         if (enabled === false) { await settings.save({ semanticSearch: false }); emb.setEnabled(false); }
         if (enabled === true) {
           semanticError = "";
