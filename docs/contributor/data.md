@@ -1,10 +1,10 @@
 # Data and storage
 
-Everything Sqiril stores is on the user's computer, in one folder. `core/lib/app-shim.js` decides where: the environment variable `SQIRIL_DATA` if set, otherwise `~/.sqiril-copilot`. The folder is created with mode 0700. For users, see [Privacy and safety](https://devaraj764.github.io/sqiril-copilot-site/user/privacy/).
+Everything Sqiril stores is on the user's computer, in one folder. `core/lib/base/app-shim.js` decides where: the environment variable `SQIRIL_DATA` if set, otherwise `~/.sqiril-copilot`. The folder is created with mode 0700. For users, see [Privacy and safety](https://devaraj764.github.io/sqiril-copilot-site/user/privacy/).
 
 ## The database
 
-`core/lib/db.js` opens one SQLite file, `sqiril.db`, with Node's built-in `node:sqlite` (`DatabaseSync`). `getDb()` creates the folder, opens the file (and locks its permissions with `lockFile` when it is new), runs pending migrations, and returns the shared handle. Other modules call `getDb()` and use prepared statements. There is no ORM.
+`core/lib/base/db.js` opens one SQLite file, `sqiril.db`, with Node's built-in `node:sqlite` (`DatabaseSync`). `getDb()` creates the folder, opens the file (and locks its permissions with `lockFile` when it is new), runs pending migrations, and returns the shared handle. Other modules call `getDb()` and use prepared statements. There is no ORM.
 
 If an old `navi.db` exists and `sqiril.db` does not, `dbPath()` renames it (with its `-wal` and `-shm` files). A legacy `settings.json` is imported once and renamed to `settings.json.migrated`.
 
@@ -99,7 +99,7 @@ Site knowledge (how websites work) is not in the database at all. It lives in `s
 
 ## File permissions
 
-`core/lib/private-file.js` exports `lockFile(file)`. On Linux and macOS it runs `chmod 0600`. On Windows, where modes are ignored, it runs `icacls <file> /inheritance:r /grant:r <user>:(F)`. If locking fails the file still works with the operating system's default permissions.
+`core/lib/base/private-file.js` exports `lockFile(file)`. On Linux and macOS it runs `chmod 0600`. On Windows, where modes are ignored, it runs `icacls <file> /inheritance:r /grant:r <user>:(F)`. If locking fails the file still works with the operating system's default permissions.
 
 Where it is used today:
 

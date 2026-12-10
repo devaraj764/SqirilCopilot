@@ -73,25 +73,25 @@ Known leftovers from the Browser, which you may meet: comments that say Electron
 
 ## Add an agent tool
 
-A tool is a function the coding agent can call over MCP. The list the AI sees is built from `TOOLS` in `core/lib/tools.js` plus `TEST_TOOLS` in `webtest.js`.
+A tool is a function the coding agent can call over MCP. The list the AI sees is built from `TOOLS` in `core/lib/agent/tools.js` plus `TEST_TOOLS` in `webtest.js`.
 
 1. **Declare it** in the `TOOLS` array in `tools.js`: `{ name, description, input_schema }`. The description is what the AI reads, so say when to use it and when not to.
 2. **Implement it** as a `case` in `runToolInner`. It receives the input and `{ page, confirm }`. Return text for the model; throw on failure. For a page action, set `out` and break: the function then appends a fresh page snapshot. For a tool that returns on its own (like `api_request`), `return` the text.
 3. **Ask before risky things** with `confirm(question, { command, ... })`. See `run_command` and `api_request` for the pattern, and read [Security model](security.md).
 4. **Mark it as not touching the web** by adding its name to `NOT_WEB` in `tools.js` if reading a page is not involved. Otherwise it counts as web activity for the connector guard.
 5. **Log it** by adding its name to `ACTIONS` in `activity.js` if the user should see it in the Activity page. Add a `describe()` case for a readable line.
-6. **Deny it where it does not belong.** A new tool is available to every agent until it is denied. Edit the lists in `core/lib/agents.js` (`NO_SHELL_FILES`, `NO_REPEATS`, `NO_CANVAS`, `NO_RECORDING`, or a per-agent array). `mcp-server.js` enforces them for you.
+6. **Deny it where it does not belong.** A new tool is available to every agent until it is denied. Edit the lists in `core/lib/agent/agents.js` (`NO_SHELL_FILES`, `NO_REPEATS`, `NO_CANVAS`, `NO_RECORDING`, or a per-agent array). `mcp-server.js` enforces them for you.
 7. **Hide it from outside agents** by adding it to `DEV_BLOCKED` in `mcp-server.js` if it reads or writes personal data (memory, Brain, other tabs, terminal, connectors).
-8. **Tell the AI about it** in `SYSTEM` in `core/lib/agent.js` if it needs guidance beyond its description.
+8. **Tell the AI about it** in `SYSTEM` in `core/lib/agent/agent.js` if it needs guidance beyond its description.
 9. **Document it** in the [MCP tools](https://devaraj764.github.io/sqiril-copilot-site/developer/mcp-tools/) page, and check [Agents](https://devaraj764.github.io/sqiril-copilot-site/developer/agents/) if it changes what an agent can do.
 
 `mcp-server.js` itself needs no edit: it lists whatever `TOOLS` holds and routes calls to `runTool`. A test tool (`test_*`, `flow_*`, `site_publish`) goes in `TEST_TOOLS` and `runTestTool` in `webtest.js` instead.
 
 ## Add a connector guide
 
-A connector lets the Copilot call a service's API with a key. `core/lib/connector-guides/README.md` has the rules.
+A connector lets the Copilot call a service's API with a key. `core/lib/sites/connector-guides/README.md` has the rules.
 
-1. **Add the service to `CATALOG`** in `core/lib/connectors.js`. Each entry has:
+1. **Add the service to `CATALOG`** in `core/lib/sites/connectors.js`. Each entry has:
    - `id`: lowercase letters, digits and dashes, at most 40 characters, starting with a letter or digit;
    - `name`;
    - `hosts`: the only hosts the key may be sent to (only the first is used by `request()`);
@@ -100,7 +100,7 @@ A connector lets the Copilot call a service's API with a key. `core/lib/connecto
    - `keyUrl` (the page where the key is made) and `keyName` (what to call it, such as "a personal access token");
    - `test`: a harmless call, `{ path, method?, body? }`, used to check the key;
    - `about`: one line on what it can do.
-2. **Add `<id>.md`** to `core/lib/connector-guides/`. The Copilot reads it when the user presses Connect, or through the `connector_guide` tool. Follow an existing guide such as `github.md`: the key page, what the key looks like, a first step that asks what the user wants to do (so only the needed scopes are ticked), numbered steps, a `Test:` line, and the common failures with what they mean.
+2. **Add `<id>.md`** to `core/lib/sites/connector-guides/`. The Copilot reads it when the user presses Connect, or through the `connector_guide` tool. Follow an existing guide such as `github.md`: the key page, what the key looks like, a first step that asks what the user wants to do (so only the needed scopes are ticked), numbered steps, a `Test:` line, and the common failures with what they mean.
 3. Keep steps short and say "if the screen differs from this, follow what you see". Dashboards change. Never put a real key in a guide.
 4. Nothing else is needed: the Connectors page lists `CATALOG` from the core. It loads the icon from the site of `keyUrl` (`window/src/lib/brand-icons.ts`); add a color to `BRAND_COLORS` there only if a service's favicon fails.
 
@@ -110,7 +110,7 @@ An id that is not in `CATALOG` uses `custom.md`. Custom ids made by the Copilot 
 
 See [Data and storage](data.md) for how migrations run.
 
-1. Open `core/lib/db.js` and add one string at the **end** of the `MIGRATIONS` array. Put a short comment above it that says what it is for. Never edit or reorder an earlier entry.
+1. Open `core/lib/base/db.js` and add one string at the **end** of the `MIGRATIONS` array. Put a short comment above it that says what it is for. Never edit or reorder an earlier entry.
 2. Write plain SQL. A migration may hold several statements; they run in one transaction together with the `user_version` update, so a failure rolls all of it back.
 3. Remember that it runs once on every existing install, so it must work on data that is already there (use `ALTER TABLE ... ADD COLUMN ... DEFAULT`, backfill with `UPDATE`).
 4. Use the new table or column from a module through `getDb()`. If the table is part of the Brain, check `transfer.js` (export and import) and the cleanup functions in `knowledge.js` and `memory.js` (`clear()` in `knowledge.js` deletes from `knowledge`, `mentions` and `knowledge_chunk`).

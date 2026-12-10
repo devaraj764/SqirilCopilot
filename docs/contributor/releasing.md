@@ -27,7 +27,7 @@ Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core` and `ws`. 
 
 ## Versions
 
-- `package.json` `version` is the product version. `bin/sqiril-copilot.js` prints it (`-v`) and `core/lib/update.js` compares it with npm's.
+- `package.json` `version` is the product version. `bin/sqiril-copilot.js` prints it (`-v`) and `core/lib/base/update.js` compares it with npm's.
 - `extension/manifest.json` has its own `version` (0.0.1 now). It is not tied to the package version. The Setup page shows it (`ext.info`).
 - `mcp-server.js` reports a hard-coded server version `0.1.0` to MCP clients. Nothing updates it when the package version changes.
 
@@ -43,7 +43,7 @@ After an upgrade the folder contents change but Chrome does not notice. The user
 
 ## The update check
 
-`core/lib/update.js`:
+`core/lib/base/update.js`:
 
 - `check()` asks `https://registry.npmjs.org/sqiril-copilot/latest` (the package name from `package.json`) with a 10 second timeout.
 - HTTP 404 gives status `none` (not published, or no such package). Any other failure gives status `error`.

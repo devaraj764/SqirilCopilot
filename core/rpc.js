@@ -4,38 +4,38 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { shotsDir } from "./lib/tools.js";
-import * as settings from "./lib/settings.js";
-import * as chats from "./lib/chats.js";
-import * as myfiles from "./lib/myfiles.js";
-import * as connectors from "./lib/connectors.js";
-import * as activity from "./lib/activity.js";
-import * as schedule from "./lib/schedule.js";
-import * as flowrun from "./lib/flowrun.js";
-import * as models from "./lib/models.js";
-import { summary as usageSummary, reset as usageReset } from "./lib/usage.js";
-import { PROVIDERS } from "./lib/cli-agent.js";
-import { resolveCommand, envFor } from "./lib/bin.js";
-import { pathReady } from "./lib/shell-path.js";
-import * as mem from "./lib/memory.js";
-import * as kb from "./lib/knowledge.js";
-import * as emb from "./lib/embed.js";
-import * as siteKnowledge from "./lib/site-packs.js";
-import * as permissions from "./lib/permissions.js";
-import * as webProjects from "./lib/web-projects.js";
-import * as siteOwner from "./lib/site-owner.js";
-import { iconFor, hostOf } from "./lib/favicons.js";
-import * as watch from "./lib/watch.js";
-import * as recorder from "./lib/recorder.js";
-import { tidy, enrichPage } from "./lib/learn.js";
-import { ask } from "./lib/llm.js";
+import { shotsDir } from "./lib/agent/tools.js";
+import * as settings from "./lib/base/settings.js";
+import * as chats from "./lib/base/chats.js";
+import * as myfiles from "./lib/brain/myfiles.js";
+import * as connectors from "./lib/sites/connectors.js";
+import * as activity from "./lib/base/activity.js";
+import * as schedule from "./lib/sites/schedule.js";
+import * as flowrun from "./lib/sites/flowrun.js";
+import * as models from "./lib/agent/models.js";
+import { summary as usageSummary, reset as usageReset } from "./lib/base/usage.js";
+import { PROVIDERS } from "./lib/agent/cli-agent.js";
+import { resolveCommand, envFor } from "./lib/base/bin.js";
+import { pathReady } from "./lib/base/shell-path.js";
+import * as mem from "./lib/brain/memory.js";
+import * as kb from "./lib/brain/knowledge.js";
+import * as emb from "./lib/brain/embed.js";
+import * as siteKnowledge from "./lib/sites/site-packs.js";
+import * as permissions from "./lib/safety/permissions.js";
+import * as webProjects from "./lib/sites/web-projects.js";
+import * as siteOwner from "./lib/sites/site-owner.js";
+import { iconFor, hostOf } from "./lib/browser/favicons.js";
+import * as watch from "./lib/sites/watch.js";
+import * as recorder from "./lib/browser/recorder.js";
+import { tidy, enrichPage } from "./lib/brain/learn.js";
+import { ask } from "./lib/agent/llm.js";
 import { runHealth } from "./health.js";
-import { installAgent } from "./lib/agent-install.js";
-import { lastRecalled } from "./lib/agent.js";
-import * as skill from "./lib/skill.js";
-import * as transfer from "./lib/transfer.js";
-import * as problems from "./lib/problems.js";
-import * as update from "./lib/update.js";
+import { installAgent } from "./lib/agent/agent-install.js";
+import { lastRecalled } from "./lib/agent/agent.js";
+import * as skill from "./lib/agent/skill.js";
+import * as transfer from "./lib/brain/transfer.js";
+import * as problems from "./lib/base/problems.js";
+import * as update from "./lib/base/update.js";
 
 const SEL_LANGS = ["English", "Hindi", "Telugu", "Tamil", "Spanish", "French", "German", "Japanese", "Chinese", "Arabic"];
 const tryIt = (f) => { try { const r = f(); return { ok: true, ...(r && typeof r === "object" ? r : { id: r }) }; } catch (e) { return { ok: false, error: e.message }; } };
@@ -134,13 +134,13 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     }),
     "agent:install": (id) => installAgent(id),
     // Start at login (the same entries as `sqiril-copilot autostart on|off`), and showing the extension folder for Load unpacked.
-    "service:get": async () => { const sv = await import("./lib/service.js"); return { autostart: sv.autostartState(), background: !!process.env.SQIRIL_BACKGROUND, npx: sv.fromNpx(), platform: process.platform }; },
+    "service:get": async () => { const sv = await import("./lib/base/service.js"); return { autostart: sv.autostartState(), background: !!process.env.SQIRIL_BACKGROUND, npx: sv.fromNpx(), platform: process.platform }; },
     "service:autostart": async (on) => {
-      const sv = await import("./lib/service.js");
+      const sv = await import("./lib/base/service.js");
       try { const note = on ? await sv.autostartOn(port, { fromCore: true }) : ((await sv.autostartOff({ fromCore: true })), "It will not start at login any more."); return { ok: true, note, autostart: sv.autostartState() }; }
       catch (e) { return { ok: false, error: String(e.message || e), autostart: sv.autostartState() }; }
     },
-    "service:showExtension": async () => { const sv = await import("./lib/service.js"); return { ok: sv.showFolder(process.env.SQIRIL_EXTENSION_DIR || sv.HOME + "/extension") }; },
+    "service:showExtension": async () => { const sv = await import("./lib/base/service.js"); return { ok: sv.showFolder(process.env.SQIRIL_EXTENSION_DIR || sv.HOME + "/extension") }; },
     // memory graph (Brain)
     "mem:entities": () => mem.entities(),
     "mem:entity": (id) => mem.entityDetail(id),

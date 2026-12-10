@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { riskOf, riskOfLabel, secretField, defang } from '../core/lib/action-guard.js';
+import { riskOf, riskOfLabel, secretField, defang } from '../core/lib/safety/action-guard.js';
 
 test('buttons that commit something are risky', () => {
   assert.equal(riskOfLabel('Pay now'), 'spend money');

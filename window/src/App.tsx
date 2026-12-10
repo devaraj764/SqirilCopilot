@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
 import { ArrowUpCircle, HeartPulse, Rocket, Plug, Activity, BarChart3, Bot, Brain, FlaskConical, KeyRound, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
@@ -6,22 +6,26 @@ import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
 import { Logo, Wordmark } from "@/components/logo"
 import { Overview } from "@/components/overview"
-import { ChatsPage } from "@/components/chats-page"
-import { ActivityPage } from "@/components/activity-page"
-import { KnowledgePanel } from "@/components/knowledge-panel"
-import { SiteKnowledgePage } from "@/components/site-packs-page"
-import { ConnectorsPage } from "@/components/connectors-page"
-import { WebTestingPage } from "@/components/web-testing-page"
-import { MyFilesSection } from "@/components/my-files-page"
-import { SettingsPanel } from "@/components/settings-panel"
-import { UsagePanel } from "@/components/usage-panel"
-import { SetupPage, HealthPage, AgentsTab } from "@/components/setup-page"
-import { MaintenancePanel } from "@/components/maintenance-panel"
 import { PageShell } from "@/components/page-shell"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
+
+// Each page is its own chunk, loaded when it is first opened; the overview (the landing page) stays in the main bundle.
+const lazyPage = <T extends string>(load: () => Promise<Record<T, React.ComponentType<any>>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })))
+const ChatsPage = lazyPage(() => import("@/components/chats-page"), "ChatsPage")
+const ActivityPage = lazyPage(() => import("@/components/activity-page"), "ActivityPage")
+const KnowledgePanel = lazyPage(() => import("@/components/knowledge-panel"), "KnowledgePanel")
+const SiteKnowledgePage = lazyPage(() => import("@/components/site-packs-page"), "SiteKnowledgePage")
+const ConnectorsPage = lazyPage(() => import("@/components/connectors-page"), "ConnectorsPage")
+const WebTestingPage = lazyPage(() => import("@/components/web-testing-page"), "WebTestingPage")
+const MyFilesSection = lazyPage(() => import("@/components/my-files-page"), "MyFilesSection")
+const SettingsPanel = lazyPage(() => import("@/components/settings-panel"), "SettingsPanel")
+const UsagePanel = lazyPage(() => import("@/components/usage-panel"), "UsagePanel")
+const MaintenancePanel = lazyPage(() => import("@/components/maintenance-panel"), "MaintenancePanel")
+const setup = () => import("@/components/setup-page")
+const SetupPage = lazyPage(setup, "SetupPage"), HealthPage = lazyPage(setup, "HealthPage"), AgentsTab = lazyPage(setup, "AgentsTab")
 
 type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "settings"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
@@ -95,6 +99,7 @@ export default function App() {
       </aside>
 
       <main className="aurora min-w-0 flex-1 overflow-auto">
+      <Suspense fallback={null}>
         {page === "overview" && <Overview go={(p) => go(p as Page)} />}
         {page === "chats" && <ChatsPage />}
         {page === "activity" && <ActivityPage />}
@@ -109,6 +114,7 @@ export default function App() {
         {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}
         {page === "settings" && <SettingsPanel onClose={() => go("overview")} onSaved={() => {}} onDirty={() => {}} />}
+      </Suspense>
       </main>
     </div>
   )

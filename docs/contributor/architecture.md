@@ -76,9 +76,9 @@ On connect the core sends `{ type: "status", extension: boolean }`, and again wh
 
 ## Core and coding agents
 
-`core/lib/cli-agent.js` runs one task. In order:
+`core/lib/agent/cli-agent.js` runs one task. In order:
 
-1. `startMcpServer(...)` from `core/lib/mcp-server.js` starts an HTTP server for this run only, on `127.0.0.1` with a random port and a random bearer token.
+1. `startMcpServer(...)` from `core/lib/agent/mcp-server.js` starts an HTTP server for this run only, on `127.0.0.1` with a random port and a random bearer token.
 2. It writes the agent's MCP config, with the token placed where it is not on the command line:
    - Claude Code: a temporary `mcp.json` (mode 0600 and locked with `lockFile`), plus flags `--tools ''` (no built-in tools), `--strict-mcp-config` and `--allowedTools mcp__sqiril__*`.
    - Codex: the token in the environment variable `SQIRIL_MCP_TOKEN`, flags `-s read-only` and `default_tools_approval_mode="approve"` for the `sqiril` server only.
@@ -88,7 +88,7 @@ On connect the core sends `{ type: "status", extension: boolean }`, and again wh
 4. It spawns the CLI (`bin.js` resolves the command on every OS, including npm `.cmd` wrappers on Windows) and reads its JSON output line by line. Each agent has its own parser inside `runCli`. Text becomes chat events: `thinking`, `usage`, `final`, `error`.
 5. In a `finally` block it closes the MCP server and deletes the temporary folder.
 
-The MCP server handles `POST /mcp` only. The AI's tool calls arrive there and go to `runTool` in `core/lib/tools.js` (or `runTestTool` in `webtest.js` for test tools). Those call the page tools, which call the extension.
+The MCP server handles `POST /mcp` only. The AI's tool calls arrive there and go to `runTool` in `core/lib/agent/tools.js` (or `runTestTool` in `webtest.js` for test tools). Those call the page tools, which call the extension.
 
 A second MCP server, for outside agents the user connects themselves, is started by `server.js` when the setting `allowExternal` is on. It uses port `SQIRIL_MCP_PORT || PORT + 1` (17872 by default, a random port if that one is taken) and the pairing token as its secret, and it runs in development mode, which hides tools that touch personal data. See [Security model](security.md) and [MCP tools](https://devaraj764.github.io/sqiril-copilot-site/developer/mcp-tools/).
 
@@ -97,13 +97,13 @@ A second MCP server, for outside agents the user connects themselves, is started
 Sqiril does not run its own model loop. The loop is inside the coding agent: it reads the snapshot, calls a tool through MCP, gets a fresh snapshot, and repeats until it answers. What Sqiril owns is everything around it.
 
 - `core/agent-run.js`: `createRunner({ callExt, broadcast })`. Its `run(goal, history, agentId)` is what the chat calls (RPC channel `agent:run`). It checks that no task is already running, finds the tab the user is looking at (`tabs.useActive`), calls `runCli`, forwards events to every window as `agent:event`, releases the debugger when done (`debug.release`), and then starts background learning (`afterRun` in `learn.js`). `runTask` is a variant for site tests, with no learning.
-- `core/lib/agent.js`: the system prompt (`SYSTEM`), `cleanHistory` and `historyBlock` for earlier turns, and `recallFor`, which asks the Brain for what is relevant and tells the chat which memories were used.
-- `core/lib/agents.js`: the four agents (General, Research, Work, Teach). Each has a persona text added to the system prompt and a `deny` list of tools it cannot use. The deny list is enforced in `mcp-server.js`: the tool is not listed to the AI, and a call to it is refused.
-- `core/lib/approvals.js`: questions the agent asks the user, answered from any window or the side panel. The first answer wins.
+- `core/lib/agent/agent.js`: the system prompt (`SYSTEM`), `cleanHistory` and `historyBlock` for earlier turns, and `recallFor`, which asks the Brain for what is relevant and tells the chat which memories were used.
+- `core/lib/agent/agents.js`: the four agents (General, Research, Work, Teach). Each has a persona text added to the system prompt and a `deny` list of tools it cannot use. The deny list is enforced in `mcp-server.js`: the tool is not listed to the AI, and a call to it is refused.
+- `core/lib/safety/approvals.js`: questions the agent asks the user, answered from any window or the side panel. The first answer wins.
 
 ## chrome-wc.js
 
-The page tools (`page-tools.js`, `input.js`, `upload.js`) were written against Electron's `WebContents`. `core/lib/chrome-wc.js` provides the small part of that interface they use, but every call goes to a real Chrome tab:
+The page tools (`page-tools.js`, `input.js`, `upload.js`) were written against Electron's `WebContents`. `core/lib/browser/chrome-wc.js` provides the small part of that interface they use, but every call goes to a real Chrome tab:
 
 - `ChromeWc` is one tab. Its `cmd(method, params)` sends a Chrome DevTools Protocol command through the extension (`cdp` method). On top of that: `executeJavaScript` (`Runtime.evaluate`), `loadURL` (`Page.navigate`), `capturePage` (`Page.captureScreenshot`), `sendInputEvent` (mapped to `Input.dispatchMouseEvent` and `Input.dispatchKeyEvent`, queued so events stay in order), frames (`Page.getFrameTree`, `Target.setAutoAttach` for frames from other sites) and an isolated script world for accessibility checks.
 - `ChromeBrowser` is the tab list. `sync()` asks the extension for tabs and keeps only those with `allowed: true`; one of them is the current tab. `newTab`, `closeTab`, `focusTab` and `readTabs` call the extension.
@@ -112,7 +112,7 @@ The page tools (`page-tools.js`, `input.js`, `upload.js`) were written against E
 
 ## Reused Browser code
 
-`core/lib/app-shim.js` stands in for Electron's `app`. Only two paths are served: `getPath('userData')` is `SQIRIL_DATA` or `~/.sqiril-copilot`, and `getPath('pictures')` is `~/Pictures`. Any other name returns the parent of the data folder.
+`core/lib/base/app-shim.js` stands in for Electron's `app`. Only two paths are served: `getPath('userData')` is `SQIRIL_DATA` or `~/.sqiril-copilot`, and `getPath('pictures')` is `~/Pictures`. Any other name returns the parent of the data folder.
 
 Files that came from the Browser, such as `learn.js`, `site-packs.js`, `webtest.js` and `tools.js`, import this shim instead of Electron. If you add a module that needs a path, import `app` from `./app-shim.js` and call `app.getPath('userData')`.
 

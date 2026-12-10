@@ -20,9 +20,9 @@ Legend: [x] done and tested, [~] built but not fully tested, [ ] not started.
 - [ ] Window can close while the core keeps running; tray icon to reopen
 
 ## 2. Chat that does real work
-- [x] Move the agent runner (claude, codex, agy, opencode CLIs) into the core (`core/lib/cli-agent.js`, `core/agent-run.js`; tested with Claude Code)
-- [x] Move the MCP tool server into the core (`core/lib/mcp-server.js`, `tools.js`)
-- [~] Page tools run on the extension through Chrome's debugger (`core/lib/chrome-wc.js`); tested against headless Chrome with a stand-in extension, not yet the real extension. Frames (same-site and cross-site), the markdown test runner (`webtest.js`: device emulation, faked responses, accessibility, visual checks), background watchers and reminders are ported and tested the same way
+- [x] Move the agent runner (claude, codex, agy, opencode CLIs) into the core (`core/lib/agent/cli-agent.js`, `core/agent-run.js`; tested with Claude Code)
+- [x] Move the MCP tool server into the core (`core/lib/agent/mcp-server.js`, `tools.js`)
+- [~] Page tools run on the extension through Chrome's debugger (`core/lib/browser/chrome-wc.js`); tested against headless Chrome with a stand-in extension, not yet the real extension. Frames (same-site and cross-site), the markdown test runner (`webtest.js`: device emulation, faked responses, accessibility, visual checks), background watchers and reminders are ported and tested the same way
 - [ ] Chat history, sessions and attachments stored by the core
 - [ ] Approvals: one pending approval shows in the window and the side panel, and closes in both when answered
 - [ ] Attachments: window keeps native file dialogs; side panel uploads bytes (no real file path in a web page)

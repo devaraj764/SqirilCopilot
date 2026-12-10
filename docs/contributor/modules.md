@@ -2,6 +2,8 @@
 
 One line per file, taken from the header comment at the top of each file. The code is the source of truth: if a header and the code disagree, trust the code (for example, `knowledge.js` still says its search uses reciprocal rank fusion, but it now fuses scores; see [Hybrid Brain internals](hybrid-brain-internals.md)).
 
+Every file in `core/lib/` sits in a folder named for what it does: `base/` (data, settings, platform), `agent/`, `safety/` (approvals and permissions), `browser/`, `brain/`, `sites/`, `testing/`. The tables below name files without their folder.
+
 ## Top level
 
 | File | Purpose |
@@ -22,7 +24,7 @@ One line per file, taken from the header comment at the top of each file. The co
 | `core/agent-run.js` | Runs one Copilot task: starts the chosen agent CLI with Sqiril's tool server and forwards chat events and approvals |
 | `core/health.js` | Health checks for the Health page: what works, what does not, and what to do about it |
 
-## core/lib/: agents and tools
+## core/lib/agent/ and core/lib/safety/: agents, tools and approvals
 
 | File | Purpose |
 |---|---|
@@ -43,7 +45,7 @@ One line per file, taken from the header comment at the top of each file. The co
 | `bin.js` | Finds an agent CLI so it can be started on any OS, including npm `.cmd` wrappers on Windows |
 | `shell-path.js` | Gives the core the same PATH as the user's terminal on macOS and Linux |
 
-## core/lib/: browser control
+## core/lib/browser/: browser control
 
 | File | Purpose |
 |---|---|
@@ -58,7 +60,7 @@ One line per file, taken from the header comment at the top of each file. The co
 | `recorder-steps.js` | What a recording is made of: events to steps, and steps to text |
 | `activity.js` | A log of what the copilot did in the browser, one JSON line each |
 
-## core/lib/: the Brain
+## core/lib/brain/, core/lib/base/: the Brain and the stores under it
 
 | File | Purpose |
 |---|---|
@@ -76,10 +78,11 @@ One line per file, taken from the header comment at the top of each file. The co
 | `usage.js` | Token and cost tracking, kept per day in `sqiril.db` |
 | `settings.js` | Settings, stored in `sqiril.db` |
 
-## core/lib/: sites, flows and connectors
+## core/lib/sites/: sites, flows and connectors
 
 | File | Purpose |
 |---|---|
+| `site-shared.js`, `site-os.js`, `site-bandit.js`, `site-shortcuts.js` | Pieces split out of site-packs.js: folder keys and thresholds, OS and URL-pattern helpers, the random draws for choosing between flows, and learning shortcut templates from visited addresses |
 | `site-packs.js` | Site knowledge: one folder per website with a guide, tips, flows and shortcuts |
 | `site-owner.js` | Knowledge a website publishes about itself at `/.well-known/sqiril.json`, read when the Copilot works on that site |
 | `site-file.js` | The format of that published file, built from a project's `.sqiril` folder after its tests pass |
@@ -92,7 +95,7 @@ One line per file, taken from the header comment at the top of each file. The co
 | `watch-check.js` | The part of watchers with no I/O: reading a number out of text and deciding whether to notify |
 | `schedule.js` | Recurring tasks the user asked for; Sqiril only reminds, the user starts the task |
 
-## core/lib/: testing
+## core/lib/testing/: testing
 
 | File | Purpose |
 |---|---|
@@ -103,7 +106,7 @@ One line per file, taken from the header comment at the top of each file. The co
 | `project.js` | The `.sqiril` folder in a developer's project: site file, guide, flows and tests |
 | `web-projects.js` | The local web projects Sqiril knows about, and what their `.sqiril` folders hold |
 
-## core/lib/: support
+## core/lib/base/: support
 
 | File | Purpose |
 |---|---|

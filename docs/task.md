@@ -4,18 +4,25 @@ Found while reviewing the code after the permissions work. `docs/tasks.md` stays
 [x] done and checked, [ ] not done, with the reason.
 
 ## Done
-- [x] Permission kinds defined in one place: `core/lib/permission-kinds.js`. `permissions.js`, `settings.js` and the `manage_permissions` tool text read it, so adding a kind is one edit.
-- [x] Tests for the safety code: `npm test` (`test/permissions.test.mjs`, `test/action-guard.test.mjs`), 12 tests, run in a temporary data folder.
+- [x] Permission kinds defined in one place: `core/lib/safety/permission-kinds.js`. `permissions.js`, `settings.js` and the `manage_permissions` tool text read it, so adding a kind is one edit.
+- [x] Tests for the safety code: `npm test` (`test/permissions.test.mjs`, `test/action-guard.test.mjs`), run in a temporary data folder.
 - [x] `docs/contributor/modules.md`, `security.md` and `contributing.md` list `permissions.js`, `permission-kinds.js`, `api-discovery.js` and the test command.
 - [x] `docs/tasks.md`: sensitive-action approval and the prompt-injection guard marked done; unit tests marked partly done.
 
+- [x] Committed (the permissions work, together with the earlier edits that were mixed into the same files).
+- [x] `core/lib/` grouped into `base/`, `agent/`, `safety/`, `browser/`, `brain/`, `sites/`, `testing/`. Every import was rewritten by script and checked (no unresolved import or undefined name in `core/`, `bin/`, `scripts/`, `test/`; every module loads). The three path lookups that depend on depth (`update.js`, `service.js`, connector guides) were fixed by hand. Docs updated.
+- [x] `site-packs.js` 1,484 -> 1,330 lines: folder keys, OS and URL-pattern helpers, the flow-choice random draws and the shortcut rules moved to `site-shared.js`, `site-os.js`, `site-bandit.js`, `site-shortcuts.js`. Its exports are unchanged. 7 new tests cover them (19 in all).
+- [x] Lazy-loading core modules: measured and dropped (whole core loads in about 0.2 s and 75 MB; embeddings already run in a worker).
+- [x] Permission read cache: not needed at this rate; dropped.
+
 ## Not done, and why
-- [ ] **Commit.** Nothing is committed. Your earlier edits and the permissions work are mixed inside the same files (`tools.js`, `action-guard.js`, `agent.js`, `cli-agent.js`, `mcp-server.js`, `page-tools.js`), and I can't split a file by hunk here, so one commit is the honest option.
-- [ ] **Split `core/lib/site-packs.js` (1,484 lines).** Its parts share private state (`rows()`, `read()`, the `reads`/`used` lists and the `changed` callback), so a split needs a shared-state module first, and the file has no tests to catch a slip. Do it after tests exist for it. The seams: shortcuts, flow choice (the bandit), file management.
-- [ ] **Split `chat-panel.tsx` (886 lines) and `knowledge-panel.tsx` (768).** UI work I can't see: the build lock is held by your `vite build --watch`.
-- [ ] **Group `core/lib/` (55 files) into folders.** It rewrites every import in the core and the docs for no change in behaviour. Worth doing as its own commit.
-- [ ] **Lazy-load heavy core modules.** Measured: importing the whole core costs about 0.2 s and 75 MB, and embeddings already run in a worker, so there is little to gain.
-- [ ] **Split the UI bundle by page.** Not measured; the build is locked. Measure first with `vite build` after the watcher is stopped.
-- [ ] **Cache the permission read.** Not needed yet; settings are read from SQLite per check, which is cheap at the current rate.
-- [ ] **Look at the new UI.** Approval buttons and the Permissions tab are only checked by typecheck and the logic tests.
+- [ ] **Rest of `site-packs.js` (1,330 lines).** What is left shares private state (`rows()`, `read()`, the `reads`/`used` lists, the `changed` callback) and depends on each other (flows, tips, learning, file management). Splitting it further needs a shared-state module, and the tests only cover the pure parts so far.
+- [ ] **Look at the UI.** The approval buttons, the Permissions tab, the split chat and knowledge panels and the lazy-loaded pages are checked by typecheck and a successful build only. Open each page once.
+- [ ] **Side-panel bundle size** was not measured.
 - [ ] **Open items in `docs/tasks.md`** that need real hardware or a Google account: the Gmail test, reconnect after restart, Electron shell, installers.
+
+## UI status (window/)
+- [x] `chat-panel.tsx` 886 -> 578 lines; its parts are in `window/src/components/chat/` (types, rich, approval-card, work, reply, pickers). No behaviour change.
+- [x] `knowledge-panel.tsx` 768 -> 307 lines; its parts are in `window/src/components/knowledge/` (shared, relations, cards, entity-view, tasks).
+- [x] Pages are lazy-loaded in `window/src/App.tsx` (React.lazy + Suspense, one chunk per page; the overview stays in the main bundle). Main JS bundle 879,715 -> 315,640 bytes (measured from the `vite build --watch` output). Typecheck passes.
+- [ ] Not looked at in a browser: the split is checked by typecheck and a successful build only. Open each page once to confirm nothing is blank while its chunk loads.

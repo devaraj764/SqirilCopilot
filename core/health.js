@@ -4,9 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app } from "./lib/app-shim.js";
-import { getDb, dbPath } from "./lib/db.js";
-import * as settings from "./lib/settings.js";
+import { app } from "./lib/base/app-shim.js";
+import { getDb, dbPath } from "./lib/base/db.js";
+import * as settings from "./lib/base/settings.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const EXTENSION_DIR = process.env.SQIRIL_EXTENSION_DIR || path.join(HERE, "..", "extension");

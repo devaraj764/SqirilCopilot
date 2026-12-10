@@ -8,12 +8,12 @@
 |---|---|
 | `bin/sqiril-copilot.js` | When the first argument is `test`, rewrites `process.argv` and imports `bin/sqiril-test.mjs`. It starts no core |
 | `bin/sqiril-test.mjs` | The command-line runner. Reads test files, calls the core, prints results, writes reports, publishes |
-| `core/lib/test-md.js` | The markdown parser (`parseTestMd`), the sentence list (`GRAMMAR`), `expandFlows`, devices |
-| `core/lib/webtest.js` | The step engine (`runTest`), the test tools for MCP (`TEST_TOOLS`, `runTestTool`) |
-| `core/lib/visual-diff.js` | `compareBitmaps`, tolerance parsing, screenshot names |
-| `core/lib/png.js` | PNG decode and encode, and resize, with no image library |
-| `core/lib/site-file.js` | `buildSiteFile`, used by `--publish` |
-| `core/lib/project.js` | Finds and reads the `.sqiril` folder |
+| `core/lib/testing/test-md.js` | The markdown parser (`parseTestMd`), the sentence list (`GRAMMAR`), `expandFlows`, devices |
+| `core/lib/testing/webtest.js` | The step engine (`runTest`), the test tools for MCP (`TEST_TOOLS`, `runTestTool`) |
+| `core/lib/browser/visual-diff.js` | `compareBitmaps`, tolerance parsing, screenshot names |
+| `core/lib/browser/png.js` | PNG decode and encode, and resize, with no image library |
+| `core/lib/sites/site-file.js` | `buildSiteFile`, used by `--publish` |
+| `core/lib/sites/project.js` | Finds and reads the `.sqiril` folder |
 
 ## What happens on a run
 
@@ -102,4 +102,4 @@ The runner writes the result to `<folder>/.well-known/sqiril.json`. The folder m
 
 ## Testing the runner itself
 
-There are no automated tests for any of this in the repository. `core/lib/test-md.js` and `site-file.js` are written as plain modules with no Electron or Chrome imports so that they can be tested on their own; `docs/tasks.md` notes that scratch tests exist outside the repository.
+There are no automated tests for any of this in the repository. `core/lib/testing/test-md.js` and `site-file.js` are written as plain modules with no Electron or Chrome imports so that they can be tested on their own; `docs/tasks.md` notes that scratch tests exist outside the repository.

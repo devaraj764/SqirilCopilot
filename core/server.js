@@ -12,11 +12,11 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createRunner } from "./agent-run.js";
 import { createRpc } from "./rpc.js";
-import * as watch from "./lib/watch.js";
-import * as settings from "./lib/settings.js";
-import { startMcpServer } from "./lib/mcp-server.js";
-import { lockFile } from "./lib/private-file.js";
-import * as schedule from "./lib/schedule.js";
+import * as watch from "./lib/sites/watch.js";
+import * as settings from "./lib/base/settings.js";
+import { startMcpServer } from "./lib/agent/mcp-server.js";
+import { lockFile } from "./lib/base/private-file.js";
+import * as schedule from "./lib/sites/schedule.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
 export const MCP_PORT = Number(process.env.SQIRIL_MCP_PORT || PORT + 1); // for outside agents, when the user turns it on

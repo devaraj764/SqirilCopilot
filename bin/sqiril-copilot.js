@@ -111,7 +111,7 @@ if (cmd && !COMMANDS.has(cmd)) {
   console.error(`Unknown command: ${cmd}\nRun sqiril-copilot --help to see the commands.`);
   process.exit(2);
 }
-const svc = await import("../core/lib/service.js");
+const svc = await import("../core/lib/base/service.js");
 const portArg = () => Number(process.env.SQIRIL_PORT || 17871);
 const tokenNow = async () => { try { return (await import("../core/server.js")).loadToken(); } catch { return ""; } };
 
@@ -184,7 +184,7 @@ Stop it with: sqiril-copilot stop${svc.autostartState().startsWith("on") ? "" : 
 }
 
 const { start, PORT } = await import("../core/server.js");
-(await import("../core/lib/problems.js")).install(); // keep a short, private list of the core's own crashes
+(await import("../core/lib/base/problems.js")).install(); // keep a short, private list of the core's own crashes
 const port = Number(process.env.SQIRIL_PORT || PORT);
 const first = !fs.existsSync(SEEN) || args[0] === "setup";
 const page = first ? "/setup?tab=guide" : "/";

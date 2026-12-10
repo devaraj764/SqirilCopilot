@@ -1,18 +1,18 @@
 // Runs one Copilot task: starts the chosen agent CLI (Claude Code, Codex...) with Sqiril's tool server, whose page tools
 // act on Chrome through the extension. Chat events go to the UIs; approval questions wait for an answer from any UI.
 import crypto from "node:crypto";
-import { afterRun, rateRunDown } from "./lib/learn.js";
-import * as siteKnowledge from "./lib/site-packs.js";
-import { feed as devFeed } from "./lib/webtest.js";
-import { PageTools } from "./lib/page-tools.js";
-import { ChromeBrowser } from "./lib/chrome-wc.js";
-import { runCli, PROVIDERS } from "./lib/cli-agent.js";
-import { agentDeny, agentPrompt, AGENTS } from "./lib/agents.js";
-import * as approvals from "./lib/approvals.js";
-import * as settings from "./lib/settings.js";
-import { cleanHistory } from "./lib/agent.js";
-import { record, clean } from "./lib/usage.js";
-import { pushNote, clearNotes, stopTools, resumeTools } from "./lib/tools.js";
+import { afterRun, rateRunDown } from "./lib/brain/learn.js";
+import * as siteKnowledge from "./lib/sites/site-packs.js";
+import { feed as devFeed } from "./lib/testing/webtest.js";
+import { PageTools } from "./lib/browser/page-tools.js";
+import { ChromeBrowser } from "./lib/browser/chrome-wc.js";
+import { runCli, PROVIDERS } from "./lib/agent/cli-agent.js";
+import { agentDeny, agentPrompt, AGENTS } from "./lib/agent/agents.js";
+import * as approvals from "./lib/safety/approvals.js";
+import * as settings from "./lib/base/settings.js";
+import { cleanHistory } from "./lib/agent/agent.js";
+import { record, clean } from "./lib/base/usage.js";
+import { pushNote, clearNotes, stopTools, resumeTools } from "./lib/agent/tools.js";
 
 /** The page tools, with the allowed-tabs list and tab address refreshed before each read (Chrome answers asynchronously). */
 class CopilotPage extends PageTools {
