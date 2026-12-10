@@ -1,5 +1,6 @@
 // Settings, stored in sqiril.db (see db.js). Sqiril holds no AI keys: it runs the agent CLIs the user already signed in to.
 import crypto from 'node:crypto';
+import { KINDS as PERMISSION_KINDS } from './permission-kinds.js';
 import { getDb } from './db.js';
 import { cleanApiUrl } from './api-agent.js';
 
@@ -21,7 +22,10 @@ export const validSearchUrl = (u) => { try { const s = String(u); return s.lengt
 /** The web address that searches for this text with your chosen engine. */
 export const searchUrlFor = (text) => { const t = load().searchUrl; return (validSearchUrl(t) ? t : DEFAULTS.searchUrl).replace(/%s/g, encodeURIComponent(String(text))); };
 
-export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
+export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], permissions: [], models: {}, webProjects: [], onboarded: false };
+// "kind|scope" as written by permissions.js; the kinds come from permission-kinds.js (which has no imports, unlike permissions.js)
+const PERM_KINDS = Object.fromEntries(Object.entries(PERMISSION_KINDS).filter(([, v]) => !v.strict).map(([k, v]) => [k, v.scope === 'all' ? 'a' : v.scope === 'connector' ? 'c' : 's']));
+const validPermission = (e) => { if (typeof e !== 'string') return false; const [k, s, extra] = e.split('|'); return extra === undefined && k in PERM_KINDS && (PERM_KINDS[k] === 'a' ? s === '*' : /^[a-z0-9][a-z0-9._-]{0,120}$/.test(s || '')); };
 const SECRET_KEYS = ['externalToken', 'apiKeyEnc', 'apiKey']; // stored too, but never shown to the UI
 
 function readAll() {
@@ -86,6 +90,7 @@ export async function save(patch) {
   next.terminalMode = next.terminalMode === 'auto' ? 'auto' : 'ask';
   next.commandRules = Array.isArray(next.commandRules) ? [...new Set(next.commandRules.filter((r) => typeof r === 'string' && /^[\w.+-]+( [\w-]+)?$/.test(r)))].slice(0, 200) : [];
 
+  next.permissions = Array.isArray(next.permissions) ? [...new Set(next.permissions.filter(validPermission))].slice(0, 500) : [];
   next.webProjects = Array.isArray(next.webProjects) ? next.webProjects.filter((p) => p && typeof p.path === 'string' && p.path).map((p) => ({ path: p.path, via: ['agent', 'manual', 'pack'].includes(p.via) ? p.via : 'manual', added: Number(p.added) || 0, seen: Number(p.seen) || 0 })).slice(-30) : [];
   next.models = Object.fromEntries(Object.entries(next.models && typeof next.models === 'object' ? next.models : {}).filter(([k, v]) => ['claude-code', 'codex', 'antigravity', 'opencode', 'gemini'].includes(k) && typeof v === 'string' && /^[A-Za-z0-9][\w.:/\[\]-]{0,79}$/.test(v)));
 

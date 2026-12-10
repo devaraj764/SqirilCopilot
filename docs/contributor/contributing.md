@@ -35,7 +35,7 @@ All in `package.json`:
 
 `npm run typecheck` checks `window/src` only (`tsconfig.json` has `"include": ["window/src"]`). The core and the extension are plain JavaScript with no type checking.
 
-There is no `test` script, no test runner and no linter or formatter config in the repository. Do not describe changes as "covered by tests".
+`npm test` runs the Node test runner over `test/*.test.mjs`. It covers permissions, approvals and the action guard only; each test file runs in a temporary `SQIRIL_DATA` folder (`test/helpers.mjs`), so it never touches your real data. Nothing else has tests, and there is no linter or formatter config. Do not describe other changes as "covered by tests".
 
 ### A separate data folder
 

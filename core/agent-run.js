@@ -12,7 +12,7 @@ import * as approvals from "./lib/approvals.js";
 import * as settings from "./lib/settings.js";
 import { cleanHistory } from "./lib/agent.js";
 import { record, clean } from "./lib/usage.js";
-import { pushNote, clearNotes } from "./lib/tools.js";
+import { pushNote, clearNotes, stopTools, resumeTools } from "./lib/tools.js";
 
 /** The page tools, with the allowed-tabs list and tab address refreshed before each read (Chrome answers asynchronously). */
 class CopilotPage extends PageTools {
@@ -65,7 +65,7 @@ export function createRunner({ callExt, broadcast }) {
         if (start) { if (browser.current == null) await browser.newTab(start); else await page.navigate(start); await page.waitForLoad(); }
         await runCli({ provider, model: cfg.models?.[provider], goal, history: [], page, emit, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)) });
       } catch (e) { error = error || String(e.message || e); }
-      finally { current = null; callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
+      finally { current = null; resumeTools(); callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
       let url = '', text = '';
       try { await browser.sync(); url = page.wc.getURL(); text = (await page.pageText(page.wc).catch(() => ({ text: '' }))).text || ''; } catch { /* no tab */ }
       return { answer, error, flows: siteKnowledge.flowsRead(), url, text };
@@ -81,7 +81,7 @@ export function createRunner({ callExt, broadcast }) {
     busy: () => !!current,
     answer: (id, decision) => approvals.answer(id, decision),
     reply: (id, text) => approvals.reply(id, text),
-    stop() { current?.ctrl.abort(); approvals.cancelAll(); },
+    stop() { if (current) stopTools(); current?.ctrl.abort(); approvals.cancelAll(); },
     note: (t) => { if (typeof t === "string") pushNote(t); },
     async run(goal0, rawHistory, agentId = "general") {
       if (current) throw new Error("A task is already running");
@@ -121,6 +121,7 @@ export function createRunner({ callExt, broadcast }) {
         emit("error", ctrl.signal.aborted ? "Stopped." : String(e.message || e));
       } finally {
         current = null;
+        resumeTools();
         callExt("debug.release").catch(() => {}); // lets Chrome hide its "debugging this browser" bar
         const rated = ok && !ctrl.signal.aborted && !page.sawPrivate ? siteKnowledge.learnedFlowsOf(siteKnowledge.flowsUsed()) : [];
         if (rated.length) { lastRun = { usedFlows: rated, goal, trace: [...(page.trace || [])] }; send({ kind: "rateable" }); }

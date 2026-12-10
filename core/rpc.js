@@ -21,6 +21,7 @@ import * as mem from "./lib/memory.js";
 import * as kb from "./lib/knowledge.js";
 import * as emb from "./lib/embed.js";
 import * as siteKnowledge from "./lib/site-packs.js";
+import * as permissions from "./lib/permissions.js";
 import * as webProjects from "./lib/web-projects.js";
 import * as siteOwner from "./lib/site-owner.js";
 import { iconFor, hostOf } from "./lib/favicons.js";
@@ -67,6 +68,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
   const askChat = (a) => { callExt("chat.ask", a).catch(() => push("chat:ask", a)); };
   // Same, but says how it went: "opened" (the panel is showing it), "badge" (Chrome needs a click on the toolbar icon), "offline" (the extension is not connected).
   const askChatStatus = async (a) => { try { const r = await callExt("chat.ask", a); return r && r.opened ? "opened" : "badge"; } catch { return "offline"; } };
+  permissions.setOnChange(() => push("permissions:changed"));
   recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
   recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
@@ -247,6 +249,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:suggestionDismiss": (p, name) => { try { siteKnowledge.dismissSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:flowRestore": (p, name) => { try { siteKnowledge.restoreFlow(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:flowEnable": (p, name, on) => { try { siteKnowledge.setFlowEnabled(String(p), String(name), !!on); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    "permissions:list": (site) => ({ kinds: permissions.kinds(), grants: permissions.list(site ? String(site) : "") }),
+    "permissions:set": async (kind, scope, how) => { try { if (how === "ask") await permissions.revoke(String(kind), String(scope)); else if (!(await permissions.grant(String(kind), String(scope), how === "session" ? "session" : "always"))) throw new Error("Unknown permission."); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:enable": (p, on) => { siteKnowledge.setEnabled(String(p), !!on); push("packs:changed"); },
     "packs:recordings": (p) => { try { const x = siteKnowledge.list().find((k) => k.path === String(p)); if (!x) return []; const res = x.matches.map((g) => siteKnowledge.globToRe(g)); return recorder.listRecordings().filter((r) => res.some((re) => re.test(String(r.start || "")) || re.test(String(r.start || "").replace(/\/?$/, "/")))); } catch { return []; } },
     "packs:recordingFlow": (p, name) => { try { const r = recorder.loadRecording(String(name)); if (!r) return { ok: false, error: "That recording is gone." }; packOf(p); const f = siteKnowledge.flowFromRecording(r, recorder.describe); push("packs:changed"); return { ok: true, name: f.name }; } catch (e) { return fail(e); } },

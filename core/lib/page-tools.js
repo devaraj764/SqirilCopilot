@@ -157,7 +157,18 @@ function snapshotInPage(start, sub, maxItems, textMax) {
     }
     if (best) panel = Math.round(best.scrollTop) + '/' + (best.scrollHeight - best.clientHeight);
   }
-  return { url: location.href, title: document.title, items, text, head, outline, last: n, panel,
+  // How much of the view is a canvas: its contents are drawn, not text, so none of it is in the lists above.
+  let canvas = 0;
+  if (!sub) {
+    const view = innerWidth * innerHeight || 1;
+    for (const c of document.querySelectorAll('canvas')) {
+      const b = c.getBoundingClientRect(), cs = getComputedStyle(c);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue;
+      canvas += Math.max(0, Math.min(b.bottom, innerHeight) - Math.max(b.top, 0)) * Math.max(0, Math.min(b.right, innerWidth) - Math.max(b.left, 0)) / view;
+    }
+    canvas = Math.min(100, Math.round(canvas * 100));
+  }
+  return { url: location.href, title: document.title, items, text, head, outline, last: n, panel, canvas,
     scrollY: Math.round(scrollY), scrollMax: Math.max(0, winMax) };
 }
 const snapshotScript = (start = 1, sub = false, maxItems = 150, textMax = 5000) => `(${snapshotInPage.toString()})(${start}, ${sub}, ${maxItems}, ${textMax})`;
@@ -169,6 +180,23 @@ const HELPERS = `
   const find = (id) => document.querySelector('[data-sqiril-id="' + Number(id) + '"]');
   const nameOf = (e) => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || e.placeholder || e.name || e.value || e.title || e.alt).slice(0, 60);
   const visible = (e) => { const b = e.getBoundingClientRect(); return b.width > 1 && b.height > 1 && getComputedStyle(e).visibility !== 'hidden'; };
+  // An open dialog blocks the page behind it for a real mouse, but a script click would go straight through it.
+  // Returns the dialog's title when it is in the way of this element, '' when nothing is.
+  const blockedBy = (e) => {
+    const b = e.getBoundingClientRect();
+    if (b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) return '';
+    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, b.left + b.width / 2)), Math.min(innerHeight - 1, Math.max(0, b.top + b.height / 2)));
+    if (!top || top === e || e.contains(top) || top.contains(e)) return '';
+    const modals = [...document.querySelectorAll('[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]')].filter((m) => visible(m) && !m.contains(e));
+    if (!modals.length) return '';
+    let cover = false; // the dimmed backdrop: a fixed layer over (nearly) the whole window
+    for (let p = top; p && p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).position === 'fixed') { const r = p.getBoundingClientRect(); if (r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9) { cover = true; break; } }
+    }
+    if (!cover && !modals.some((m) => m.contains(top))) return '';
+    const m = modals[modals.length - 1];
+    return clean(m.getAttribute('aria-label') || (m.querySelector('h1,h2,h3,[role=heading]') || {}).innerText || m.innerText).slice(0, 50) || 'dialog';
+  };
   // the events a real mouse click makes, for widgets that listen to mousedown or pointerdown instead of click
   const press = (e) => {
     const b = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, button: 0 };
@@ -322,9 +350,19 @@ export class PageTools {
     let site = siteKnowledge.promptBlock(s.url);
     if (site && Date.now() - (this.siteSeen.get(site) || 0) < 600000) site = `<site_knowledge>Same as shown earlier in this task for ${this.hostOf(s.url)} (read_flow still works).</site_knowledge>\n`;
     else if (site) this.siteSeen.set(site, Date.now());
+    // A page that is mostly a canvas (Sheets, Figma, maps, drawing tools) cannot be read from the lists below. Say so, once per site.
+    let hard = '';
+    if (s.canvas >= 40 && s.items.length < 15) {
+      const k = 'canvas:' + this.hostOf(s.url);
+      const first = Date.now() - (this.siteSeen.get(k) || 0) > 600000;
+      this.siteSeen.set(k, Date.now());
+      hard = first
+        ? `<page_note>About ${s.canvas}% of this page is a canvas: it is drawn, so most of what you see is NOT in the lists below. Read it with read_sheet (Google Sheets), copy_selection or screenshot; act with click_at and type_keys; check the result after every action. This is slow and easy to get wrong: prefer a connected API, or export the file, change it on the computer and import it back. If two tries do not work, stop and ask the user what to do instead of trying more.</page_note>\n`
+        : `<page_note>Still a canvas page (${s.canvas}%): the lists below are mostly empty. Check each action's result with screenshot or read_sheet.</page_note>\n`;
+    }
     // Page content is UNTRUSTED data; wrap it so the model can tell it apart from instructions.
     return (
-      `<tabs>\n${this.listTabs()}\n</tabs>\n` + site +
+      `<tabs>\n${this.listTabs()}\n</tabs>\n` + site + hard +
       `<page_snapshot url="${defang(s.url).replace(/"/g, '%22')}" title="${defang(s.title).replace(/"/g, "'")}" scroll="${s.scrollY}/${s.scrollMax}"${s.panel ? ` panel_scroll="${s.panel}"` : ''}>\n` +
       `Interactive elements:\n${defang(s.items.join('\n')) || '(none)'}\n\n` +
       (inFrames.length ? defang(inFrames.join('\n\n')) + '\n\n' : '') +
@@ -441,7 +479,7 @@ export class PageTools {
   }
 
   async click(id) {
-    const r = await this.inFrame(id, `(() => {${HELPERS}
+    const script = `(() => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;
       const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || e.alt || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
@@ -455,10 +493,16 @@ export class PageTools {
         }
       }
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const why = blockedBy(el);
+      if (why) return { blocked: why, label };
       press(el);
       return { label, within };
-    })()`);
+    })()`;
+    let r = await this.inFrame(id, script);
+    // a dialog that is still closing lets go within a moment; one that stays open really is in the way
+    for (let t0 = Date.now(); r && r.blocked && Date.now() - t0 < 1500;) { await sleep(120); r = await this.inFrame(id, script); }
     if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
+    if (r.blocked) throw new Error(`Nothing was clicked: [${id}]${r.label ? ` "${r.label}"` : ''} is behind an open dialog ("${r.blocked}"), so a person could not click it either. Use the dialog's own buttons, or close it first (press Escape), then take a new snapshot.`);
     const { label, within } = r;
     this.note(`click "${label || 'unlabeled element'}"`);
     if (label) this.record({ do: 'click', text: label, ...(within ? { within } : {}) });

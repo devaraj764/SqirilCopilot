@@ -23,6 +23,7 @@ import { pathReady } from './shell-path.js';
 import { lockFile } from './private-file.js';
 import { defang } from './action-guard.js';
 import * as siteKnowledge from './site-packs.js';
+import * as apiDiscovery from './api-discovery.js';
 import { load as loadSettings } from './settings.js';
 const run = (cmd, args) => new Promise((resolve) => { let r; try { r = resolveCommand(cmd, args); } catch { return resolve(false); } execFile(r.cmd, r.args, { timeout: 15000, env: envFor(r) }, (err, out) => resolve(!err)); });
 const AGY_SERVER = 'sqiril-browser'; // Antigravity has no per-run MCP flag, so the server is added for the run and removed after
@@ -101,11 +102,21 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
     }
   } catch (e) { console.log(`[flow] lookup failed: ${e.message}`); }
   console.log(flowMeta ? `[flow] using "${flowMeta.name}" on ${flowMeta.host}` : flow ? '' : '[flow] no saved flow fits this request');
+  // A connected API for this site is worth knowing before the first click. Local lookups only: no network, no delay.
+  let apiNote = '';
+  try {
+    const h = apiDiscovery.hostOf(page.hostOf(url)); // '' for localhost, addresses and non-sites
+    const k = h ? apiDiscovery.knownFor(h) : null;
+    const c = h ? apiDiscovery.cached(h) : null;
+    if (k?.connected) apiNote = `\n\n<site_api>${k.name} is connected (id "${k.id}"): use api_request with connector "${k.id}" instead of the website where it can do the job.</site_api>`;
+    else if (c?.found?.length) apiNote = `\n\n<site_api>An earlier look found public API material for ${h} (${c.found.map((f) => f.kind).join(', ')}). Call find_api for the details if the task could use it; it answers from its saved copy.</site_api>`;
+    else if (!c && h && !flowHere) apiNote = `\n\n<site_api>Not checked yet: call find_api for ${h} in the same reply as your first page action.</site_api>`;
+  } catch { /* no hint */ }
   stage('tabs + flow');
   let first = '';
   if ((provider === 'claude-code' || provider === 'codex' || provider === 'api') && (flowHere || aboutThisPage(goal, url))) { try { first = await page.snapshot(); } catch { /* no readable page: the AI calls snapshot */ } }
   stage('page read');
-  const tail = `Goal (the user's latest message): ${goal}${flow}\n\n${first
+  const tail = `Goal (the user's latest message): ${goal}${flow}${apiNote}\n\n${first
     ? `This is the current page, read just now (the same as the snapshot tool returns), so act on it directly; only call snapshot again if you need a fresh look without acting:\n${first}`
     : `${tabs ? `Open tabs (* = active), titles and addresses only:\n<tabs>\n${tabs}\n</tabs>\n` : ''}The current page has NOT been read. Decide from the goal and the address: call snapshot only if the goal needs what is on this page; if it is about another site, navigate there directly; if it needs no web page (a question you can answer, memory, files, a connector), do not touch the browser.`}`;
   const prompt = ON_COMMAND_LINE.has(provider) ? fitCommandLine(`${SYS}\n\n${NO_SHELL}\n\n`, history, memory, tail, emit, PROVIDERS[provider].name) : `${historyBlock(history)}${memory}${tail}`;
@@ -177,12 +188,19 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   try {
    for (let attempt = 0; attempt < 2; attempt++) {
     let retry = false;
+    if (signal.aborted) { emit('status', 'Stopped.'); return; } // Stop was pressed while the run was being set up: do not start the agent at all
     await new Promise((resolve) => {
       const r0 = resolveCommand(cmd, args);
       const t0 = Date.now(); let firstOut = 0;
       const child = spawn(r0.cmd, r0.args, { cwd: work, env: envFor(r0, env), stdio: ['pipe', 'pipe', 'pipe'] });
-      const stop = () => killTree(child); // on Windows the whole tree, or the agent's own children keep running
+      const stop = () => {
+        killTree(child); // on Windows the whole tree, or the agent's own children keep running
+        // an agent that is busy may not act on the polite request: make sure it is gone after a few seconds
+        const t = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) killTree(child, { signal: 'SIGKILL' }); }, 3000);
+        child.once('close', () => clearTimeout(t));
+      };
       signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
       let sawFinal = false, stderr = '';
       const oc = { text: '', err: '' };
       const gm = { text: '' };

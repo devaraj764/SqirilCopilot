@@ -16,6 +16,7 @@ export interface PublicSettings {
   models: Partial<Record<Provider, string>>
   terminalMode: 'ask' | 'auto'
   commandRules: string[]
+  permissions: string[]
   homepage: string
   searchUrl: string
   searchName: string
@@ -244,6 +245,9 @@ export interface SqirilApi {
   packsFileDelete(path: string, file: string): Promise<{ ok: boolean; error?: string }>
   packsFileRename(path: string, file: string, to: string): Promise<{ ok: boolean; error?: string }>
   packsTest(path: string): Promise<{ ok: boolean; error?: string; results?: PackTestResult[] }>
+  permissionsList(site?: string): Promise<{ kinds: PermissionKind[]; grants: PermissionGrant[] }>
+  permissionsSet(kind: string, scope: string, how: "always" | "session" | "ask"): Promise<{ ok: boolean; error?: string }>
+  onPermissionsChanged(cb: () => void): () => void
   onPacksChanged(cb: () => void): () => void
   onPackTestProgress(cb: (p: { done: number; total: number }) => void): () => void
   extList(): Promise<{ path: string; id: string; name: string; version: string; description: string; ok: boolean }[]>
@@ -314,6 +318,9 @@ export type ShortcutInfo = { url: string; description: string; status: string; s
 /** What Sqiril knows about one site (a folder in site-packs/). */
 export type SiteGuide = { host: string; name: string; flows: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }
 export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; flows: string[]; flowInfo: FlowInfo[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string; fileFlows: string[] }
+
+export type PermissionKind = { kind: string; label: string; hint: string; scope: "site" | "connector" | "all"; strict?: boolean }
+export type PermissionGrant = { kind: string; scope: string; how: "always" | "session" }
 
 export type PackTestResult = { name: string; pass: boolean; checks: { label: string; ok: boolean }[]; answer: string; flows: string[] }
 

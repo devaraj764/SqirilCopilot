@@ -37,10 +37,10 @@ Legend: [x] done and tested, [~] built but not fully tested, [ ] not started.
 - [ ] Stable extension ID (set a key in the manifest) so native messaging can use it later
 
 ## 3. Safety
-- [ ] Approval before sensitive actions (send, post, delete, pay), same rules as SqirilBrowser
+- [x] Approval before sensitive actions (send, post, delete, pay), same rules as SqirilBrowser (`action-guard.js`, `approvals.js`); remembered per site or for the session through `permissions.js`, spending always asks
 - [ ] Separate Chrome profile option for the agent, so main sessions are out of reach
 - [ ] Action log (what the agent did, on which tab, when)
-- [ ] Prompt-injection guard: page text is data, never instructions
+- [x] Prompt-injection guard: page text is data, never instructions (`defang` in `action-guard.js`)
 - [ ] Pairing token rotation, and a "revoke extension" button
 - [ ] Decide on native messaging as a stronger link than localhost
 
@@ -52,7 +52,7 @@ Legend: [x] done and tested, [~] built but not fully tested, [ ] not started.
 - [ ] Decide on a Chrome Web Store listing later, or stay with Developer mode
 
 ## 5. Quality
-- [ ] Unit tests for core routing and token checks (a scratch version exists outside the repo)
+- [~] Unit tests: `npm test` runs `test/*.test.mjs` (permissions, approvals, action-guard). Core routing and token checks are still only in a scratch version outside the repo
 - [ ] End-to-end test: Chrome, extension, core, local test page (a scratch version exists outside the repo)
 - [ ] Memory measurement: core idle, window open, window closed
 - [ ] Docs: user guide, contributor guide, security notes

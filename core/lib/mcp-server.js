@@ -20,7 +20,7 @@ const readBody = (req) => new Promise((resolve, reject) => {
 
 // In development mode a coding agent only gets the browser and test tools: nothing that reads or writes the user's
 // personal memory, saved pages, other tabs, schedules or terminal.
-const DEV_BLOCKED = new Set(['list_connectors', 'connect_service', 'connector_guide', 'api_request', 'remember', 'search_knowledge', 'read_knowledge', 'save_page', 'save_data', 'save_document', 'read_tabs', 'schedule_task', 'watch_page', 'flow_progress', 'flow_report', 'run_command']);
+const DEV_BLOCKED = new Set(['manage_permissions', 'find_api', 'list_connectors', 'connect_service', 'connector_guide', 'api_request', 'remember', 'search_knowledge', 'read_knowledge', 'save_page', 'save_data', 'save_document', 'read_tabs', 'schedule_task', 'watch_page', 'flow_progress', 'flow_report', 'run_command']);
 
 // Only offered in development mode: lets a test runner or agent close the browser it started when it is done.
 const QUIT_TOOL = { name: 'quit_browser', description: 'Close Sqiril Browser (development mode only). Use it when the tests are finished and you started the browser yourself.', inputSchema: { type: 'object', properties: {} } };

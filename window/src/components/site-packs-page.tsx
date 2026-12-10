@@ -5,9 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { PackIcon, Switch } from "@/components/pack-icon"
 import { core } from "@/lib/core"
-import type { FlowInfo, PackTestResult, ShortcutInfo, SitePack } from "@/env"
+import type { FlowInfo, PackTestResult, PermissionGrant, PermissionKind, ShortcutInfo, SitePack } from "@/env"
 
-type Tab = "overview" | "flows" | "recordings" | "shortcuts" | "tests" | "files"
+type Tab = "overview" | "flows" | "recordings" | "shortcuts" | "permissions" | "tests" | "files"
 type FileRow = { path: string; size: number; editable: boolean }
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
@@ -15,6 +15,7 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "flows", label: "Flows", hint: "Step-by-step ways to do a task here. Sqiril writes one after a task it thinks you will repeat, and checks it by using it." },
   { id: "recordings", label: "Recordings", hint: "Tasks you showed Sqiril once on this site with /record in the side panel. Turn one into a flow to test and publish it. Passwords are never recorded." },
   { id: "shortcuts", label: "Shortcuts", hint: "Addresses that open a result directly, like a search page, so Sqiril does not have to click through." },
+  { id: "permissions", label: "Permissions", hint: "What Sqiril may do on this site without asking you each time. Switch one off to be asked again. You can also just tell the Copilot: \"always allow uploads here\" or \"ask me before spending money again\"." },
   { id: "tests", label: "Tests", hint: "Check that the flows still work on the real site." },
   { id: "files", label: "Files (advanced)", hint: "The raw files of this site's folder. Most people never need this tab." },
 ]
@@ -202,6 +203,7 @@ export function SiteKnowledgePage() {
               {tab === "flows" && <Flows key={cur.path} x={cur} flash={flash} />}
               {tab === "recordings" && <Recordings key={cur.path} x={cur} flash={flash} onFlows={() => setTab("flows")} />}
               {tab === "shortcuts" && <Shortcuts x={cur} flash={flash} />}
+              {tab === "permissions" && <Permissions key={cur.path} x={cur} flash={flash} />}
               {tab === "tests" && <Tests x={cur} results={res[cur.path]} testing={testing === cur.path} prog={prog} onRun={() => runTests(cur.path)} onFiles={() => setTab("files")} />}
               {tab === "files" && <Files key={cur.path} x={cur} flash={flash} />}
             </>
@@ -380,6 +382,52 @@ function Recordings({ x, flash, onFlows }: { x: SitePack; flash: Flash; onFlows:
         </div>
       ))}
       {!rows.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No recordings for this site yet. In the side panel, type /record and a task, do it once on this site, then press Done.</p>}
+    </section>
+  )
+}
+
+// What Sqiril may do here without asking. "Always" is saved; "this session" lasts until Sqiril is closed. Both can be switched back to asking.
+function Permissions({ x, flash }: { x: SitePack; flash: Flash }) {
+  const [data, setData] = useState<{ kinds: PermissionKind[]; grants: PermissionGrant[] } | null>(null)
+  const load = useCallback(() => { window.sqiril.permissionsList().then(setData) }, [])
+  useEffect(() => { load(); return window.sqiril.onPermissionsChanged(load) }, [load])
+  if (!data) return null
+  const host = x.host
+  const how = (kind: string, scope: string) => data.grants.find((g) => g.kind === kind && g.scope === scope)?.how
+  const set = async (kind: string, scope: string, h: "always" | "session" | "ask") => { const r = await window.sqiril.permissionsSet(kind, scope, h); if (!r.ok) flash(r.error || "Could not change the permission.", true); else load() }
+  const row = (k: PermissionKind, scope: string) => {
+    const h = how(k.kind, scope)
+    return (
+      <div key={k.kind + scope} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
+        <div className="min-w-0 flex-1"><p className="font-medium">{k.label}</p><p className="text-xs text-muted-foreground">{k.hint}</p></div>
+        {h === "session" && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">this session only</span>}
+        {k.strict
+          ? <span className="text-xs text-muted-foreground">Always asks</span>
+          : <><Switch on={!!h} label={`${k.label}: ${h ? "allowed" : "ask me"}`} onChange={(v) => set(k.kind, scope, v ? "always" : "ask")} /><span className="w-16 text-xs text-muted-foreground">{h ? "Allowed" : "Ask me"}</span></>}
+      </div>
+    )
+  }
+  const siteKinds = data.kinds.filter((k) => k.scope === "site"), allKinds = data.kinds.filter((k) => k.scope === "all")
+  const services = data.grants.filter((g) => data.kinds.find((k) => k.kind === g.kind)?.scope === "connector")
+  const label = (kind: string) => data.kinds.find((k) => k.kind === kind)?.label ?? kind
+  return (
+    <section className="grid gap-5">
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">On {host || x.name}</p>
+        {host ? siteKinds.map((k) => row(k, host)) : <p className="text-xs text-muted-foreground">This pack is not tied to one site, so there is nothing to allow here.</p>}
+        <p className="text-xs text-muted-foreground">Sqiril never types passwords or card details, whatever is switched on. Anything not listed here is still asked every time. The approval card in the chat has the same choices: "Allow for this session" and "Always allow".</p>
+      </div>
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">Everywhere</p>
+        {allKinds.map((k) => row(k, "*"))}
+        {services.map((g) => (
+          <div key={g.kind + g.scope} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
+            <div className="min-w-0 flex-1"><p className="font-medium">{label(g.kind)}: {g.scope}</p></div>
+            {g.how === "session" && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">this session only</span>}
+            <Button variant="outline" size="sm" onClick={() => set(g.kind, g.scope, "ask")}>Ask me again</Button>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }

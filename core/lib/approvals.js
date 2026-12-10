@@ -3,6 +3,7 @@
 // answers can be remembered so the user is not asked every time. Unattended runs never reach this: they pass a confirm that denies.
 import crypto from 'node:crypto';
 import * as settings from './settings.js';
+import * as permissions from './permissions.js';
 
 const TIMEOUT_MS = 5 * 60 * 1000;
 const pending = new Map(); // id -> { resolve, timer, key }
@@ -24,7 +25,10 @@ function preapproved(command) {
 
 /**
  * Ask the user in the chat. `send` posts an event to the chat panel. Returns true if the action may go ahead.
- * opts.command: set for terminal commands (enables the saved-permission choices); otherwise it is a plain Allow/Deny question.
+ * opts.command: set for terminal commands (enables the saved-permission choices).
+ * opts.perm: { kind, scope } for anything else that can be allowed again later (see permissions.js): a permission the user already gave
+ * answers without asking, and the card offers "Allow for this session" and "Always allow" for that kind on that site.
+ * Without either it is a plain Allow/Deny question.
  */
 export async function ask(send, action, opts = {}) {
   const command = opts.command ? String(opts.command) : '';
@@ -32,15 +36,20 @@ export async function ask(send, action, opts = {}) {
     const ok = preapproved(command);
     if (ok) { send({ kind: 'status', text: `Ran with your saved permission: ${command.slice(0, 120)}` }); return true; }
   }
+  const perm = !command && !opts.question && opts.perm && permissions.KINDS[opts.perm.kind] && !permissions.isStrict(opts.perm.kind) ? { kind: opts.perm.kind, scope: permissions.scopeOf(opts.perm.kind, opts.perm.scope) } : null;
+  if (perm?.scope) {
+    const how = permissions.allowedHow(perm.kind, perm.scope);
+    if (how) { send({ kind: 'status', text: `Allowed by your ${how === 'always' ? 'saved' : 'session'} permission (${permissions.KINDS[perm.kind].label}${perm.scope === '*' ? '' : ', ' + perm.scope}): ${String(action).slice(0, 140)}` }); return true; }
+  }
   const id = crypto.randomUUID();
   const key = command ? commandKey(command) : '';
   const risky = command ? isRisky(command) : false;
   return new Promise((resolve) => {
     const finish = (allow, why, value = allow) => { clearTimeout(entry.timer); pending.delete(id); send({ kind: 'approval-done', text: JSON.stringify({ id, decision: why }) }); resolve(value); };
-    const entry = { finish, key, command, timer: setTimeout(() => finish(false, 'expired'), TIMEOUT_MS) };
+    const entry = { finish, key, command, perm: perm?.scope ? perm : null, timer: setTimeout(() => finish(false, 'expired'), TIMEOUT_MS) };
     pending.set(id, entry);
     if (opts.question) { entry.question = true; entry.secret = !!opts.secret; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, secret: !!opts.secret, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
-    send({ kind: 'approval', text: JSON.stringify({ id, action, command, key, risky, canRemember: !!key && !risky, canAll: !risky, preview: opts.preview ? String(opts.preview).slice(0, 3000) : '' }) });
+    send({ kind: 'approval', text: JSON.stringify({ id, action, command, key, risky, canRemember: !!key && !risky, canAll: !risky, perm: entry.perm ? { ...entry.perm, label: permissions.KINDS[perm.kind].label } : undefined, preview: opts.preview ? String(opts.preview).slice(0, 3000) : '' }) });
   });
 }
 
@@ -48,10 +57,11 @@ export async function ask(send, action, opts = {}) {
 export async function answer(id, decision) {
   const e = pending.get(id);
   if (!e) return;
-  if (decision === 'always' && e.key && !isRisky(e.command)) {
+  if (e.perm && (decision === 'always' || decision === 'session')) await permissions.grant(e.perm.kind, e.perm.scope, decision);
+  else if (decision === 'always' && e.key && !isRisky(e.command)) {
     const next = [...new Set([...rules(), e.key])].slice(-200);
     await settings.save({ commandRules: next });
-  } else if (decision === 'session') allowAllThisSession = true;
+  } else if (decision === 'session' && e.command) allowAllThisSession = true;
   e.finish(decision !== 'deny', decision === 'deny' ? 'deny' : decision);
 }
 
@@ -66,4 +76,4 @@ export function reply(id, text) {
 /** A run was stopped: anything still waiting is denied. */
 export function cancelAll() { for (const e of [...pending.values()]) e.finish(false, 'expired'); }
 
-export const resetSession = () => { allowAllThisSession = false; };
+export const resetSession = () => { allowAllThisSession = false; permissions.resetSession(); };

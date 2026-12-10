@@ -13,7 +13,7 @@ import { Tip } from "@/components/ui/tooltip"
 import { Ctx } from "@/components/ui/context-menu"
 
 type Msg = { kind: "user" | "assistant" | "action" | "thinking" | "status" | "error" | "approval"; text: string }
-type Approval = { id: string; action: string; command: string; key: string; risky: boolean; canRemember: boolean; canAll: boolean; preview?: string; question?: boolean; secret?: boolean; multiple?: boolean; options?: string[]; decision?: string }
+type Approval = { perm?: { kind: string; scope: string; label: string }; id: string; action: string; command: string; key: string; risky: boolean; canRemember: boolean; canAll: boolean; preview?: string; question?: boolean; secret?: boolean; multiple?: boolean; options?: string[]; decision?: string }
 const parseApproval = (t: string): Approval | null => { try { return JSON.parse(t) } catch { return null } }
 type Step = { kind: "thinking" | "action" | "status" | "approval"; text: string }
 type Item =
@@ -105,6 +105,8 @@ function ApprovalCard({ a, onAnswer, onReply }: { a: Approval; onAnswer: (id: st
           <button type="button" className={cn(btn, "border-primary bg-primary text-primary-foreground hover:opacity-90")} onClick={() => onAnswer(a.id, "once")}><Check className="mr-1 inline size-3" />Allow once</button>
           {a.canRemember && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "always")}>Always allow <code className="font-mono">{a.key}</code></button>}
           {a.canAll && a.command && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "session")}>Allow all this session</button>}
+          {a.perm && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "session")} title="Until Sqiril is closed">Allow for this session{a.perm.scope !== "*" ? ` on ${a.perm.scope}` : ""}</button>}
+          {a.perm && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "always")} title="Change it any time in Site packs, under Permissions, or ask the Copilot">Always allow{a.perm.scope !== "*" ? ` on ${a.perm.scope}` : ""}</button>}
           <button type="button" className={cn(btn, "hover:bg-destructive/10 hover:text-destructive")} onClick={() => onAnswer(a.id, "deny")}><X className="mr-1 inline size-3" />Deny</button>
         </div>
       )}

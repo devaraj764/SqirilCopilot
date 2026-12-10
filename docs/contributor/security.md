@@ -161,3 +161,15 @@ Each entry keeps a message of at most 300 characters and at most 8 stack lines. 
 - Secrets at rest are protected by file permissions only.
 - The debugger permission and `<all_urls>` give the extension wide reach once a tab is allowed.
 - There are no automated tests in the repository for any of this.
+
+## Standing permissions (permissions.js, approvals.js)
+
+Approval cards for risky clicks, file uploads, connector calls, watchers, reminders, API lookups and `confirm_with_user` offer "Allow once", "Allow for this session" and "Always allow", and "Deny". A grant is one kind of action on one scope: a site (exact host, `www.` ignored, so `mail.google.com` does not cover `google.com`), a connector id, or everywhere for watch, reminder and lookup.
+
+- The kinds live in one table, `permission-kinds.js`; permissions.js, settings.js and the `manage_permissions` tool all read it. Add a kind there and nowhere else.
+- "Always" is saved in the `permissions` setting as `kind|scope`; settings.js drops entries that do not parse. "Session" is memory only.
+- Terminal commands keep their own rules (`commandRules`, `command-rules.js`). "Allow for this session" on any other card cannot switch on the terminal's allow-all.
+- Passwords and card fields are not permissions: `secretField` refuses them regardless of any grant.
+- The Permissions tab of a site pack and the `manage_permissions` tool change grants. Switching back to asking needs no approval. Granting through the tool always shows a plain Allow/Deny card with no remember choice, so a permission is never given by an earlier permission. The tool is hidden from outside agents (`DEV_BLOCKED`), and the system prompt says to use it only when the user's own message asks.
+- Spending money is strict: `spend` is `strict` in `KINDS`, so it is never saved or granted for a session, the card has no remember buttons, `allowedHow` ignores any stored entry, and settings.js drops it. Every Pay press is asked.
+- Limit: any other grant is only as safe as the site. A hostile page on an allowed site can steer the Copilot into the actions allowed there (send, post, delete).

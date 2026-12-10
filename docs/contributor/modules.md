@@ -36,6 +36,9 @@ One line per file, taken from the header comment at the top of each file. The co
 | `skill.js` | The "sqiril-browser" skill text for coding agents, and its installation into the agent's skills folder |
 | `llm.js` | A one-shot text question to the chosen AI (no tools, no browsing), used for background learning |
 | `approvals.js` | Approvals for things the agent wants to do, asked inside the chat, with remembered answers |
+| `permissions.js` | Standing permissions: "allow for this session" (memory) and "always allow" (saved) per kind of action and site, and revoking them |
+| `permission-kinds.js` | The one table of permission kinds and their scope; spending money is marked strict and is never granted |
+| `api-discovery.js` | Before clicking through a site, finds a connected API or a public OpenAPI description, `llms.txt` or developer docs for it (cached, never sends a key) |
 | `command-rules.js` | Which terminal commands may be remembered and which always ask |
 | `bin.js` | Finds an agent CLI so it can be started on any OS, including npm `.cmd` wrappers on Windows |
 | `shell-path.js` | Gives the core the same PATH as the user's terminal on macOS and Linux |
