@@ -9,6 +9,7 @@
     "scripting",
     "storage",
     "sidePanel",
+    "tabGroups",
     "alarms",
     "debugger",
     "contextMenus",
@@ -40,6 +41,17 @@
       ],
       "js": [
         "selection.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "overlay.js"
       ],
       "run_at": "document_idle",
       "all_frames": false

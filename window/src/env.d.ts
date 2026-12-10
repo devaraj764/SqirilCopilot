@@ -1,6 +1,6 @@
 export interface TabInfo { id: number; title: string; url: string; active: boolean; private?: boolean; pinned?: boolean; muted?: boolean; audible?: boolean; group?: string; asleep?: boolean; split?: boolean; working?: boolean; loading?: boolean }
 export interface NavInfo { url: string; loading: boolean; canBack?: boolean; canForward?: boolean; starred?: boolean; zoom?: number; store?: { id: string; name: string; installed: boolean } | null; pack?: { name: string; flows: number; list?: { command: string; flow: string; description: string; asks: string[] }[]; commands?: { command: string; flow: string; description: string; asks: string[] }[] } | null }
-export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'rateable'; text: string }
+export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'rateable' | 'paused'; text: string }
 export interface UsageTotals { input: number; output: number; cached: number; total: number; cost: number; partial: boolean }
 export interface UsageSummary { today: UsageTotals; week: UsageTotals; month: UsageTotals; models: { provider: string; model: string; tokens: number; cost: number }[] }
 export interface ChromeProfile { dir: string; name: string; email: string; hasData: boolean }
@@ -112,6 +112,10 @@ export interface SqirilApi {
   kbDelete(id: number): Promise<void>
   kbClear(): Promise<void>
   stop(): void
+  pause(takeOver?: boolean): void
+  resume(): void
+  controlledTabs(): Promise<{ tabs: { id: number; title: string; url: string }[]; current: number | null }>
+  releaseTab(id: number): Promise<{ ok: boolean }>
   note(text: string): void
   agentModels(provider: Provider): Promise<{ id: string; name: string; note: string }[]>
   detectAgents(): Promise<Record<Provider, string | null>>
@@ -158,7 +162,7 @@ export interface SqirilApi {
   setDark(dark: boolean): void
   onOverlaySnap(cb: (dataUrl: string | null) => void): () => void
   askSqiril(text: string): void
-  openApp(name: 'settings' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
+  openApp(name: 'settings' | 'ai' | 'memory' | 'reminders' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
   shotData(name: string): Promise<string | null>
   docOpen(id: number): void
   closeSelf(): void

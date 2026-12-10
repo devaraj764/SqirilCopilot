@@ -76,6 +76,15 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "agent:run": (goal, history, agent) => { runner.run(goal, history, agent); },
     "agent:rate-down": () => runner.rateDown(),
     "agent:stop": () => runner.stop(),
+    "agent:pause": (takeOver) => runner.pause(!!takeOver),
+    "agent:resume": () => runner.resume(),
+    // The tabs Sqiril Copilot may act in. Read straight from Chrome: this must not attach the debugger.
+    "tabs:controlled": async () => {
+      if (!extConnected()) return { tabs: [], current: null };
+      const all = await callExt("tabs.list").catch(() => []);
+      return { tabs: all.filter((t) => t.allowed).map((t) => ({ id: t.id, title: t.title || "", url: t.url || "" })), current: runner.browser.current ?? null };
+    },
+    "tabs:release": async (id) => { if (!Number.isInteger(id)) return { ok: false }; await callExt("tabs.release", { tabId: id }); runner.browser.wcs.delete(id); return { ok: true }; },
     "agent:note": (t) => runner.note(t),
     "approval:reply": (id, text) => { if (typeof id === "string") runner.reply(id, typeof text === "string" ? text : ""); },
     "approval:answer": (id, decision) => { if (typeof id === "string" && ["once", "always", "session", "deny"].includes(decision)) runner.answer(id, decision); },

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { ArrowUpCircle, HeartPulse, Rocket, Plug, Activity, BarChart3, Bot, Brain, FlaskConical, KeyRound, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
+import { ArrowUpCircle, CalendarClock, Database, HeartPulse, Rocket, Plug, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
 import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
@@ -14,46 +14,48 @@ import { cn } from "@/lib/utils"
 
 // Each page is its own chunk, loaded when it is first opened; the overview (the landing page) stays in the main bundle.
 const lazyPage = <T extends string>(load: () => Promise<Record<T, React.ComponentType<any>>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })))
-const ChatsPage = lazyPage(() => import("@/components/chats-page"), "ChatsPage")
-const ActivityPage = lazyPage(() => import("@/components/activity-page"), "ActivityPage")
 const KnowledgePanel = lazyPage(() => import("@/components/knowledge-panel"), "KnowledgePanel")
 const SiteKnowledgePage = lazyPage(() => import("@/components/site-packs-page"), "SiteKnowledgePage")
 const ConnectorsPage = lazyPage(() => import("@/components/connectors-page"), "ConnectorsPage")
 const WebTestingPage = lazyPage(() => import("@/components/web-testing-page"), "WebTestingPage")
 const MyFilesSection = lazyPage(() => import("@/components/my-files-page"), "MyFilesSection")
 const SettingsPanel = lazyPage(() => import("@/components/settings-panel"), "SettingsPanel")
+const MemoryPage = lazyPage(() => import("@/components/memory-page"), "MemoryPage")
+const RemindersPage = lazyPage(() => import("@/components/reminders-page"), "RemindersPage")
 const UsagePanel = lazyPage(() => import("@/components/usage-panel"), "UsagePanel")
 const MaintenancePanel = lazyPage(() => import("@/components/maintenance-panel"), "MaintenancePanel")
 const setup = () => import("@/components/setup-page")
 const SetupPage = lazyPage(setup, "SetupPage"), HealthPage = lazyPage(setup, "HealthPage"), AgentsTab = lazyPage(setup, "AgentsTab")
 
-type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "settings"
+type Page = "overview" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "settings" | "ai" | "memory" | "reminders"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
   { label: "", items: [
     { id: "setup", label: "Get started", icon: Rocket },
   ] },
   { label: "Workspace", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "chats", label: "Chats", icon: MessageSquare },
-    { id: "activity", label: "Activity", icon: Activity },
+    { id: "reminders", label: "Reminders & watchers", icon: CalendarClock },
   ] },
   { label: "Knowledge", items: [
     { id: "brain", label: "Brain", icon: Brain },
+    { id: "memory", label: "Memory", icon: Database },
     { id: "packs", label: "Site packs", icon: Package },
     { id: "connectors", label: "Connectors", icon: KeyRound },
     { id: "webtest", label: "Web testing", icon: FlaskConical },
     { id: "files", label: "My files", icon: FolderOpen },
   ] },
   { label: "System", items: [
-    { id: "health", label: "Health", icon: HeartPulse },
+    { id: "ai", label: "Models & agents", icon: Bot },
+    { id: "health", label: "Health & activity", icon: HeartPulse },
     { id: "mcp", label: "Connect MCP", icon: Plug },
     { id: "updates", label: "Updates & data", icon: ArrowUpCircle },
     { id: "usage", label: "Usage", icon: BarChart3 },
-    { id: "settings", label: "Settings", icon: Bot },
+    { id: "settings", label: "Settings", icon: Settings2 },
   ] },
 ]
 const ALL = GROUPS.flatMap((g) => g.items)
-const fromUrl = (): Page => ALL.find((p) => p.id === segs()[0])?.id ?? "overview"
+// /activity is the Activity tab of the Health page now.
+const fromUrl = (): Page => (segs()[0] === "activity" ? "health" : ALL.find((p) => p.id === segs()[0])?.id ?? "overview")
 
 function Dot({ on }: { on: boolean }) {
   return <span className={cn("relative inline-flex size-2 rounded-full", on ? "bg-emerald-500" : "bg-muted-foreground/40")}>{on && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/60" />}</span>
@@ -101,8 +103,6 @@ export default function App() {
       <main className="aurora min-w-0 flex-1 overflow-auto">
       <Suspense fallback={null}>
         {page === "overview" && <Overview go={(p) => go(p as Page)} />}
-        {page === "chats" && <ChatsPage />}
-        {page === "activity" && <ActivityPage />}
         {page === "brain" && <KnowledgePanel />}
         {page === "packs" && <SiteKnowledgePage />}
         {page === "connectors" && <ConnectorsPage />}
@@ -113,7 +113,10 @@ export default function App() {
         {page === "mcp" && <PageShell icon={Plug} title="Connect MCP" description="Let outside coding agents use your Chrome through Sqiril Copilot."><AgentsTab /></PageShell>}
         {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}
-        {page === "settings" && <SettingsPanel onClose={() => go("overview")} onSaved={() => {}} onDirty={() => {}} />}
+        {page === "reminders" && <RemindersPage />}
+        {page === "memory" && <MemoryPage />}
+        {page === "ai" && <SettingsPanel section="ai" onClose={() => go("overview")} onSaved={() => {}} onDirty={() => {}} />}
+        {page === "settings" && <SettingsPanel section="general" onClose={() => go("overview")} onSaved={() => {}} onDirty={() => {}} />}
       </Suspense>
       </main>
     </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, ExternalLink, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
+import { Activity, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, ExternalLink, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
 import { PageShell } from "@/components/page-shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,7 +13,9 @@ import { InstallAgent } from "@/components/install-agent"
 import { HybridBrain } from "@/components/hybrid-brain"
 import { PROVIDERS, ModelApiCard, isLocalUrl } from "@/components/settings-panel"
 import { core } from "@/lib/core"
-import { navigate } from "@/lib/route"
+import { navigate, param, segs } from "@/lib/route"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ActivityView } from "@/components/activity-page"
 import { cn } from "@/lib/utils"
 
 type Check = { id: string; group: string; label: string; status: "ok" | "warn" | "fail"; detail?: string; fix?: string; muted?: boolean }
@@ -360,9 +362,19 @@ export function SetupPage() {
 /** /health: the live checks (core, Chrome, coding agent, Brain, connectors...), refreshed every 15 seconds. */
 export function HealthPage() {
   const { h, loading, run } = useHealth(15000)
+  const fromUrl = () => (param("tab") === "activity" || segs()[0] === "activity" ? "activity" : "health")
+  const [tab, setTab] = useState<"health" | "activity">(fromUrl)
+  useEffect(() => { const f = () => setTab(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
+  const pick = (t: "health" | "activity") => { setTab(t); history.replaceState(null, "", t === "health" ? "/health" : "/health?tab=activity") }
   return (
-    <PageShell icon={HeartPulse} title="Health" description="Checks that everything Sqiril Copilot needs is working, and says how to fix what is not.">
-      <HealthTab h={h} loading={loading} run={run} />
+    <PageShell icon={HeartPulse} title="Health & activity" description="Checks that everything Sqiril Copilot needs is working, and a log of what it did in your tabs.">
+      <Tabs value={tab} onValueChange={(v) => pick(v as "health" | "activity")}>
+        <TabsList variant="line" className="h-9 border-b">
+          <TabsTrigger value="health" className="px-4 text-sm"><HeartPulse className="size-4" />Health</TabsTrigger>
+          <TabsTrigger value="activity" className="px-4 text-sm"><Activity className="size-4" />Activity</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === "health" ? <HealthTab h={h} loading={loading} run={run} /> : <ActivityView />}
     </PageShell>
   )
 }

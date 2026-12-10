@@ -98,6 +98,10 @@ export const sqiril = {
   settingsChanged: () => send('settings:changed'),
   onSettingsPush: (cb) => on('settings', cb),
   stop: () => send('agent:stop'),
+  pause: (takeOver?: boolean) => send('agent:pause', !!takeOver),
+  resume: () => send('agent:resume'),
+  controlledTabs: () => invoke('tabs:controlled'),
+  releaseTab: (id: number) => invoke('tabs:release', id),
   note: (t) => send('agent:note', t),
   replyQuestion: (id, text) => send('approval:reply', id, text),
   answerApproval: (id, decision) => send('approval:answer', id, decision),
@@ -256,7 +260,7 @@ export const sqiril = {
 }
 
 // Things that were native windows or dialogs in SqirilBrowser. In Copilot the page opens in Chrome, the control panel is a web page.
-const PAGES = { welcome: "overview", overview: "overview", settings: "settings", knowledge: "brain", brain: "brain", packs: "packs", usage: "usage", files: "files", chats: "chats", activity: "activity", connectors: "connectors", webtest: "webtest", mcp: "mcp", updates: "updates", setup: "setup", health: "health" }
+const PAGES = { welcome: "overview", overview: "overview", settings: "settings", ai: "ai", models: "ai", memory: "memory", reminders: "reminders", knowledge: "brain", brain: "brain", packs: "packs", usage: "usage", files: "files", chats: "overview", activity: "health?tab=activity", connectors: "connectors", webtest: "webtest", mcp: "mcp", updates: "updates", setup: "setup", health: "health" }
 const openControl = (name) => {
   const page = PAGES[String(name).split("#")[0]] ?? "overview"
   if (location.protocol === "chrome-extension:") {

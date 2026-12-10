@@ -12,7 +12,7 @@ import * as approvals from "./lib/safety/approvals.js";
 import * as settings from "./lib/base/settings.js";
 import { cleanHistory } from "./lib/agent/agent.js";
 import { record, clean } from "./lib/base/usage.js";
-import { pushNote, clearNotes, stopTools, resumeTools } from "./lib/agent/tools.js";
+import { pushNote, clearNotes, stopTools, resumeTools, setPaused } from "./lib/agent/tools.js";
 
 /** The page tools, with the allowed-tabs list and tab address refreshed before each read (Chrome answers asynchronously). */
 class CopilotPage extends PageTools {
@@ -39,8 +39,19 @@ export function createRunner({ callExt, broadcast }) {
   const browser = new ChromeBrowser({ call: callExt });
   const page = new CopilotPage(browser);
   let current = null; // { ctrl }
+  let paused = false;
+  // What the page border and bar show: paused (you took over) beats waiting (a question or approval is open) beats working.
+  const waiting = new Map(); // approval id -> what it asks
+  const showState = () => callExt('overlay.state', paused ? { state: 'paused' } : waiting.size ? { state: 'waiting', text: [...waiting.values()].pop() } : { state: 'working' }).catch(() => {});
+  const setPause = (v) => { if (paused === v) return; paused = v; setPaused(v); send({ kind: 'paused', text: v ? '1' : '0' }); showState(); };
   // Same channel and event shape as SqirilBrowser's agent:event, so the copied chat screen works unchanged.
-  const send = (m) => broadcast({ type: 'push', ch: 'agent:event', data: { kind: m.kind, text: m.text ?? '' } });
+  const send = (m) => {
+    // A card waiting for you is the hand-off: the page bar stops animating and says what it needs.
+    if (m.kind === 'approval' || m.kind === 'approval-done') {
+      try { const a = JSON.parse(m.text); if (m.kind === 'approval') waiting.set(a.id, String(a.action || '')); else waiting.delete(a.id); showState(); } catch { /* not a card */ }
+    }
+    broadcast({ type: 'push', ch: 'agent:event', data: { kind: m.kind, text: m.text ?? '' } });
+  };
   // Approvals and questions are shown in every UI; the first answer wins (see approvals.js).
   const confirm = (question, opts = {}) => approvals.ask(send, question, opts);
 
@@ -57,6 +68,7 @@ export function createRunner({ callExt, broadcast }) {
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const ctrl = new AbortController();
       current = { ctrl };
+      callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun(); clearNotes(); siteKnowledge.resetReads();
       let answer = '', error = '';
       const emit = (kind, text) => { if (kind === 'final') answer = text; else if (kind === 'error') error = text; if (kind !== 'usage') send({ kind, text }); };
@@ -65,7 +77,7 @@ export function createRunner({ callExt, broadcast }) {
         if (start) { if (browser.current == null) await browser.newTab(start); else await page.navigate(start); await page.waitForLoad(); }
         await runCli({ provider, model: cfg.models?.[provider], goal, history: [], page, emit, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)) });
       } catch (e) { error = error || String(e.message || e); }
-      finally { current = null; resumeTools(); callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
+      finally { current = null; resumeTools(); setPause(false); waiting.clear(); callExt('overlay.run', { on: false, outcome: ctrl.signal.aborted ? 'stopped' : 'done' }).catch(() => {}); callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
       let url = '', text = '';
       try { await browser.sync(); url = page.wc.getURL(); text = (await page.pageText(page.wc).catch(() => ({ text: '' }))).text || ''; } catch { /* no tab */ }
       return { answer, error, flows: siteKnowledge.flowsRead(), url, text };
@@ -81,7 +93,12 @@ export function createRunner({ callExt, broadcast }) {
     busy: () => !!current,
     answer: (id, decision) => approvals.answer(id, decision),
     reply: (id, text) => approvals.reply(id, text),
-    stop() { if (current) stopTools(); current?.ctrl.abort(); approvals.cancelAll(); },
+    /** Hold the task before its next step. With takeOver, the controlled tab comes to the front for the user to act in it. */
+    pause(takeOver = false) { if (!current) return; setPause(true); if (takeOver) browser.focusTab().catch(() => {}); },
+    /** Carry on. The Copilot is told the page may have changed, so it looks again before acting. */
+    resume() { if (!paused) return; pushNote('The user paused you and may have used the page. Take a fresh snapshot before your next action.'); setPause(false); },
+    isPaused: () => paused,
+    stop() { if (current) stopTools(); current?.ctrl.abort(); approvals.cancelAll(); setPause(false); },
     note: (t) => { if (typeof t === "string") pushNote(t); },
     async run(goal0, rawHistory, agentId = "general") {
       if (current) throw new Error("A task is already running");
@@ -91,6 +108,7 @@ export function createRunner({ callExt, broadcast }) {
       const goal = String(goal0 || "");
       const ctrl = new AbortController();
       current = { ctrl };
+      callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun();
       clearNotes();
       siteKnowledge.resetReads();
@@ -122,6 +140,9 @@ export function createRunner({ callExt, broadcast }) {
       } finally {
         current = null;
         resumeTools();
+        setPause(false);
+        waiting.clear();
+        callExt("overlay.run", { on: false, outcome: ctrl.signal.aborted ? "stopped" : "done" }).catch(() => {});
         callExt("debug.release").catch(() => {}); // lets Chrome hide its "debugging this browser" bar
         const rated = ok && !ctrl.signal.aborted && !page.sawPrivate ? siteKnowledge.learnedFlowsOf(siteKnowledge.flowsUsed()) : [];
         if (rated.length) { lastRun = { usedFlows: rated, goal, trace: [...(page.trace || [])] }; send({ kind: "rateable" }); }

@@ -41,21 +41,23 @@ From `package.json`, `vite.config.ts`, `components.json` and `tsconfig.json`:
 | Page (path) | Component | Notes |
 |---|---|---|
 | Overview (`/`) | `overview.tsx` | Start page with links to the others |
-| Chats (`/chats`) | `chats-page.tsx` | Saved chats, search |
-| Activity (`/activity`) | `activity-page.tsx` | What the copilot did |
-| Brain (`/brain`) | `knowledge-panel.tsx` | Memory graph and archive. Contains `hybrid-brain.tsx` (the Hybrid Brain card) |
+| Activity (tab of `/health`) | `activity-page.tsx` (`ActivityView`) | What the copilot did |
+| Brain (`/brain`) | `knowledge-panel.tsx` | Memory graph and archive. |
 | Site packs (`/packs`) | `site-packs-page.tsx` | Site knowledge, with `pack-icon.tsx` |
 | Connectors (`/connectors`) | `connectors-page.tsx` | Connect services by API key |
 | Web testing (`/webtest`) | `web-testing-page.tsx` | Local web projects and their tests |
 | My files (`/files`) | `my-files-page.tsx` | `MyFilesSection`, files for uploads |
 | Get started (`/setup`) | `setup-page.tsx` (`SetupPage`) | First-run onboarding: running and start-at-login (`service:*` RPCs), extension and pairing, coding agent, Brain, connectors and MCP |
-| Health (`/health`) | `setup-page.tsx` (`HealthPage`) | Health checks from `core/health.js`, refreshed every 15 s |
+| Health & activity (`/health`) | `setup-page.tsx` (`HealthPage`, with an Activity tab) | Health checks from `core/health.js`, refreshed every 15 s |
 | Connect MCP (`/mcp`) | `AgentsTab` from `setup-page.tsx` | Copy-paste commands for outside agents. Uses `connect-agents.tsx` |
 | Updates and data (`/updates`) | `maintenance-panel.tsx` | Update check, export and import, `problem-reports.tsx` |
 | Usage (`/usage`) | `usage-panel.tsx` | Tokens and estimated cost |
-| Settings (`/settings`) | `settings-panel.tsx` | Agent choice and models, `install-agent.tsx`, `hybrid-brain.tsx` |
+| Models & agents (`/ai`) | `settings-panel.tsx` (`section="ai"`) | Agent choice and models, `install-agent.tsx` |
+| Settings (`/settings`) | `settings-panel.tsx` (`section="general"`) | What it does on web pages |
+| Memory (`/memory`) | `memory-page.tsx` | What it may learn and save, tidy up, delete all, `hybrid-brain.tsx` |
+| Reminders & watchers (`/reminders`) | `reminders-page.tsx` | Scheduled tasks and page watchers (`Scheduled` from `knowledge/tasks.tsx`) |
 
-Other components: `chat-panel.tsx` (the chat, used by the side panel only), `pairing.tsx`, `page-shell.tsx` (the title, icon and help line each page uses), `logo.tsx`, `theme-provider.tsx`.
+Other components: `chat/control-bar.tsx` (the controlled-tabs strip with Pause, Take over and Resume, above the chat box), `chat-panel.tsx` (the chat, used by the side panel only), `pairing.tsx`, `page-shell.tsx` (the title, icon and help line each page uses), `logo.tsx`, `theme-provider.tsx`.
 
 ## The RPC client
 

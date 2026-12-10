@@ -1,6 +1,6 @@
 import { navigate } from "@/lib/route"
 import { useEffect, useState } from "react"
-import { Activity, ArrowRight, BarChart3, Brain, CalendarClock, FolderOpen, KeyRound, MessageSquare, Package, PanelRight, Plug, Sparkles, Workflow } from "lucide-react"
+import { Activity, ArrowRight, BarChart3, Brain, CalendarClock, FolderOpen, KeyRound, Package, PanelRight, Plug, Sparkles, Workflow } from "lucide-react"
 import { core } from "@/lib/core"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -127,25 +127,16 @@ export function Overview({ go }: { go: (page: string) => void }) {
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={Brain} tint="orange" title="Brain" value={d?.entities} sub={d && `${d.relations} relations · ${d.keywords} keywords · ${d.saved} saved`} onClick={() => go("brain")} />
         <Stat icon={Package} tint="sky" title="Site packs" value={d?.packs} sub={d && `${d.flows} flows · ${d.shortcuts} shortcuts`} onClick={() => go("packs")} />
-        <Stat icon={CalendarClock} tint="amber" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("brain")} />
+        <Stat icon={CalendarClock} tint="amber" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("reminders")} />
         <Stat icon={FolderOpen} tint="emerald" title="My files" value={d?.files} sub={d && "ready to attach"} onClick={() => go("files")} />
         <Stat icon={BarChart3} tint="pink" title="Used today" value={u && fmtCost(u.cost, u.partial && u.cost <= 0)} sub={u && `${fmtTokens(u.input + u.output)} tokens`} onClick={() => go("usage")} />
-        <Stat icon={MessageSquare} tint="amber" title="Chats" value={d?.chatCount} sub={d && "saved conversations"} onClick={() => go("chats")} />
-        <Stat icon={Activity} tint="sky" title="Activity" value={d?.activity.length} sub={d && "recent actions"} onClick={() => go("activity")} />
+        <Stat icon={Activity} tint="sky" title="Activity" value={d?.activity.length} sub={d && "recent actions"} onClick={() => navigate("/health?tab=activity")} />
         <Stat icon={PanelRight} tint="orange" title="Chat" value="Side panel" sub="click the extension icon" onClick={() => {}} />
       </section>
 
       {/* recent */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Block title="Recent chats" action={<Button variant="ghost" size="xs" onClick={() => go("chats")}>See all</Button>}>
-          {d?.chats.length ? d.chats.map((c) => (
-            <button key={c.id} type="button" onClick={() => go("chats")} className="flex items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted">
-              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400"><MessageSquare className="size-3.5" /></span>
-              <span className="min-w-0 flex-1 truncate text-sm">{c.title}</span><span className="shrink-0 text-xs text-muted-foreground">{ago(c.updated)}</span>
-            </button>
-          )) : <p className="px-2 py-6 text-center text-xs text-muted-foreground">No chats yet. Open the side panel in Chrome and ask for something.</p>}
-        </Block>
-        <Block title="Recent activity" action={<Button variant="ghost" size="xs" onClick={() => go("activity")}>See all</Button>}>
+      <div className="grid gap-4">
+        <Block title="Recent activity" action={<Button variant="ghost" size="xs" onClick={() => navigate("/health?tab=activity")}>See all</Button>}>
           {d?.activity.length ? d.activity.map((a, i) => (
             <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-2">
               <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg", a.ok ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/12 text-amber-600 dark:text-amber-400")}><Activity className="size-3.5" /></span>

@@ -1,3 +1,4 @@
+import { ControlBar } from "@/components/chat/control-bar"
 import { LayoutDashboard, ArrowDown, ArrowUp, Paperclip, Brain, Check, ChevronRight, History, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
@@ -24,10 +25,10 @@ const INTRO: Msg = {
 const CMD_ICON: Record<string, typeof Sparkles> = { summarize: Sparkles, "explain-sitemap": MapIcon, compact: Sparkles, solo: Zap, save: Brain, brain: Brain, history: History, settings: Workflow, new: Plus, clear: Trash2, help: MessageSquare }
 
 
-const PANEL_PAGES: { id: "settings" | "brain" | "connectors" | "packs" | "files" | "usage" | "activity" | "chats" | "mcp" | "updates" | "setup" | "health" | "webtest" | "overview"; name: string }[] = [
-  { id: "settings", name: "Settings" }, { id: "brain", name: "Brain" }, { id: "connectors", name: "Connectors" }, { id: "packs", name: "Site packs" },
-  { id: "files", name: "My files" }, { id: "usage", name: "Usage" }, { id: "activity", name: "Activity" }, { id: "chats", name: "Chats" },
-  { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Get started" }, { id: "health", name: "Health" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
+const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | "connectors" | "packs" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "webtest" | "overview"; name: string }[] = [
+  { id: "settings", name: "Settings" }, { id: "ai", name: "Models & agents" }, { id: "brain", name: "Brain" }, { id: "memory", name: "Memory" }, { id: "reminders", name: "Reminders & watchers" }, { id: "connectors", name: "Connectors" }, { id: "packs", name: "Site packs" },
+  { id: "files", name: "My files" }, { id: "usage", name: "Usage" }, { id: "health", name: "Health & activity" },
+  { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Get started" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
 ]
 const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings", "agent", "status"]) // a flow command may not take these names
 export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
@@ -48,6 +49,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const [rec, setRec] = useState<{ task?: string } | null>(null) // the agent asked the user to show it something
   useEffect(() => window.sqiril.onRecording((s) => setRec(s.on ? { task: s.task } : null)), [])
   const [running, setRunning] = useState(false)
+  const [paused, setPaused] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
@@ -100,7 +102,8 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
 
   useEffect(() => {
     const off = window.sqiril.onAgent((e: AgentEvent) => {
-      if (e.kind === "done") { setRunning(false); return }
+      if (e.kind === "paused") { setPaused(e.text === "1"); return }
+      if (e.kind === "done") { setRunning(false); setPaused(false); return }
       if (e.kind === "rateable") { setRateable(true); return }
       if (e.kind === "usage") {
         try { const u = JSON.parse(e.text); setUsage((t) => ({ tokens: t.tokens + u.input + u.output + u.cacheRead + u.cacheWrite, sent: t.sent + u.input + u.cacheRead + u.cacheWrite, out: t.out + u.output, cost: t.cost + (u.cost ?? 0), unpriced: t.unpriced || u.cost == null })) } catch { /* ignore */ }
@@ -188,8 +191,8 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       start(a ? `/explain-sitemap ${a}` : "/explain-sitemap", task, historyOf())
     } },
     // Settings you can reach from the chat. These are commands you type: the Copilot (the AI) has no tool for settings.
-    { name: "settings", hint: "/settings [page]: open the control panel (settings, brain, connectors, packs, files, usage, activity, chats, mcp, updates, setup, health)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
-      const want = a.trim().toLowerCase().replace(/^site ?packs?$/, "packs").replace(/^(web ?testing|tests?)$/, "webtest").replace(/^(my )?files$/, "files").replace(/^memory$/, "brain")
+    { name: "settings", hint: "/settings [page]: open the control panel (settings, ai, brain, memory, reminders, connectors, packs, files, usage, mcp, updates, setup, health)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
+      const want = a.trim().toLowerCase().replace(/^site ?packs?$/, "packs").replace(/^(web ?testing|tests?)$/, "webtest").replace(/^(my )?files$/, "files").replace(/^(models?|agents?)$/, "ai").replace(/^activity$/, "health")
       const page = PANEL_PAGES.find((p) => p.id === (want || "settings"))
       if (!page) return say(`No page "${a.trim()}". Pages: ${PANEL_PAGES.map((p) => p.id).join(", ")}.`, "error")
       window.sqiril.openApp(page.id)
@@ -521,6 +524,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
             <p className="px-2 pt-1 pb-0.5 text-[10px] text-muted-foreground/70">↑↓ choose · Tab complete · Esc close{matches.length > VIS && ` · ${pick + 1} of ${matches.length}`}</p>
           </div>
         )}
+        <ControlBar running={running} paused={paused} />
         {!running && !goal && !isFresh && !showHistory && quick.length > 0 && (
           <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
             {quick.map((c) => { const Icon = CMD_ICON[c.name] ?? Zap; const isFlow = c.name.startsWith("flow:"); return (

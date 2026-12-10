@@ -57,7 +57,7 @@ export const TOOLS = [
   { name: 'save_page', description: "Save the text of the active page to the user's knowledge base. Use when the user asks you to save/keep/remember a page or its content.", input_schema: { type: 'object', properties: {} } },
   { name: 'save_data', description: "Save information you extracted or researched (a profile, a list of projects, prices, contact details, a comparison table, key findings) to the user's knowledge base as tidy markdown, so it is searchable later. Use after reading pages whenever the user asks you to check, collect, extract or remember information from them. Organise it with headings and bullets and include the source URL. Saving the same title again replaces the old version.", input_schema: { type: 'object', properties: { title: { type: 'string', description: 'e.g. "DevaRaju Maddhu: portfolio details"' }, content: { type: 'string', description: 'Markdown with the extracted information' }, source_url: { type: 'string', description: 'Where it came from (optional)' } }, required: ['title', 'content'] } },
   { name: 'save_document', description: "Save a text file or document you created (a report, summary, notes, CSV, markdown, code...) to the user's knowledge base so they can find, view and download it later. Use whenever you produce something the user may want to keep.", input_schema: { type: 'object', properties: { filename: { type: 'string', description: 'e.g. flight-options.md' }, content: { type: 'string', description: 'The full text of the file' } }, required: ['filename', 'content'] } },
-  { name: 'screenshot', description: "Take a screenshot (PNG) and save it to the user's Pictures/Sqiril Browser folder. Returns the file path. With no target it captures the visible page. To capture just one part, give ONE target: id (an element number from the snapshot), selector (a CSS selector), text (the part of the page containing this text, e.g. a heading or a paragraph), or rect (x, y, width, height in pixels of the visible area). Use it when the user asks for screenshots, or as evidence in a test report or article. In a saved markdown document, reference the image as ![description](file-url) using the file URL the tool returns.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Short file name hint, e.g. "pricing-table"' }, id: { type: 'integer' }, selector: { type: 'string' }, text: { type: 'string' }, rect: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['x', 'y', 'width', 'height'] }, padding: { type: 'integer', description: 'Extra pixels around an element (default 8)' } } } },
+  { name: 'screenshot', description: "Take a screenshot (PNG) and save it to the user's Pictures/Sqiril Copilot folder. Returns the file path. With no target it captures the visible page. To capture just one part, give ONE target: id (an element number from the snapshot), selector (a CSS selector), text (the part of the page containing this text, e.g. a heading or a paragraph), or rect (x, y, width, height in pixels of the visible area). Use it when the user asks for screenshots, or as evidence in a test report or article. In a saved markdown document, reference the image as ![description](file-url) using the file URL the tool returns.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Short file name hint, e.g. "pricing-table"' }, id: { type: 'integer' }, selector: { type: 'string' }, text: { type: 'string' }, rect: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['x', 'y', 'width', 'height'] }, padding: { type: 'integer', description: 'Extra pixels around an element (default 8)' } } } },
   { name: 'read_flow', description: "Read a step-by-step flow from what Sqiril knows about this site (listed in <site_knowledge>). Call it before doing a task a flow describes.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Flow name from the list' } }, required: ['name'] } },
   { name: 'read_tabs', description: "Read the text of every open tab at once (about 2,500 characters each, up to 12 tabs; private, Sqiril and sleeping tabs are skipped). Use it when the user asks about several tabs, wants a comparison across tabs, or says 'my tabs' / 'all tabs'. For one page, use snapshot instead.", input_schema: { type: 'object', properties: {} } },
   { name: 'schedule_task', description: "Set up, list or cancel a repeating REMINDER for the user (e.g. 'remind me to check this page daily'). It does not run anything by itself: Sqiril notifies the user when it is due and they start it with one click. Say so if they expect it to run automatically. Use action 'add' (goal = a full, self-contained instruction including the URL; every = hourly | daily | weekly), 'list', or 'remove' (id). Ask first if the user did not say how often.", input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'list', 'remove'] }, goal: { type: 'string' }, every: { type: 'string', enum: ['hourly', 'daily', 'weekly'] }, id: { type: 'string' } }, required: ['action'] } },
@@ -118,11 +118,17 @@ const notes = [];
 export const pushNote = (t) => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push(x); };
 let apiLooks = 0;
 const trail = []; // the last few calls, for the loop guard below
-export const clearNotes = () => { notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; stopped = false; }; // also the start of a run
+export const clearNotes = () => { notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; stopped = false; paused = false; }; // also the start of a run
 // Stop was pressed: the agent is being shut down, but a tool it already started (a batch of steps) must not carry on clicking.
 let stopped = false;
-export const stopTools = () => { stopped = true; };
-export const resumeTools = () => { stopped = false; };
+// Pause: the next tool call waits (a step already under way finishes) until the user resumes or presses Stop.
+let paused = false;
+const pauseWaiters = [];
+export const setPaused = (v) => { paused = !!v; if (!paused) pauseWaiters.splice(0).forEach((f) => f()); };
+export const isPaused = () => paused;
+const holdWhilePaused = async () => { while (paused && !stopped) await new Promise((r) => pauseWaiters.push(r)); };
+export const stopTools = () => { stopped = true; setPaused(false); };
+export const resumeTools = () => { stopped = false; setPaused(false); };
 // Prompt-injection guard for connected services: a web page can contain orders aimed at the Copilot. Once this run has touched the
 // web, the first API read per service asks the user, so a page cannot quietly make the Copilot pull private data out of GitHub,
 // Slack or Stripe. Before any web page has been read, the user's own words are all there is, so reads run without asking.
@@ -142,6 +148,8 @@ const same = (k) => { let n = 0; for (let j = trail.length - 1; j >= 0; j--) { c
 const digest = (s) => { let h = 5381; const t = String(s); for (let j = 0; j < t.length; j++) h = ((h * 33) ^ t.charCodeAt(j)) | 0; return `${t.length}:${h}`; };
 const keyOf = (name, i) => `${name}:${JSON.stringify(i || {}).slice(0, 400)}`;
 export async function runTool(name, i, ctx) {
+  if (stopped) throw new Error('The user pressed Stop. Do nothing more.');
+  await holdWhilePaused();
   if (stopped) throw new Error('The user pressed Stop. Do nothing more.');
   if (!NOT_WEB.has(name)) sawWeb = true;
   const key = DID.has(name) ? keyOf(name, i) : '';

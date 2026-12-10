@@ -9,6 +9,7 @@ The extension is how the core reaches the user's real Chrome. It is a Manifest V
 | `extension/manifest.json` | Name "Sqiril Copilot", manifest version 3, extension version 0.0.1, `minimum_chrome_version` 116 |
 | `extension/background.js` | The service worker. About 360 lines |
 | `extension/selection.js` | Content script for the selection bar. About 250 lines |
+| `extension/overlay.js` | Content script for what shows on the page itself: the glowing theme-coloured window border and bar while the Copilot works in the tab (Pause, Take over, Resume). It has four states: working, paused, waiting (the Copilot needs an answer, so the animation stops and the bar says what it needs) and done ("this tab is yours", then it goes away). Driven by `overlay.run` and `overlay.state` |
 | `extension/panel/` | The built side panel (`sidepanel.html` and `assets/`). Not in git; produced by `npm run build:panel` |
 | `extension/icons/` | 16, 32, 48 and 128 pixel icons |
 
@@ -24,6 +25,7 @@ From `manifest.json`:
 | `scripting` | `chrome.scripting.executeScript` for `page.read`, `page.click`, `page.type` and background reads |
 | `storage` | `chrome.storage.local` holds the pairing `token` and an optional `port`. `chrome.storage.session` holds the allowed tabs, the connection state and a pending question for the side panel |
 | `sidePanel` | The chat side panel, opened from the toolbar icon (`setPanelBehavior({ openPanelOnActionClick: true })`) |
+| `tabGroups` | Puts the tabs Sqiril controls into an orange "Sqiril" tab group, so you can see which ones they are |
 | `alarms` | A `reconnect` alarm every 0.5 minutes, because Chrome puts a service worker to sleep |
 | `debugger` | The Chrome DevTools Protocol, for scripts, real mouse and keys, screenshots, file uploads, console and network logs |
 | `contextMenus` | The right-click menu (Ask, Explain, Summarize, Translate, Fact-check, Save to Brain, link and image items) |

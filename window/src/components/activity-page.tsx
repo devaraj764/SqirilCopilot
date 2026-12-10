@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Activity, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Trash2 } from "lucide-react"
-import { PageShell } from "@/components/page-shell"
+import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -26,7 +25,7 @@ const RANGES = [["all", "All days"], ["today", "Today"], ["yesterday", "Yesterda
 type Range = (typeof RANGES)[number][0]
 
 // Everything the copilot did in your tabs, newest first, by day.
-export function ActivityPage() {
+export function ActivityView() {
   const [rows, setRows] = useState<Row[]>([])
   const [range, setRange] = useState<Range>("all")
   const [date, setDate] = useState(iso(Date.now()))
@@ -64,8 +63,8 @@ export function ActivityPage() {
   }, [pages, cur])
 
   return (
-    <PageShell icon={Activity} title="Activity" description="What the copilot did in your tabs, by day. Kept only on this computer (the last 500 actions)."
-      actions={<Button variant="outline" size="sm" disabled={!rows.length} onClick={async () => { if (window.confirm("Clear the activity log?")) { await window.sqiril.activityClear(); load() } }}><Trash2 />Clear</Button>}>
+    <div className="grid gap-3">
+      <div className="flex items-center justify-between gap-3"><p className="text-sm text-muted-foreground">What the copilot did in your tabs, by day. Kept only on this computer (the last 500 actions).</p><Button variant="outline" size="sm" disabled={!rows.length} onClick={async () => { if (window.confirm("Clear the activity log?")) { await window.sqiril.activityClear(); load() } }}><Trash2 />Clear</Button></div>
       <Card className="gap-0 overflow-hidden p-0">
         <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2.5">
           <CalendarDays className="size-4 text-muted-foreground" />
@@ -113,6 +112,6 @@ export function ActivityPage() {
           </div>
         </div>
       </Card>
-    </PageShell>
+    </div>
   )
 }

@@ -7,11 +7,9 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import { InstallAgent } from "@/components/install-agent"
 import type { Provider, PublicSettings } from "@/env"
-import { HybridBrain } from "@/components/hybrid-brain"
 import { cn } from "@/lib/utils"
 
 type Found = Record<Provider, string | null> | null
@@ -88,13 +86,10 @@ export function ModelApiCard({ s, mode, onSaved }: { s: PublicSettings; mode: "h
 }
 
 const NAV = [
-  { id: "ai", label: "AI", icon: Bot, hint: "Choose what does the thinking, and how Sqiril Copilot reaches it." },
-  { id: "general", label: "General", icon: SlidersHorizontal, hint: "What it does on web pages, what it learns, and its memory." },
+  { id: "ai", title: "Models & agents", icon: Bot, hint: "Choose what does the thinking, and how Sqiril Copilot reaches it." },
+  { id: "general", title: "Settings", icon: SlidersHorizontal, hint: "What Sqiril Copilot does on web pages." },
 ] as const
 type Page = (typeof NAV)[number]["id"]
-// The section lives in the address: /settings?tab=ai.
-const pageFromUrl = (): Page => { const v = new URLSearchParams(location.search).get("tab") ?? location.hash.slice(1); return NAV.find((n) => n.id === v)?.id ?? "ai" }
-
 const hint = "text-xs text-muted-foreground"
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -115,14 +110,12 @@ function Status({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   )
 }
 
-export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => void; onSaved: (s: PublicSettings) => void; onDirty: (d: boolean) => void }) {
+export function SettingsPanel({ section, onClose, onSaved, onDirty }: { section: Page; onClose: () => void; onSaved: (s: PublicSettings) => void; onDirty: (d: boolean) => void }) {
   const [saved, setSaved] = useState<PublicSettings | null>(null)
   const [s, setS] = useState<PublicSettings | null>(null)
   const [found, setFound] = useState<Found>(null)
   const [msg, setMsg] = useState("")
-  const [page, setPage] = useState<Page>(() => pageFromUrl())
-  useEffect(() => { const f = () => setPage(pageFromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
-  const goPage = (id: Page) => { setPage(id); const u = new URL(location.href); u.searchParams.set("tab", id); history.replaceState(null, "", u) }
+  const page = section
   const [lastAgent, setLastAgent] = useState<Provider>("claude-code")
   const [kindSel, setKindSel] = useState<"agent" | "hosted" | "local" | null>(null)
 
@@ -163,15 +156,9 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
           <div className="mx-auto grid max-w-4xl gap-8">
             <header className="flex items-start gap-4">
               <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/15"><cur.icon className="size-5" /></span>
-              <div className="grid gap-0.5"><h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+              <div className="grid gap-0.5"><h1 className="text-xl font-semibold tracking-tight">{cur.title}</h1>
               <p className="text-sm text-muted-foreground">{cur.hint}</p></div>
             </header>
-
-            <Tabs value={page} onValueChange={(v) => goPage(v as Page)}>
-              <TabsList variant="line" className="h-9 border-b">
-                {NAV.map((n) => <TabsTrigger key={n.id} value={n.id} className="px-4 text-sm"><n.icon className="size-4" />{n.label}</TabsTrigger>)}
-              </TabsList>
-            </Tabs>
 
             {page === "ai" && (
               <div className="grid gap-8">
@@ -257,7 +244,6 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
                     {([
                       ["selectionBar", "Selection bar", "Select text on any page to Ask, Explain, Summarize, Translate or Fact-check it in a small card, or send it to the chat. Also in the right-click menu.", s.selectionBar !== false],
                       ["siteGuides", "Use flows websites publish", "When the Copilot works on a site that publishes a guide and flows for Sqiril (/.well-known/sqiril.json), read it, at most once a day and without your cookies. Its flows show up in /flows, and you choose which to add.", s.siteGuides !== false],
-                      ["learnFromChats", "Learn from tasks", "After a task, remember what you told it and how websites work, and save flows and shortcuts for next time.", s.learnFromChats !== false],
                     ] as const).map(([key, title, text, on]) => (
                       <label key={key} className="flex cursor-pointer items-center gap-4 p-3">
                         <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium">{title}</span><span className={hint}>{text}</span></span>
@@ -266,8 +252,6 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
                     ))}
                   </div>
                 </Section>
-
-                <HybridBrain />
 
                 <p className="rounded-xl border p-3 text-xs text-muted-foreground">
                   <b className="text-foreground">Always your call:</b> Sqiril Copilot asks for your approval before purchases, sending messages, posting or deleting. This can't be turned off.

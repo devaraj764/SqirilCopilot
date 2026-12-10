@@ -1,19 +1,18 @@
 import { setTabParam } from "@/lib/route"
-import { Brain, CalendarClock, FileText, Globe, ListChecks, Network, Plus, Search, Settings2, Shapes, Tag, User, X } from "lucide-react"
+import { Brain, CalendarClock, FileText, Globe, ListChecks, Network, Plus, Search, Shapes, Tag, User, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { cn } from "@/lib/utils"
 import { MyFilesSection } from "@/components/my-files-page"
-import { HybridBrain } from "@/components/hybrid-brain"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { EntityType, KbEntry, MemEntity, MemKeyword, MemRelation } from "@/env"
 import { Tip } from "@/components/ui/tooltip"
 import type { Row, Tab, Icon } from "./knowledge/shared"
-import { ago, TYPES, Switch, Chip, Empty, Section } from "./knowledge/shared"
+import { ago, TYPES, Chip, Empty, Section } from "./knowledge/shared"
 import { EntityTag, RelationRow, AddRelation } from "./knowledge/relations"
 import { Card, hostOf, SiteCard, EntityCard } from "./knowledge/cards"
 import { EntityView } from "./knowledge/entity-view"
-import { Scheduled, DocPage } from "./knowledge/tasks"
+import { DocPage } from "./knowledge/tasks"
 
 
 export function KnowledgePanel() {
@@ -36,7 +35,7 @@ function KnowledgeHome() {
   const [last, setLast] = useState<Awaited<ReturnType<typeof window.sqiril.memLastRecall>> | null>(null)
   const [q, setQ] = useState("")
   const [hits, setHits] = useState<Awaited<ReturnType<typeof window.sqiril.memSearch>> | null>(null)
-  const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["entities", "relations", "keywords", "tasks", "docs", "sites", "scheduled", "memory"] as string[]).includes(t ?? "") ? (t as Tab) : "entities" })
+  const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["entities", "relations", "keywords", "tasks", "docs", "sites"] as string[]).includes(t ?? "") ? (t as Tab) : "entities" })
   useEffect(() => { setTabParam(tab === "entities" ? null : tab) }, [tab])
   const [typeFilter, setTypeFilter] = useState<EntityType | "all">("all")
   const [open, setOpen] = useState<number | null>(null)
@@ -45,8 +44,7 @@ function KnowledgeHome() {
   const [addRel, setAddRel] = useState(false)
   const [msg, setMsg] = useState("")
   const [learn, setLearn] = useState<boolean | null>(null)
-  const [pagesOn, setPagesOn] = useState<boolean | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
 
   const load = useCallback(() => {
     window.sqiril.kbList().then(setItems)
@@ -57,7 +55,7 @@ function KnowledgeHome() {
   }, [])
   useEffect(() => {
     load()
-    window.sqiril.getSettings().then((s) => { setLearn(s.learnFromChats); setPagesOn(s.rememberPages) })
+    window.sqiril.getSettings().then((s) => { setLearn(s.learnFromChats) })
     const t = setInterval(load, 4000) // new things Sqiril Copilot learns in the chat show up here
     return () => clearInterval(t)
   }, [load])
@@ -90,27 +88,22 @@ function KnowledgeHome() {
     return [...m.entries()]
   }, [tasks])
 
-  const tabs: { id: Tab; label: string; icon: Icon; n?: number }[] = [
-    { id: "entities", label: "Entities", icon: Shapes, n: others.length },
-    { id: "relations", label: "Relations", icon: Network, n: rels.length },
-    { id: "keywords", label: "Keywords", icon: Tag, n: kws.length },
-    { id: "tasks", label: "Earlier tasks", icon: ListChecks, n: tasks.length },
-    { id: "docs", label: "Documents", icon: FileText, n: docs.length },
-    { id: "sites", label: "Sites", icon: Globe, n: siteGroups.length },
-    { id: "scheduled", label: "Reminders & watchers", icon: CalendarClock },
-    { id: "memory", label: "Memory settings", icon: Settings2 },
+  type TabDef = { id: Tab; label: string; hint: string; icon: Icon; n?: number }
+  const tabs: TabDef[] = [
+    { id: "entities", label: "People & things", hint: "Who and what Sqiril Copilot has learned about. Open one to see everything linked to it.", icon: Shapes, n: others.length },
+    { id: "tasks", label: "Past tasks", hint: "A one-line note of what each finished task did.", icon: ListChecks, n: tasks.length },
+    { id: "docs", label: "Documents", hint: "Reports, lists and files Sqiril Copilot wrote or you added.", icon: FileText, n: docs.length },
+    { id: "sites", label: "Websites", hint: "What Sqiril Copilot has learned about each site.", icon: Globe, n: siteGroups.length },
   ]
+  // The detailed lists are still here, but out of the way: most people never need them.
+  const advanced: TabDef[] = [
+    { id: "relations", label: "Facts", hint: "Every fact as one line, such as “Works at Acme”.", icon: Network, n: rels.length },
+    { id: "keywords", label: "Trigger words", hint: "Words that bring a memory up in a later task.", icon: Tag, n: kws.length },
+  ]
+  const current = [...tabs, ...advanced].find((t) => t.id === tab) ?? tabs[0]
+  const isAdvanced = advanced.some((t) => t.id === tab)
+  const showAdv = moreOpen || isAdvanced
 
-  const toggleLearn = async (on: boolean) => { setLearn(on); await window.sqiril.setSettings({ learnFromChats: on }) }
-  const togglePages = async (on: boolean) => { setPagesOn(on); await window.sqiril.setSettings({ rememberPages: on }) }
-  const tidy = async () => {
-    setBusy(true); setMsg("Tidying…")
-    const r = await window.sqiril.kbTidy()
-    setBusy(false)
-    const n = (x: number | undefined, one: string, many: string) => (x ? `${x} ${x === 1 ? one : many}` : "")
-    setMsg(r.ok ? [n(r.joined, "entity joined with its twin", "entities joined with their twins"), n(r.merged, "duplicate relation merged", "duplicate relations merged"), n(r.faded, "unconfirmed guess dropped", "unconfirmed guesses dropped"), n(r.habits, "habit noticed", "habits noticed"), n(r.dropped, "unused entity removed", "unused entities removed")].filter(Boolean).join(" · ") || "Already tidy" : r.error ?? "Could not tidy")
-    load()
-  }
   const addFact = async () => {
     if (!fact.trim()) return
     const r = await window.sqiril.memRemember(fact)
@@ -127,10 +120,6 @@ function KnowledgeHome() {
     for (const id of ids) await window.sqiril.kbDelete(id)
     load()
   }
-  const clearAll = async () => {
-    if (!window.confirm("Delete everything Sqiril Copilot knows? This can't be undone.")) return
-    await window.sqiril.kbClear(); setMsg("Cleared"); load()
-  }
   const openEntity = (id: number) => { setOpen(id); setQ("") }
   const fresh = !!last && !!last.at && Date.now() - last.at < 3 * 86400000 && last.relations.length + last.items.length > 0
 
@@ -138,27 +127,27 @@ function KnowledgeHome() {
     <div className="flex h-screen min-h-0 w-full bg-background text-sm text-foreground">
       <aside className="flex w-60 shrink-0 flex-col gap-0.5 overflow-auto border-r bg-muted/30 p-3">
         <h2 className="flex items-center gap-2 px-3 pt-2 pb-3 text-lg font-semibold"><Brain className="size-5 text-primary" />Brain</h2>
-        {tabs.map((t) => (
+        {[...tabs, ...(showAdv ? advanced : [])].map((t) => (
           <button key={t.id} type="button" onClick={() => { setOpen(null); setQ(""); setTab(t.id) }}
-            className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors", tab === t.id && !hits && open === null ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
-            <t.icon className="size-4" /><span className="flex-1">{t.label}</span>{t.n !== undefined && <span className="text-xs tabular-nums opacity-70">{t.n}</span>}
+            className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors", advanced.includes(t) && "ml-3", tab === t.id && !hits && open === null ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
+            <t.icon className="size-4" /><span className="flex-1">{t.label}</span>{!!t.n && <span className="text-xs tabular-nums opacity-70">{t.n}</span>}
           </button>
         ))}
+        {!isAdvanced && <button type="button" onClick={() => setMoreOpen((o) => !o)} className="mt-2 rounded-lg px-3 py-1.5 text-left text-xs text-muted-foreground hover:text-foreground">{moreOpen ? "Hide details" : "More details"}</button>}
       </aside>
       <div className="min-w-0 flex-1 overflow-auto px-10 py-8">
       <div className="mx-auto grid max-w-5xl gap-5">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary"><Brain className="size-6" /></span>
         <div className="grid flex-1 gap-0.5">
-          <h1 className="text-xl leading-tight font-semibold">Brain</h1>
+          <h1 className="text-xl leading-tight font-semibold">{open !== null ? "Details" : hits ? "Search results" : current.label}</h1>
           <p className="text-xs text-muted-foreground">
-            {others.length} entities · {rels.length} relations · {kws.length} keywords · {items.length} saved items · stored only on this computer
-            {learn === false && <span className="text-amber-600 dark:text-amber-400"> · learning is off</span>}
+            {open !== null || hits ? "Kept only on this computer." : current.hint}
+            {learn === false && <span className="text-amber-600 dark:text-amber-400"> Learning is off.</span>}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={savePage}><Globe />Save current page</Button>
-        <Button size="sm" onClick={() => setAdding((a) => !a)}>{adding ? <X /> : <Plus />}{adding ? "Cancel" : "Remember something"}</Button>
+        <Button variant="outline" size="sm" onClick={savePage}><Globe />Save this page</Button>
+        <Button size="sm" onClick={() => setAdding((a) => !a)}>{adding ? <X /> : <Plus />}{adding ? "Cancel" : "Add a note"}</Button>
       </div>
 
       {adding && (
@@ -196,7 +185,7 @@ function KnowledgeHome() {
         <div className="sticky top-0 z-10 -mx-1 grid gap-3 bg-background/90 px-1 py-2 backdrop-blur">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="h-10 rounded-xl pr-9 pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people, places, relations, tasks and documents…" />
+            <Input className="h-10 rounded-xl pr-9 pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything it knows…" />
             {q && <Tip label="Clear search"><button type="button" aria-label="Clear search" onClick={() => setQ("")} className="absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="size-4" /></button></Tip>}
           </div>
         </div>
@@ -276,30 +265,7 @@ function KnowledgeHome() {
       ) : tab === "sites" ? (
         siteGroups.length === 0 ? <Empty icon={Globe} title="No sites yet" hint="After a task goes well, Sqiril Copilot notes how the site works. Pages you save are grouped under their site too." />
           : <div className="grid gap-2">{siteGroups.map((g) => <SiteCard key={g.host} host={g.host} rows={g.rows} onDelete={remove} onMsg={setMsg} onForget={forget} />)}</div>
-      ) : tab === "memory" ? (
-        <div className="grid gap-4"><HybridBrain />
-          <div className="grid gap-3 rounded-xl border bg-card p-4">
-          <div className="flex items-start gap-3">
-            <div className="grid flex-1 gap-0.5">
-              <span className="text-sm font-medium">Learn from my chats and tasks</span>
-              <span className="text-xs text-muted-foreground">Picks up the people, places and preferences you mention and how they connect, notes how websites work after a task goes well, and summarizes saved pages. Reads only your messages and Sqiril Copilot's own steps, never page text, and skips passwords and payment details.</span>
-            </div>
-            <Switch label="Learn from my chats" on={!!learn} disabled={learn === null} onChange={toggleLearn} />
-          </div>
-          <div className="flex items-start gap-3">
-            <div className="grid flex-1 gap-0.5">
-              <span className="text-sm font-medium">Save pages Sqiril Copilot reads while researching</span>
-              <span className="text-xs text-muted-foreground">Keeps the last few pages read after a task. Search results, sign-in, account, payment and bank pages are skipped. Off by default.</span>
-            </div>
-            <Switch label="Save pages while researching" on={!!pagesOn} disabled={pagesOn === null} onChange={togglePages} />
-          </div>
-          <div className="flex justify-end gap-1 border-t pt-3">
-            <Button variant="ghost" size="sm" onClick={tidy} disabled={busy}>Tidy up memory</Button>
-            <Button variant="ghost" size="sm" className="text-destructive" onClick={clearAll}>Delete everything</Button>
-          </div>
-        </div>
-        </div>
-      ) : <Scheduled onMsg={setMsg} />}
+      ) : null}
 
     </div></div>
     </div>

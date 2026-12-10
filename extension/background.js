@@ -9,10 +9,22 @@ async function allowed() {
   const { allowedTabs = [] } = await chrome.storage.session.get("allowedTabs");
   return new Set(allowedTabs);
 }
+// Tabs Sqiril may control sit in an orange "Sqiril" tab group, so you can see them. Best effort: the group is only a marker.
+async function mark(tabId, on) {
+  try {
+    if (!on) { await chrome.tabs.ungroup(tabId); return; }
+    const t = await chrome.tabs.get(tabId);
+    const [g] = await chrome.tabGroups.query({ title: "Sqiril", windowId: t.windowId });
+    if (g) { if (t.groupId !== g.id) await chrome.tabs.group({ tabIds: [tabId], groupId: g.id }); return; }
+    const id = await chrome.tabs.group({ tabIds: [tabId] });
+    await chrome.tabGroups.update(id, { title: "Sqiril", color: "orange" });
+  } catch { /* tab gone, or a window without groups */ }
+}
 async function allow(id) {
   const s = await allowed();
   s.add(id);
   await chrome.storage.session.set({ allowedTabs: [...s] });
+  mark(id, true);
 }
 async function requireAllowed(tabId) {
   if (!(await allowed()).has(tabId)) {
@@ -94,8 +106,14 @@ async function release(tabId) {
   const ids = tabId == null ? [...attached] : [tabId];
   for (const id of ids) { attached.delete(id); lastUse.delete(id); await chrome.debugger.detach({ tabId: id }).catch(() => {}); }
 }
+// While a task runs, the tabs it has used show the page border and bar (overlay.js). The core says what state it is in:
+// working, paused (you took over), or waiting (it needs an answer from you). When the task ends, the tabs say "this tab is yours".
+let runActive = false, runState = "working", runText = "";
+const usedInRun = new Set();
+const overlay = (tabId, state, extra = {}) => chrome.tabs.sendMessage(tabId, { type: "overlay", op: "control", state, text: runText, ...extra }).catch(() => {});
 async function cdp(tabId, method, params, sessionId) {
   await requireAllowed(tabId);
+  if (runActive && !usedInRun.has(tabId)) { usedInRun.add(tabId); overlay(tabId, runState); }
   lastUse.set(tabId, Date.now());
   setTimeout(() => { if (attached.has(tabId) && Date.now() - (lastUse.get(tabId) || 0) >= 14000) release(tabId); }, 15000);
   if (!attached.has(tabId)) {
@@ -153,6 +171,28 @@ const methods = {
     return (await chrome.tabs.query({})).map((t) => ({
       id: t.id, title: t.title, url: t.url, active: t.active, allowed: ok.has(t.id),
     }));
+  },
+  // Stop controlling a tab: it is no longer allowed, the debugger lets go and the group marker goes.
+  // The core says when a task starts and ends, and which state it is in, so the page border and bar match.
+  async "overlay.run"({ on, outcome }) {
+    runActive = !!on;
+    runState = "working"; runText = "";
+    if (!on) { for (const id of usedInRun) overlay(id, "done", { outcome: outcome || "done", text: "" }); usedInRun.clear(); }
+    return { ok: true };
+  },
+  async "overlay.state"({ state, text }) {
+    if (!runActive) return { ok: true };
+    runState = ["working", "paused", "waiting"].includes(state) ? state : "working"; runText = String(text || "").slice(0, 200);
+    for (const id of usedInRun) overlay(id, runState);
+    return { ok: true };
+  },
+  async "tabs.release"({ tabId }) {
+    const s = await allowed();
+    s.delete(tabId);
+    await chrome.storage.session.set({ allowedTabs: [...s] });
+    await release(tabId);
+    await mark(tabId, false);
+    return { ok: true };
   },
   async "tabs.allow"({ tabId }) {
     await allow(tabId);
@@ -318,6 +358,18 @@ async function askChat(shown, task, tabId) {
   try { await opening; chrome.action.setBadgeText({ text: "" }); return true; }
   catch { chrome.action.setBadgeText({ text: "1" }); chrome.action.setBadgeBackgroundColor({ color: "#6d4aff" }); return false; }
 }
+// The page bar's buttons and its hello after a page load. Only a page of a tab the Copilot is working in is answered.
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type === "overlay-hello") { reply(runActive && usedInRun.has(sender.tab?.id) ? { state: runState, text: runText } : {}); return; }
+  if (m?.type !== "overlay-act") return;
+  const id = sender.tab?.id;
+  if (!runActive || !usedInRun.has(id)) return reply({ ok: false });
+  if (m.act === "chat") { chrome.sidePanel.open({ tabId: id }).then(() => reply({ ok: true }), () => { chrome.action.setBadgeText({ text: "1" }); chrome.action.setBadgeBackgroundColor({ color: "#fc6a2d" }); reply({ ok: false }); }); return true; }
+  const call = m.act === "resume" ? coreRpc("agent:resume") : m.act === "pause" || m.act === "takeover" ? coreRpc("agent:pause", m.act === "takeover") : null;
+  if (!call) return reply({ ok: false });
+  call.then(() => reply({ ok: true }), () => reply({ ok: false }));
+  return true;
+});
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type !== "sel") return;
   const p = m.page || {}, tabId = sender.tab?.id;
