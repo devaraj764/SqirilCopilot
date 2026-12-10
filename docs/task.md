@@ -18,7 +18,7 @@ Found while reviewing the code after the permissions work. `docs/tasks.md` stays
 ## Not done, and why
 - [ ] **Rest of `site-packs.js` (1,330 lines).** What is left shares private state (`rows()`, `read()`, the `reads`/`used` lists, the `changed` callback) and depends on each other (flows, tips, learning, file management). Splitting it further needs a shared-state module, and the tests only cover the pure parts so far.
 - [ ] **Look at the UI.** The approval buttons, the Permissions tab, the split chat and knowledge panels and the lazy-loaded pages are checked by typecheck and a successful build only. Open each page once.
-- [ ] **Side-panel bundle size** was not measured.
+- [x] **Side-panel bundle size** measured: one 669 KB script (about 100 KB of CSS) in `extension/panel/`. It loads from the extension itself, not over the network, so size only affects parse time. It holds the chat only; if it needs trimming, check which libraries `chat-panel` pulls in first.
 - [ ] **Open items in `docs/tasks.md`** that need real hardware or a Google account: the Gmail test, reconnect after restart, Electron shell, installers.
 
 ## UI status (window/)
