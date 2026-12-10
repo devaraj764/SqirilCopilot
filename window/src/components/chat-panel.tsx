@@ -262,7 +262,9 @@ const PROVIDERS: { id: Provider; name: string; note: string }[] = [
   { id: "claude-code", name: "Claude Code", note: "Anthropic" },
   { id: "codex", name: "Codex", note: "OpenAI" },
   { id: "antigravity", name: "Antigravity", note: "Google" },
+  { id: "gemini", name: "Gemini CLI", note: "Google" },
   { id: "opencode", name: "OpenCode", note: "Open source" },
+  { id: "api", name: "Model API", note: "Any OpenAI-compatible model" },
 ]
 
 // Which AI agent answers. Only agents installed on this computer can be picked; changing it applies to the next message.
@@ -279,7 +281,7 @@ function ModelPick({ provider, found, disabled }: { provider?: Provider; found: 
         {PROVIDERS.map((x) => { const ok = found[x.id] !== null; return (
           <DropdownMenuItem key={x.id} disabled={!ok} onClick={() => { if (x.id !== provider) void window.sqiril.setSettings({ provider: x.id }) }}>
             <span className="grid size-4 place-items-center">{x.id === provider && <Check className="size-3.5 text-primary" />}</span>
-            <span className="grid"><span>{x.name}</span><span className="text-[11px] text-muted-foreground">{ok ? `${x.note} · runs locally` : "Not installed on this computer"}</span></span>
+            <span className="grid"><span>{x.name}</span><span className="text-[11px] text-muted-foreground">{ok ? (x.id === "api" ? `${x.note} · set up in Settings` : `${x.note} · runs locally`) : x.id === "api" ? "Not set up yet: add an address and model in Settings" : "Not installed on this computer"}</span></span>
           </DropdownMenuItem>) })}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => window.sqiril.openApp("settings")}><span className="size-4" />Set up agents…</DropdownMenuItem>
@@ -294,13 +296,13 @@ function SubModelPick({ provider, models, disabled }: { provider?: Provider; mod
   const [loading, setLoading] = useState(false)
   useEffect(() => {
     setList([])
-    if (!provider || provider === "antigravity") return
+    if (!provider || provider === "antigravity" || provider === "api") return
     let live = true
     setLoading(true)
     window.sqiril.agentModels(provider).then((l) => { if (live) setList(l) }).catch(() => {}).finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [provider])
-  if (!provider || provider === "antigravity") return null
+  if (!provider || provider === "antigravity" || provider === "api") return null // the Model API's model is set in Settings
   const cur = models?.[provider] ?? ""
   const label = !cur ? "Default" : list.find((m) => m.id === cur)?.name ?? cur
   const pick = (id: string) => { if (id !== cur) void window.sqiril.setSettings({ models: { ...models, [provider]: id } }) }
@@ -328,10 +330,10 @@ function SubModelPick({ provider, models, disabled }: { provider?: Provider; mod
   )
 }
 
-const PANEL_PAGES: { id: "settings" | "brain" | "connectors" | "packs" | "files" | "usage" | "activity" | "chats" | "mcp" | "updates" | "setup" | "webtest" | "overview"; name: string }[] = [
+const PANEL_PAGES: { id: "settings" | "brain" | "connectors" | "packs" | "files" | "usage" | "activity" | "chats" | "mcp" | "updates" | "setup" | "health" | "webtest" | "overview"; name: string }[] = [
   { id: "settings", name: "Settings" }, { id: "brain", name: "Brain" }, { id: "connectors", name: "Connectors" }, { id: "packs", name: "Site packs" },
   { id: "files", name: "My files" }, { id: "usage", name: "Usage" }, { id: "activity", name: "Activity" }, { id: "chats", name: "Chats" },
-  { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Setup & health" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
+  { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Get started" }, { id: "health", name: "Health" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
 ]
 const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings", "agent", "status"]) // a flow command may not take these names
 export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
@@ -492,7 +494,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       start(a ? `/explain-sitemap ${a}` : "/explain-sitemap", task, historyOf())
     } },
     // Settings you can reach from the chat. These are commands you type: the Copilot (the AI) has no tool for settings.
-    { name: "settings", hint: "/settings [page]: open the control panel (settings, brain, connectors, packs, files, usage, activity, chats, mcp, updates, setup)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
+    { name: "settings", hint: "/settings [page]: open the control panel (settings, brain, connectors, packs, files, usage, activity, chats, mcp, updates, setup, health)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
       const want = a.trim().toLowerCase().replace(/^site ?packs?$/, "packs").replace(/^(web ?testing|tests?)$/, "webtest").replace(/^(my )?files$/, "files").replace(/^memory$/, "brain")
       const page = PANEL_PAGES.find((p) => p.id === (want || "settings"))
       if (!page) return say(`No page "${a.trim()}". Pages: ${PANEL_PAGES.map((p) => p.id).join(", ")}.`, "error")
@@ -516,13 +518,13 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
         "Change them with /agent, /model, /general (or another mode), or /settings.",
       ].join("\n"))
     } },
-    { name: "agent", hint: "/agent [claude-code|codex|antigravity|opencode]: choose the coding agent that does the thinking", info: "With no name, lists the coding agents and which are installed. With a name, switches to it for the next message. The same as the agent menu under the chat box.", run: async (a) => {
+    { name: "agent", hint: "/agent [claude-code|codex|gemini|antigravity|opencode|api]: choose the coding agent that does the thinking", info: "With no name, lists the coding agents and which are installed. With a name, switches to it for the next message. The same as the agent menu under the chat box.", run: async (a) => {
       const t = a.trim().toLowerCase().replace(/\s+/g, "-")
       if (!t) return say(`**Coding agents**\n\n${PROVIDERS.map((x) => `- ${x.id === provider ? "**" + x.name + "** (in use)" : x.name}: \`/agent ${x.id}\`${found[x.id] === null ? " · not installed" : ""}`).join("\n")}`)
       const x = PROVIDERS.find((p) => p.id === t || p.id.startsWith(t) || p.name.toLowerCase().replace(/\s+/g, "-") === t)
       if (!x) return say(`No agent "${a.trim()}". Choose ${PROVIDERS.map((p) => p.id).join(", ")}.`, "error")
       if (running) return say("Wait for the current task to finish, then switch.", "error")
-      if (found[x.id] === null) return say(`${x.name} is not installed on this computer. Install it from /settings.`, "error")
+      if (found[x.id] === null) return say(x.id === "api" ? "The Model API is not set up yet. Add its address and model in /settings." : `${x.name} is not installed on this computer. Install it from /settings.`, "error")
       if (x.id === provider) return say(`Already using ${x.name}.`)
       await window.sqiril.setSettings({ provider: x.id })
       say(`Switched to **${x.name}**. It answers your next message.`)
@@ -663,7 +665,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-sidebar">
       {noAgent && (
         <div className="flex items-start gap-2 border-b bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
-          <span className="grow"><b>No AI agent found on this computer.</b> Sqiril Copilot needs Claude Code, Codex, Antigravity or OpenCode installed and signed in. The browser itself works fine without one.</span>
+          <span className="grow"><b>No AI agent found on this computer.</b> Sqiril Copilot needs Claude Code, Codex, Gemini CLI, Antigravity or OpenCode installed and signed in. The browser itself works fine without one.</span>
           <button type="button" className="shrink-0 font-medium underline" onClick={() => window.sqiril.openApp("settings")}>Set up</button>
         </div>
       )}

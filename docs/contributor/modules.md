@@ -20,7 +20,7 @@ One line per file, taken from the header comment at the top of each file. The co
 | `core/server.js` | The local process: serves the control panel, the `/ui` and `/ext` WebSockets, `POST /launch`, the optional outside-agent MCP endpoint, and the 30 second timer for watchers and reminders |
 | `core/rpc.js` | Everything the window can ask the core for, one handler per channel name |
 | `core/agent-run.js` | Runs one Copilot task: starts the chosen agent CLI with Sqiril's tool server and forwards chat events and approvals |
-| `core/health.js` | Health checks for the Setup page: what works, what does not, and what to do about it |
+| `core/health.js` | Health checks for the Health page: what works, what does not, and what to do about it |
 
 ## core/lib/: agents and tools
 

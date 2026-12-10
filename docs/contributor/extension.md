@@ -83,10 +83,13 @@ Every method that reads or controls a tab, including `cdp`, throws `tab N is not
 ## Pairing
 
 1. The core makes a random token the first time it starts (`~/.sqiril-copilot/token`).
-2. The control panel's Setup page shows the token (it is in a `<meta name="sqiril-token">` tag filled in by the core).
-3. In the side panel, `window/src/components/pairing.tsx` shows a field. Pressing Pair runs `chrome.storage.local.set({ token })`.
-4. `background.js` sees the storage change and reconnects with the new token. The side panel's own socket (`window/src/lib/core.ts`) does the same. Both connect to `127.0.0.1:17871`; the side panel code has that port fixed, while the background worker also honors a stored `port`.
-5. The core checks the token and that the origin starts with `chrome-extension://`. Any extension origin passes the origin check, so the token is what identifies this one.
+2. The control panel page carries the token in a `<meta name="sqiril-token">` tag (and the port in `sqiril-port`), filled in by the core. The page is served only to a browser the core let in (see the security model).
+3. **Automatic:** the content script `extension/pair.js` runs on `http://127.0.0.1/*`. On a page whose `sqiril-port` matches its own port and whose token looks real, it sets `data-sqiril-extension="ready"` on `<html>`. If the extension has no token yet and the port is the default 17871, it saves `{ token, port }` to `chrome.storage.local` and sets `data-sqiril-paired="1"`. Otherwise it waits for the page's **Pair this Chrome** button (a `postMessage` of `{ type: "sqiril-pair" }` from the page itself), and on any other port it asks with `confirm()` first. The token is always read from the page's meta tag, never from the message. `background.js` also injects `pair.js` into open control panel tabs on install, because the setup guide is normally open before the extension is loaded.
+4. **By hand:** in the side panel, `window/src/components/pairing.tsx` shows a field. Pressing Pair runs `chrome.storage.local.set({ token })`.
+5. `background.js` sees the storage change (`token` or `port`) and reconnects. The side panel's own socket (`window/src/lib/core.ts`) does the same, using the stored port (default 17871).
+6. The core checks the token and that the origin starts with `chrome-extension://`. Any extension origin passes the origin check, so the token is what identifies this one.
+
+Limit of automatic pairing: a program that holds port 17871 before Sqiril starts could serve a look-alike page to an extension that was never paired. Sqiril itself could not start then (the port is taken), and the setup guide would not turn green.
 
 ## The side panel build
 

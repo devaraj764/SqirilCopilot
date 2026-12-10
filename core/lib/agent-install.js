@@ -1,4 +1,4 @@
-// Installs a coding agent (Claude Code, Codex, OpenCode) when the user presses the Install button in Sqiril, or opens its download page (Antigravity).
+// Installs a coding agent (Claude Code, Codex, OpenCode, Gemini CLI) when the user presses the Install button in Sqiril, or opens its download page (Antigravity).
 // Only the fixed commands below can run: the button sends an agent id, never a command, and main checks the id against this table.
 import { spawn } from 'node:child_process';
 import { killTree } from './bin.js';
@@ -11,6 +11,7 @@ export function installPlan(id, platform = process.platform) {
   switch (id) {
     case 'claude-code': return NPM('@anthropic-ai/claude-code');
     case 'codex': return NPM('@openai/codex');
+    case 'gemini': return NPM('@google/gemini-cli');
     case 'opencode': return platform === 'win32' ? PAGE('https://opencode.ai') : { kind: 'run', command: 'curl -fsSL https://opencode.ai/install | bash', needs: 'curl' };
     case 'antigravity': return PAGE('https://antigravity.google');
     default: return null;

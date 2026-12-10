@@ -100,15 +100,18 @@ export function listRecordings() {
 }
 
 // ---- playback ----
-const FIND = (label) => `(() => {
-  const want = ${JSON.stringify(label.toLowerCase())};
+export const FIND = (label) => `(() => {
+  const want = ${JSON.stringify(label.toLowerCase())}; let fallback = null;
   const sel = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[contenteditable=""],[contenteditable=true],[onclick]';
   for (const el of document.querySelectorAll(sel)) {
     const t = (el.getAttribute('aria-label') || el.innerText || el.value || el.placeholder || el.title || el.alt || '').replace(/\\s+/g, ' ').trim().slice(0, 60).toLowerCase();
     if (t !== want) continue;
     const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
     el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect();
-    return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+    const x = Math.round(b.left + b.width / 2), y = Math.round(b.top + b.height / 2);
+    // Several elements can share a name; skip one that is still off screen after scrolling.
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) { fallback = fallback || null; continue; }
+    return { x, y };
   }
   return null;
 })()`;

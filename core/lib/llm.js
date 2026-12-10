@@ -4,12 +4,14 @@ import { resolveCommand, envFor, killTree } from './bin.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { askApi } from './api-agent.js';
+import { load as loadSettings } from './settings.js';
 
-function runProc(cmd, args, input, timeout = 90000) {
+function runProc(cmd, args, input, timeout = 90000, extraEnv = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-llm-'));
   return new Promise((resolve, reject) => {
     let r; try { r = resolveCommand(cmd, typeof args === 'function' ? args(work) : args); } catch (e) { fs.rmSync(work, { recursive: true, force: true }); return reject(e); }
-    const child = spawn(r.cmd, r.args, { cwd: work, env: envFor(r), stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(r.cmd, r.args, { cwd: work, env: envFor(r, { ...process.env, ...extraEnv }), stdio: ['pipe', 'pipe', 'ignore'] });
     let out = '';
     const timer = setTimeout(() => killTree(child), timeout);
     child.stdout.on('data', (d) => { out += d; });
@@ -29,6 +31,16 @@ export async function ask(prompt, { provider }) {
     const out = await runProc('agy', ['-p', prompt, '--output-format', 'json', '--sandbox'], '');
     try { return String(JSON.parse(out).response ?? ''); } catch { return out; }
   }
+  if (provider === 'gemini') {
+    // A plain answer: no tools at all (an allowlist of one name nothing matches), in a private folder.
+    const out = await runProc('gemini', (w) => {
+      fs.mkdirSync(path.join(w, '.gemini'));
+      fs.writeFileSync(path.join(w, '.gemini', 'settings.json'), JSON.stringify({ tools: { core: ['mcp_none_*'] }, general: { enableAutoUpdate: false, checkForUpdates: false }, telemetry: { enabled: false } }));
+      return ['-p', prompt, '--output-format', 'json'];
+    }, '', 90000, { GEMINI_CLI_TRUST_WORKSPACE: 'true' });
+    try { return String(JSON.parse(out.slice(out.indexOf('{'))).response ?? ''); } catch { return out; }
+  }
+  if (provider === 'api') return askApi(prompt, loadSettings());
   if (provider === 'opencode') {
     const out = await runProc('opencode', ['run', '--format', 'json', prompt], '');
     let text = '';

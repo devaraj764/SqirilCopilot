@@ -50,7 +50,7 @@ export async function runHealth({ extConnected, callExt, detect, port }) {
   const cfg = settings.load();
   let found = {};
   try { found = await detect(); } catch { /* shown below */ }
-  const names = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode" };
+  const names = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", gemini: "Gemini CLI", api: "Model API" };
   const any = Object.values(found).some(Boolean);
   out.push(found[cfg.provider]
     ? ok("agent", "AI agent", `${names[cfg.provider] || cfg.provider} is installed`, `Selected agent · ${found[cfg.provider]}`)

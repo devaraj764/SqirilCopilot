@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { resolveCommand, envFor } from './bin.js';
+import { listApiModels } from './api-agent.js';
+import { load as loadSettings } from './settings.js';
 
 export const MODEL_RE = /^[A-Za-z0-9][\w.:/\[\]-]{0,79}$/; // safe to pass as one argument
 
@@ -30,11 +32,20 @@ function opencode() {
   });
 }
 
+// Gemini CLI's own aliases: they follow whatever the account's current models are, so they don't go stale.
+const GEMINI = [
+  { id: 'pro', name: 'Pro', note: 'Most capable' },
+  { id: 'flash', name: 'Flash', note: 'Fast' },
+  { id: 'flash-lite', name: 'Flash-Lite', note: 'Fastest' },
+];
+
 /** [{id,name,note}] for a provider; [] when the agent has no way to choose or the list can't be read. */
 export async function list(provider) {
   if (provider === 'claude-code') return CLAUDE;
   if (provider === 'codex') return codex();
   if (provider === 'opencode') return opencode();
+  if (provider === 'gemini') return GEMINI;
+  if (provider === 'api') return listApiModels(loadSettings());
   return [];
 }
 
@@ -42,6 +53,6 @@ export async function list(provider) {
 export function args(provider, model) {
   if (!model || !MODEL_RE.test(model)) return [];
   if (provider === 'claude-code' || provider === 'opencode') return ['--model', model];
-  if (provider === 'codex') return ['-m', model];
+  if (provider === 'codex' || provider === 'gemini') return ['-m', model];
   return [];
 }

@@ -55,6 +55,7 @@ function snapshotInPage(start, sub, maxItems, textMax) {
     if (a('aria-selected') === 'true') extra += ' selected';
     if (el.disabled || a('aria-disabled') === 'true') extra += ' disabled';
     if (el.required) extra += ' required';
+    if (el.isContentEditable && !/^(INPUT|TEXTAREA)$/.test(el.tagName)) extra += ' text-field';
     if (how) extra += ' ' + how;
     items.push('[' + id + '] <' + tag + extra + '> ' + nameOf(el) + after + (r.top > innerHeight || r.bottom < 0 ? ' (offscreen)' : ''));
   };
@@ -198,7 +199,7 @@ export class PageTools {
     this.siteSeen = new Map(); // site knowledge block -> when it was last shown to the AI (sent again after 10 minutes, for agents that connect without a new task)
   }
 
-  startRun() { this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
+  startRun() { this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
   get isPrivate() { return !!this.browser.isPrivate?.(); }
 
   hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
@@ -228,7 +229,7 @@ export class PageTools {
   }
 
   async switchTab(index) {
-    if (!this.browser.switchTab(index)) throw new Error(`No tab ${index}`);
+    if (!(await this.browser.switchTab(index))) throw new Error(`No tab ${index}`);
     return `Switched to tab ${index}`;
   }
 
@@ -242,15 +243,41 @@ export class PageTools {
   }
 
   // Wait for the page to finish loading, then for it to stop changing (apps that draw after load, such as mail or dashboards).
+  // The page is ready when it has finished loading, no spinner or progress bar is showing, and it has been quiet for a moment.
+  // Web apps (WhatsApp, Gmail, Slack) fire "load" long before their screen is there, so a plain load event is not enough.
+  async untilReady(max = 10000) {
+    const t0 = Date.now();
+    await sleep(150);
+    while (this.wc.isLoading() && Date.now() - t0 < max) await sleep(150);
+    const left = Math.max(500, max - (Date.now() - t0));
+    const r = await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
+      let last = Date.now(); const t0 = Date.now();
+      const mo = new MutationObserver(() => { last = Date.now(); });
+      mo.observe(document, { childList: true, subtree: true, characterData: true });
+      const busy = () => [...document.querySelectorAll('[role=progressbar],[aria-busy=true],progress,.spinner,[class*=spinner],[class*=loading]')]
+        .some((e) => { const b = e.getBoundingClientRect(); return b.width > 4 && b.height > 4 && getComputedStyle(e).visibility !== 'hidden'; });
+      const tick = () => {
+        const quiet = Date.now() - last >= 500, there = document.readyState !== 'loading' && (document.body && (document.body.innerText || '').trim().length > 20);
+        if (there && quiet && !busy()) { mo.disconnect(); res({ ok: true, ms: Date.now() - t0 }); }
+        else if (Date.now() - t0 > ${left}) { mo.disconnect(); res({ ok: false, ms: Date.now() - t0 }); }
+        else setTimeout(tick, 150);
+      };
+      tick();
+    })`), left + 1500).catch(() => null);
+    return r ? `${r.ok ? 'ready' : 'still changing after'} ${Date.now() - t0} ms` : 'readiness unknown';
+  }
+
   async waitForLoad(timeout = 15000) {
     const start = Date.now();
-    await sleep(250);
+    await sleep(120);
     while (this.wc.isLoading() && Date.now() - start < timeout) await sleep(150);
     await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
       let t; const done = () => { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res(); };
-      const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, 300); });
-      const cap = setTimeout(done, 2500);
-      t = setTimeout(done, 300);
+      // An action's effect often starts a moment late (a chat opening, a list loading): wait longer for the first change,
+      // then call the page settled once it has been quiet for a short while. The cap covers pages that never stop changing.
+      const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, 250); });
+      const cap = setTimeout(done, 2200);
+      t = setTimeout(done, 500);
       mo.observe(document, { childList: true, subtree: true, characterData: true });
     })`), 3500).catch(() => sleep(300));
   }
@@ -330,17 +357,21 @@ export class PageTools {
     const tabs = this.browser.listTabs?.() || [];
     if (tabs.length && !same(this.wc.getURL())) {
       const at = tabs.findIndex((t) => same(t.url));
-      if (at >= 0 && this.browser.switchTab(at)) {
+      if (at >= 0 && (await this.browser.switchTab(at))) {
         const t = tabs[at];
         const atRoot = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
         if (!atRoot && t.url.split('#')[0] !== url.split('#')[0]) await this.wc.loadURL(url).catch(() => {}); // a specific page was asked for; a plain "open the site" keeps the page as it is
-        return `${host} was already open in tab ${at}; switched to it${atRoot ? '' : ` and opened ${url}`}`;
+        return `${host} was already open in tab ${at}; switched to it${atRoot ? '' : ` and opened ${url}`} (${await this.untilReady()})`;
       }
       await this.browser.newTab(url);
       return `Opened ${url} in a new tab (${host} was not open yet); your other tabs are untouched`;
     }
-    await this.wc.loadURL(url).catch(() => {}); // the active tab is already on this site; did-fail-load is reported via snapshot state
-    return `Navigated to ${url}`;
+    // The active tab is already on this site. A plain "open the site" keeps the page as it is: reloading a web app such as WhatsApp costs 2-6 s
+    // for nothing, and drops what the user had open. A specific page is still loaded.
+    const rootOnly = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
+    if (same(this.wc.getURL()) && rootOnly) return `${host} is already open in this tab; kept the page as it is, no reload (${await this.untilReady(6000)})`;
+    await this.wc.loadURL(url).catch(() => {}); // did-fail-load is reported via snapshot state
+    return `Navigated to ${url} (${await this.untilReady()})`;
   }
 
   // Where a part of the page is, so it can be captured. Scrolls it into view and returns its box in CSS pixels
@@ -380,6 +411,35 @@ export class PageTools {
  return ${targetScript(which)}; })()`); } catch { return null; }
   }
 
+  // The element id of the thing to click, found by its name on the live page: exact name first, then a name that starts with it, then one that
+  // contains it; visible ones, those on screen before those that need scrolling. Gives it an id if the last snapshot did not.
+  // Looks for up to 4 s: on a slow app the element is often not there yet, so waiting for it here replaces a wait call and a model turn.
+  async clickableId(name) {
+    const t0 = Date.now();
+    for (;;) {
+      try { return await this._clickableId(name); }
+      catch (e) { if (Date.now() - t0 > 4000 || !/^(No text field|Nothing named)/.test(e.message)) throw e; await sleep(250); }
+    }
+  }
+  async _clickableId(name) {
+    const want = String(name || '').trim().toLowerCase();
+    const r = await this.wc.executeJavaScript(`(() => {${HELPERS}
+      const want = ${JSON.stringify(want)};
+      const sel = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[role=listitem],[role=row],[role=gridcell],[contenteditable=""],[contenteditable=true],[onclick],[tabindex]';
+      const all = [...document.querySelectorAll(sel)].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 2 && b.height > 2 && getComputedStyle(e).visibility !== 'hidden'; });
+      const nm = (e) => nameOf(e).toLowerCase();
+      const onScreen = (e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; };
+      const pick = (list) => list.find(onScreen) || list[0];
+      const el = pick(all.filter((e) => nm(e) === want)) || pick(all.filter((e) => nm(e).startsWith(want))) || pick(all.filter((e) => nm(e).includes(want)));
+      if (!el) return { none: true, list: all.map((e) => nameOf(e)).filter(Boolean).slice(0, 12) };
+      let id = el.getAttribute('data-sqiril-id');
+      if (!id) { id = String(1 + Math.max(0, ...[...document.querySelectorAll('[data-sqiril-id]')].map((e) => Number(e.getAttribute('data-sqiril-id')) || 0))); el.setAttribute('data-sqiril-id', id); }
+      return { id: Number(id) };
+    })()`);
+    if (r.none) throw new Error(`Nothing named "${name}" to click on this page. Some of what is here: ${r.list.join('; ') || 'nothing clickable'}. Take a snapshot if you need the full list.`);
+    return r.id;
+  }
+
   async click(id) {
     const r = await this.inFrame(id, `(() => {${HELPERS}
       const el = find(${Number(id)});
@@ -405,6 +465,38 @@ export class PageTools {
     return `Clicked [${id}]`;
   }
 
+  // The element id of the text field to type into: the one named `field` (exact name first, then a name that starts with it, then one that contains it),
+  // or, with no name, the field that has focus right now. Gives it an id if the last snapshot did not.
+  // Looks for up to 4 s: on a slow app the element is often not there yet, so waiting for it here replaces a wait call and a model turn.
+  async fieldId(field) {
+    const t0 = Date.now();
+    for (;;) {
+      try { return await this._fieldId(field); }
+      catch (e) { if (Date.now() - t0 > 4000 || !/^(No text field|Nothing named)/.test(e.message)) throw e; await sleep(250); }
+    }
+  }
+  async _fieldId(field) {
+    const want = String(field || '').trim().toLowerCase();
+    const r = await this.wc.executeJavaScript(`(() => {${HELPERS}
+      const want = ${JSON.stringify(want)};
+      const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]),textarea,[contenteditable=""],[contenteditable=true],[role=textbox]')]
+        .filter((f) => { const b = f.getBoundingClientRect(); return b.width > 2 && b.height > 2 && getComputedStyle(f).visibility !== 'hidden'; });
+      const name = (f) => (nameOf(f) || '').toLowerCase();
+      let el = null;
+      if (want) el = fields.find((f) => name(f) === want) || fields.find((f) => name(f).startsWith(want)) || fields.find((f) => name(f).includes(want));
+      else { const a = document.activeElement; el = a && fields.find((f) => f === a || f.contains(a)) || null; }
+      const list = fields.slice(0, 8).map((f) => (nameOf(f) || f.tagName.toLowerCase()).slice(0, 50));
+      if (!el) return { none: true, list };
+      let id = el.getAttribute('data-sqiril-id');
+      if (!id) { id = String(1 + Math.max(0, ...[...document.querySelectorAll('[data-sqiril-id]')].map((e) => Number(e.getAttribute('data-sqiril-id')) || 0))); el.setAttribute('data-sqiril-id', id); }
+      return { id: Number(id) };
+    })()`);
+    if (r.none) throw new Error(want
+      ? `No text field named "${field}" on this page. Text fields here: ${r.list.join('; ') || 'none'}.`
+      : `No text field has focus. Click the text box first, or give its name in field. Text fields here: ${r.list.join('; ') || 'none'}.`);
+    return r.id;
+  }
+
   async type(id, text, submit = false) {
     // Never type a password or card number, whatever the model was told: the user types those in the tab themselves.
     const secret = secretField(await this.targetInfo({ id }));
@@ -426,6 +518,13 @@ export class PageTools {
       }
       // Rich editors (mail compose, chat boxes, docs): select what is there, then insert as real typed input (below).
       const target = el.isContentEditable ? el : (el.querySelector('[contenteditable=""],[contenteditable=true]') || el);
+      if (!target.isContentEditable) {
+        // Name the real text fields on the page, so the next call can pick the right one without another snapshot.
+        const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable=""],[contenteditable=true],[role=textbox]')]
+          .filter((f) => f.hasAttribute('data-sqiril-id') && f.getBoundingClientRect().width > 2)
+          .map((f) => '[' + f.getAttribute('data-sqiril-id') + '] ' + (nameOf(f) || f.tagName.toLowerCase()).slice(0, 50)).slice(0, 8);
+        return { notField: true, label, tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || '', fields };
+      }
       target.setAttribute('data-sqiril-typing', '1');
       target.focus();
       const sel = getSelection(), rg = document.createRange();
@@ -443,6 +542,7 @@ export class PageTools {
       })()`);
     }
     if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
+    if (r.notField) throw new Error(`Nothing was typed: [${id}] "${r.label || ''}" is a <${r.tag}${r.role ? ' role=' + r.role : ''}>, not a text field, so it cannot take text. ${r.fields?.length ? 'Text fields on this page: ' + r.fields.join('; ') + '. Use one of these ids.' : 'Take a new snapshot and use the id of the text box itself.'}`);
     if (r.kind === 'select') return this.selectOption(id, text);
     if (r.kind === 'check') return this.setChecked(id, !/^(false|no|off|0|uncheck(ed)?)$/i.test(String(text).trim()));
     const { label } = r;
@@ -570,9 +670,25 @@ export class PageTools {
     return 'Went back';
   }
 
+  // Waits up to `ms`, but returns as soon as the page has finished loading and stopped changing for a moment,
+  // so asking for 8 seconds on a page that is ready after 1 does not cost 8 seconds.
   async wait(ms) {
-    await sleep(Math.min(ms, 10000));
-    return `Waited ${ms}ms`;
+    const max = Math.max(0, Math.min(Number(ms) || 0, 10000)), t0 = Date.now();
+    await sleep(Math.min(300, max));
+    while (this.wc.isLoading() && Date.now() - t0 < max) await sleep(150);
+    const left = max - (Date.now() - t0);
+    let settled = false;
+    if (left > 400) {
+      settled = await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
+        let t; const done = (v) => { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res(v); };
+        const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => done(true), 800); });
+        const cap = setTimeout(() => done(false), ${left});
+        t = setTimeout(() => done(true), 800);
+        mo.observe(document, { childList: true, subtree: true, characterData: true });
+      })`), left + 500).catch(() => false);
+    }
+    const took = Date.now() - t0;
+    return `Waited ${took} ms${settled && took < max ? ' (the page had finished loading and stopped changing, so it did not wait the full time)' : ''}`;
   }
 }
 

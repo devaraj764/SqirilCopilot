@@ -47,6 +47,8 @@ const addFiles = (paths) => {
   return { ok: added.length > 0, added: added.map((f) => f.label), errors };
 };
 
+// Which agents are usable: the program's version, or for the model API "configured" once it has an address and a model.
+const detectAgents = async () => Object.fromEntries(await Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => [id, p.cmd ? await version(p.cmd) : (() => { const c = settings.load(); return c.apiUrl && c.apiModel ? c.apiModel : null; })()])));
 const version = (cmd) =>
   pathReady().then(() => new Promise((res) => {
     let r;
@@ -81,7 +83,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       try { await settings.save(patch); const v = settings.publicView(); push("settings", v); return { ok: true, settings: v }; }
       catch (e) { return { ok: false, error: e.message }; }
     },
-    "settings:detect": async () => Object.fromEntries(await Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => [id, await version(p.cmd)]))),
+    "settings:detect": () => detectAgents(),
     "settings:models": (provider) => models.list(provider),
     "search:engines": () => settings.SEARCH_ENGINES,
     "recordings:list": () => recorder.listRecordings(),
@@ -126,9 +128,17 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     },
     "health:check": async () => runHealth({
       extConnected, callExt, port,
-      detect: async () => Object.fromEntries(await Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => [id, await version(p.cmd)]))),
+      detect: () => detectAgents(),
     }),
     "agent:install": (id) => installAgent(id),
+    // Start at login (the same entries as `sqiril-copilot autostart on|off`), and showing the extension folder for Load unpacked.
+    "service:get": async () => { const sv = await import("./lib/service.js"); return { autostart: sv.autostartState(), background: !!process.env.SQIRIL_BACKGROUND, npx: sv.fromNpx(), platform: process.platform }; },
+    "service:autostart": async (on) => {
+      const sv = await import("./lib/service.js");
+      try { const note = on ? await sv.autostartOn(port, { fromCore: true }) : ((await sv.autostartOff({ fromCore: true })), "It will not start at login any more."); return { ok: true, note, autostart: sv.autostartState() }; }
+      catch (e) { return { ok: false, error: String(e.message || e), autostart: sv.autostartState() }; }
+    },
+    "service:showExtension": async () => { const sv = await import("./lib/service.js"); return { ok: sv.showFolder(process.env.SQIRIL_EXTENSION_DIR || sv.HOME + "/extension") }; },
     // memory graph (Brain)
     "mem:entities": () => mem.entities(),
     "mem:entity": (id) => mem.entityDetail(id),

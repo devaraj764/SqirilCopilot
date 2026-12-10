@@ -269,7 +269,14 @@ chrome.alarms.onAlarm.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.storage.onChanged.addListener((c, area) => {
-  if (area === "local" && c.token) { ws?.close(); connect(); }
+  if (area === "local" && (c.token || c.port)) { ws?.close(); connect(); }
+});
+// Content scripts only reach pages loaded after the extension, but the setup guide is usually already open when it is
+// loaded: put the pairing script (pair.js) into open control panel tabs so they pair without a reload.
+chrome.runtime.onInstalled.addListener(async () => {
+  for (const t of await chrome.tabs.query({ url: "http://127.0.0.1/*" }).catch(() => [])) {
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["pair.js"] }).catch(() => {});
+  }
 });
 connect();
 

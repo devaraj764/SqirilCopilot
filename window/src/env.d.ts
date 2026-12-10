@@ -7,9 +7,12 @@ export interface ChromeProfile { dir: string; name: string; email: string; hasDa
 export interface ChromePreview { bookmarks: number; history: number; homepage: string; search: { name: string; url: string } | null; extensions: { id: string; name: string }[] }
 export interface SearchEngine { id: string; name: string; url: string; note: string }
 export interface ConnectInfo { enabled: boolean; url: string; token: string }
-export type Provider = 'claude-code' | 'codex' | 'antigravity' | 'opencode'
+export type Provider = 'claude-code' | 'codex' | 'antigravity' | 'opencode' | 'gemini' | 'api'
 export interface PublicSettings {
   provider: Provider
+  apiUrl: string
+  apiModel: string
+  apiKeySet: boolean
   models: Partial<Record<Provider, string>>
   terminalMode: 'ask' | 'auto'
   commandRules: string[]
@@ -154,7 +157,7 @@ export interface SqirilApi {
   setDark(dark: boolean): void
   onOverlaySnap(cb: (dataUrl: string | null) => void): () => void
   askSqiril(text: string): void
-  openApp(name: 'settings' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'updates' | 'setup' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
+  openApp(name: 'settings' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
   shotData(name: string): Promise<string | null>
   docOpen(id: number): void
   closeSelf(): void

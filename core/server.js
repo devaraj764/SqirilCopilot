@@ -75,6 +75,16 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
     const route = (req.url || "/").split("?")[0];
     // POST /launch: the token (read from the private file by the launcher, or kept by the paired extension) buys a one-time code.
     // A website cannot call this: it has no token, and a cross-origin request with that header is stopped by the browser first.
+    // GET /status: for `sqiril-copilot status`. Same token rule as /launch; says only whether things are running.
+    if (req.method === "GET" && route === "/status") {
+      if (req.headers.origin || !sameToken((req.headers.authorization || "").replace(/^Bearer /, ""), token)) {
+        res.writeHead(401, { "cache-control": "no-store" }).end("unauthorized");
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+        .end(JSON.stringify({ pid: process.pid, port, uptime: Math.round(process.uptime()), chrome: !!ext }));
+      return;
+    }
     if (req.method === "POST" && route === "/launch") {
       const o = req.headers.origin;
       if ((o && !o.startsWith("chrome-extension://") && !originOk(o)) || !sameToken((req.headers.authorization || "").replace(/^Bearer /, ""), token)) {

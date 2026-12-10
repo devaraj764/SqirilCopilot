@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { ArrowUpCircle, HeartPulse, Plug, Activity, BarChart3, Bot, Brain, FlaskConical, KeyRound, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
+import { ArrowUpCircle, HeartPulse, Rocket, Plug, Activity, BarChart3, Bot, Brain, FlaskConical, KeyRound, FolderOpen, LayoutDashboard, MessageSquare, Package, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
 import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
@@ -15,7 +15,7 @@ import { WebTestingPage } from "@/components/web-testing-page"
 import { MyFilesSection } from "@/components/my-files-page"
 import { SettingsPanel } from "@/components/settings-panel"
 import { UsagePanel } from "@/components/usage-panel"
-import { SetupPage, AgentsTab } from "@/components/setup-page"
+import { SetupPage, HealthPage, AgentsTab } from "@/components/setup-page"
 import { MaintenancePanel } from "@/components/maintenance-panel"
 import { PageShell } from "@/components/page-shell"
 import { Card, CardContent } from "@/components/ui/card"
@@ -23,8 +23,11 @@ import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 
-type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "settings"
+type Page = "overview" | "chats" | "activity" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "settings"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
+  { label: "", items: [
+    { id: "setup", label: "Get started", icon: Rocket },
+  ] },
   { label: "Workspace", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "chats", label: "Chats", icon: MessageSquare },
@@ -38,7 +41,7 @@ const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIco
     { id: "files", label: "My files", icon: FolderOpen },
   ] },
   { label: "System", items: [
-    { id: "setup", label: "Setup & health", icon: HeartPulse },
+    { id: "health", label: "Health", icon: HeartPulse },
     { id: "mcp", label: "Connect MCP", icon: Plug },
     { id: "updates", label: "Updates & data", icon: ArrowUpCircle },
     { id: "usage", label: "Usage", icon: BarChart3 },
@@ -69,8 +72,8 @@ export default function App() {
         </div>
         <nav className="flex-1 overflow-auto px-3 pb-3">
           {GROUPS.map((g, gi) => (
-            <div key={g.label} className={cn("grid gap-0.5", gi > 0 && "mt-4")}>
-              <div className="px-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{g.label}</div>
+            <div key={g.label || gi} className={cn("grid gap-0.5", gi > 0 && "mt-4")}>
+              {g.label && <div className="px-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{g.label}</div>}
               {g.items.map((p) => {
                 const on = page === p.id
                 return (
@@ -101,6 +104,7 @@ export default function App() {
         {page === "webtest" && <WebTestingPage />}
         {page === "files" && <PageShell icon={FolderOpen} title="My files" description="Files the copilot can attach when a page asks for one."><Card><CardContent><MyFilesSection /></CardContent></Card></PageShell>}
         {page === "setup" && <SetupPage />}
+        {page === "health" && <HealthPage />}
         {page === "mcp" && <PageShell icon={Plug} title="Connect MCP" description="Let outside coding agents use your Chrome through Sqiril Copilot."><AgentsTab /></PageShell>}
         {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}

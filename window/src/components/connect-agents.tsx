@@ -11,6 +11,7 @@ const SNIPPETS = (url: string, token: string) => [
   { name: "Claude Code", cmd: `claude mcp add --transport http sqiril ${url} --header "Authorization: Bearer ${token}"` },
   { name: "Codex", cmd: `export SQIRIL_MCP_TOKEN=${token}\ncodex mcp add sqiril --url ${url} --bearer-token-env-var SQIRIL_MCP_TOKEN` },
   { name: "Antigravity", cmd: `agy mcp add --header "Authorization: Bearer ${token}" sqiril ${url}` },
+  { name: "Gemini CLI", cmd: `gemini mcp add --transport http --header "Authorization: Bearer ${token}" sqiril ${url}` },
   { name: "OpenCode (add to opencode.json)", cmd: JSON.stringify({ mcp: { sqiril: { type: "remote", url, headers: { Authorization: `Bearer ${token}` }, enabled: true } } }, null, 2) },
   { name: "Grok Build", cmd: `agent mcp add --transport http sqiril ${url} -H "Authorization: Bearer ${token}"` },
   { name: "Any other MCP agent", cmd: JSON.stringify({ mcpServers: { sqiril: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2) },
@@ -105,7 +106,7 @@ export function ConnectAgents({ provider }: { provider: Provider }) {
   return (
     <div className="grid gap-3">
       <p className="text-xs text-muted-foreground">Install the Sqiril Copilot tools into any coding agent you use. Restart the agent afterwards if it is already running.</p>
-      {[provider, ...SKILL_TARGETS.map((t) => t.id).filter((id) => id !== provider)].map((id) => <InstallCard key={id} provider={id} selected={id === provider} version={found ? found[id] : undefined} installed={!!status?.[id]?.mcp} onChange={loadStatus} />)}
+      {[...(provider === "api" ? [] : [provider]), ...SKILL_TARGETS.map((t) => t.id).filter((id) => id !== provider)].map((id) => <InstallCard key={id} provider={id} selected={id === provider} version={found ? found[id] : undefined} installed={!!status?.[id]?.mcp} onChange={loadStatus} />)}
       <button type="button" className="text-left text-xs text-muted-foreground underline" onClick={() => { setManual((v) => !v); refresh() }}>{manual ? "Hide manual setup" : "Manual setup (other MCP agents)"}</button>
       {manual && (
         <div className="grid gap-3">

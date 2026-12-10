@@ -1,17 +1,15 @@
 import { navigate } from "@/lib/route"
 import { useEffect, useState } from "react"
-import { Activity, ArrowRight, BarChart3, Brain, CalendarClock, Check, Copy, Eye, EyeOff, FolderOpen, KeyRound, MessageSquare, Package, PanelRight, Plug, Sparkles, Workflow } from "lucide-react"
+import { Activity, ArrowRight, BarChart3, Brain, CalendarClock, FolderOpen, KeyRound, MessageSquare, Package, PanelRight, Plug, Sparkles, Workflow } from "lucide-react"
 import { core } from "@/lib/core"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { fmtCost, fmtTokens } from "@/lib/usage"
 import { cn } from "@/lib/utils"
 import type { UsageSummary } from "@/env"
 
-const token = document.querySelector<HTMLMetaElement>('meta[name="sqiril-token"]')?.content ?? ""
 const ago = (t: number) => { const s = Math.max(1, Math.round((Date.now() - t) / 1000)); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago` }
 
 type Data = {
@@ -67,8 +65,6 @@ function Block({ title, action, children }: { title: string; action?: React.Reac
 export function Overview({ go }: { go: (page: string) => void }) {
   const [conn, setConn] = useState({ core: core.connected, ext: core.extension })
   const [d, setD] = useState<Data | null>(null)
-  const [show, setShow] = useState(false)
-  const [copied, setCopied] = useState(false)
   useEffect(() => core.on(() => setConn({ core: core.connected, ext: core.extension })), [])
 
   useEffect(() => {
@@ -94,7 +90,6 @@ export function Overview({ go }: { go: (page: string) => void }) {
   }, [conn.core])
 
   const u = d?.usage?.today
-  const copy = () => { navigator.clipboard.writeText(token); setCopied(true); setTimeout(() => setCopied(false), 1500) }
   return (
     <div className="rise mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       {/* hero */}
@@ -117,18 +112,13 @@ export function Overview({ go }: { go: (page: string) => void }) {
 
       {!conn.ext && (
         <Card className="border-primary/30">
-          <CardContent className="grid gap-3">
-            <div className="flex items-center gap-2 font-medium"><KeyRound className="size-4 text-primary" />Pair Chrome<Button variant="outline" size="sm" className="ml-auto" onClick={() => { navigate("/setup?tab=guide") }}>Open the install guide</Button></div>
-            <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
-              <li>Open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the <code>extension</code> folder.</li>
-              <li>Click the Sqiril Copilot icon. The chat opens in Chrome's side panel.</li>
-              <li>Paste this token and press Pair.</li>
-            </ol>
-            <div className="flex gap-2">
-              <Input readOnly type={show ? "text" : "password"} value={token} className="font-mono" />
-              <Button variant="outline" size="icon" onClick={() => setShow(!show)} aria-label={show ? "Hide token" : "Show token"}>{show ? <EyeOff /> : <Eye />}</Button>
-              <Button variant="outline" size="icon" onClick={copy} aria-label="Copy token">{copied ? <Check /> : <Copy />}</Button>
+          <CardContent className="flex flex-wrap items-center gap-3">
+            <KeyRound className="size-4 text-primary" />
+            <div className="grid flex-1 gap-0.5">
+              <span className="font-medium">Chrome is not connected yet</span>
+              <span className="text-xs text-muted-foreground">Load the extension and it pairs by itself. Get started walks you through it, then your coding agent and the Brain.</span>
             </div>
+            <Button size="sm" onClick={() => navigate("/setup")}>Get started</Button>
           </CardContent>
         </Card>
       )}

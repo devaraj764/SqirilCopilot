@@ -48,7 +48,8 @@ From `package.json`, `vite.config.ts`, `components.json` and `tsconfig.json`:
 | Connectors (`/connectors`) | `connectors-page.tsx` | Connect services by API key |
 | Web testing (`/webtest`) | `web-testing-page.tsx` | Local web projects and their tests |
 | My files (`/files`) | `my-files-page.tsx` | `MyFilesSection`, files for uploads |
-| Setup and health (`/setup`) | `setup-page.tsx` | Health checks, install guide, pairing token. Uses `connect-agents.tsx` |
+| Get started (`/setup`) | `setup-page.tsx` (`SetupPage`) | First-run onboarding: running and start-at-login (`service:*` RPCs), extension and pairing, coding agent, Brain, connectors and MCP |
+| Health (`/health`) | `setup-page.tsx` (`HealthPage`) | Health checks from `core/health.js`, refreshed every 15 s |
 | Connect MCP (`/mcp`) | `AgentsTab` from `setup-page.tsx` | Copy-paste commands for outside agents. Uses `connect-agents.tsx` |
 | Updates and data (`/updates`) | `maintenance-panel.tsx` | Update check, export and import, `problem-reports.tsx` |
 | Usage (`/usage`) | `usage-panel.tsx` | Tokens and estimated cost |

@@ -1,7 +1,13 @@
-import { Bot, CircleAlert, CircleCheck } from "lucide-react"
+import { Bot, CircleAlert, CircleCheck, Cloud, HardDrive, SlidersHorizontal, Terminal } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import { InstallAgent } from "@/components/install-agent"
 import type { Provider, PublicSettings } from "@/env"
@@ -14,11 +20,76 @@ export const PROVIDERS: { id: Provider; title: string; cmd: string; install: str
   { id: "claude-code", title: "Claude Code", cmd: "claude", install: "npm install -g @anthropic-ai/claude-code", blurb: "Uses the Claude Code app already on this computer and your existing sign-in.", limits: "Its files, terminal and web tools are switched off." },
   { id: "codex", title: "Codex", cmd: "codex", install: "npm install -g @openai/codex", blurb: "Uses the Codex app already on this computer and your existing sign-in.", limits: "Its terminal is limited to read-only." },
   { id: "antigravity", title: "Antigravity", cmd: "agy", install: "Install Antigravity from antigravity.google (it provides the agy command)", blurb: "Uses the Antigravity CLI (agy) already on this computer and your Google sign-in.", limits: "Anything except the browser tools is blocked while a task runs." },
+  { id: "api", title: "Model API", cmd: "", install: "", blurb: "Any model through an OpenAI-compatible API: OpenAI, OpenRouter, Groq, DeepSeek, or a local model with Ollama or LM Studio.", limits: "Sqiril runs the loop itself, so it needs a model that supports tool calling. It has no shell, file or web tools of its own." },
+  { id: "gemini", title: "Gemini CLI", cmd: "gemini", install: "npm install -g @google/gemini-cli", blurb: "Uses Google's Gemini CLI with your Google sign-in or a Gemini API key.", limits: "Only the Sqiril tools are offered to it: its own shell, file and web tools are switched off." },
   { id: "opencode", title: "OpenCode", cmd: "opencode", install: "curl -fsSL https://opencode.ai/install | bash", blurb: "Uses OpenCode with whichever model you set up there.", limits: "Its shell, file editing and web fetch are denied." },
 ]
 
+const API_PRESETS = [
+  { name: "OpenAI", url: "https://api.openai.com/v1", key: true },
+  { name: "OpenRouter (hundreds of models)", url: "https://openrouter.ai/api/v1", key: true },
+  { name: "Groq", url: "https://api.groq.com/openai/v1", key: true },
+  { name: "DeepSeek", url: "https://api.deepseek.com/v1", key: true },
+  { name: "Mistral", url: "https://api.mistral.ai/v1", key: true },
+  { name: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", key: true },
+  { name: "Ollama (on this computer)", url: "http://localhost:11434/v1", key: false },
+  { name: "LM Studio (on this computer)", url: "http://localhost:1234/v1", key: false },
+]
+
+/** Address, key and model for the Model API provider. Saved on its own; the key is kept by the core and never shown again. */
+export const isLocalUrl = (u: string) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])/i.test(u)
+
+export function ModelApiCard({ s, mode, onSaved }: { s: PublicSettings; mode: "hosted" | "local"; onSaved: (x: PublicSettings) => void }) {
+  const presets = API_PRESETS.filter((p) => (mode === "local") === !p.key)
+  const [url, setUrl] = useState(s.apiUrl && isLocalUrl(s.apiUrl) === (mode === "local") ? s.apiUrl : presets[0].url) // shown, not saved, until you press Save
+  const [model, setModel] = useState(s.apiModel)
+  const [key, setKey] = useState("")
+  const [models, setModels] = useState<{ id: string }[]>([])
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const preset = presets.find((p) => p.url === url)
+  const save = async (extra: { apiKey?: string } = {}) => {
+    setBusy(true)
+    const r = await window.sqiril.setSettings({ apiUrl: url.trim(), apiModel: model.trim(), ...extra })
+    setBusy(false)
+    if (r.ok && r.settings) { onSaved(r.settings); setUrl(r.settings.apiUrl); setKey(""); setMsg({ ok: true, text: "Saved" }); return true }
+    setMsg({ ok: false, text: r.error ?? "Could not save" }); return false
+  }
+  const load = async () => {
+    if (!(await save(key ? { apiKey: key } : {}))) return
+    const l = await window.sqiril.agentModels("api")
+    setModels(l)
+    setMsg(l.length ? { ok: true, text: `${l.length} models found. Pick one from the list.` } : { ok: false, text: "No model list came back. Check the address and key, or type the model name yourself." })
+  }
+  return (
+    <Card><CardContent className="grid gap-4 text-sm">
+      <div className="grid gap-1.5"><Label>Service</Label>
+        <Select aria-label="Service" className="w-full" value={preset ? preset.url : "custom"} onValueChange={(v) => { if (v !== "custom") { setUrl(v); setModels([]); setMsg(null) } }}
+          options={[...presets.map((p) => ({ value: p.url, label: p.name })), { value: "custom", label: "Other (type the address below)" }]} />
+      </div>
+      <div className="grid gap-1.5"><Label htmlFor="api-url">Address</Label>
+        <Input id="api-url" value={url} placeholder="https://api.openai.com/v1" onChange={(e) => { setUrl(e.target.value); setMsg(null) }} spellCheck={false} />
+        <p className={hint}>{mode === "local" ? "A server on this computer. Start it first (Ollama or LM Studio), and make sure it is running." : "Must start with https://."}</p></div>
+      {(mode === "hosted" || s.apiKeySet) && <div className="grid gap-1.5"><Label htmlFor="api-key">API key {s.apiKeySet && <Badge variant="secondary">saved</Badge>}</Label>
+        <Input id="api-key" type="password" autoComplete="off" value={key} placeholder={s.apiKeySet ? "Leave empty to keep the saved key" : "sk-…"} onChange={(e) => { setKey(e.target.value); setMsg(null) }} />
+        <p className={hint}>Kept on this computer and sent only to the address above. Sqiril never shows it again.</p></div>}
+      <div className="grid gap-1.5"><Label htmlFor="api-model">Model</Label>
+        <Input id="api-model" list="api-models" value={model} placeholder={mode === "local" ? "for example qwen3:8b (ollama pull qwen3:8b)" : "for example gpt-4.1"} onChange={(e) => { setModel(e.target.value); setMsg(null) }} spellCheck={false} />
+        <datalist id="api-models">{models.map((m) => <option key={m.id} value={m.id} />)}</datalist></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={busy || !url.trim() || !model.trim()} onClick={() => save(key ? { apiKey: key } : {})}>Save</Button>
+        <Button size="sm" variant="outline" disabled={busy || !url.trim()} onClick={load}>Find models</Button>
+        {s.apiKeySet && <Button size="sm" variant="ghost" disabled={busy} onClick={() => save({ apiKey: "" })}>Remove saved key</Button>}
+        {msg && <span className={cn("text-xs", msg.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive")}>{msg.text}</span>}
+      </div>
+      <p className={hint}>{mode === "local" ? "Nothing leaves this computer. Pick a model that supports tool calling; small ones often click the wrong thing, so try an 8B model or larger. " : "Pick a model that supports tool calling. "}Every approval and safety check still happens in Sqiril, whichever model you use.</p>
+    </CardContent></Card>
+  )
+}
+
 const NAV = [
-  { id: "ai", label: "Sqiril Copilot", icon: Bot, hint: "Who runs the assistant, and how." },
+  { id: "ai", label: "AI", icon: Bot, hint: "Choose what does the thinking, and how Sqiril Copilot reaches it." },
+  { id: "general", label: "General", icon: SlidersHorizontal, hint: "What it does on web pages, what it learns, and its memory." },
 ] as const
 type Page = (typeof NAV)[number]["id"]
 // The section lives in the address: /settings?tab=ai.
@@ -51,6 +122,9 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
   const [msg, setMsg] = useState("")
   const [page, setPage] = useState<Page>(() => pageFromUrl())
   useEffect(() => { const f = () => setPage(pageFromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
+  const goPage = (id: Page) => { setPage(id); const u = new URL(location.href); u.searchParams.set("tab", id); history.replaceState(null, "", u) }
+  const [lastAgent, setLastAgent] = useState<Provider>("claude-code")
+  const [kindSel, setKindSel] = useState<"agent" | "hosted" | "local" | null>(null)
 
   useEffect(() => {
     window.sqiril.getSettings().then((x) => { setSaved(x); setS(x) })
@@ -73,10 +147,12 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
   }
   const revert = () => { setS(saved); setMsg("") }
 
-  const cur_p = PROVIDERS.find((p) => p.id === s.provider)!
+  const kind = kindSel ?? (s.provider !== "api" ? "agent" : isLocalUrl(s.apiUrl) ? "local" : "hosted")
+  const agentId: Provider = s.provider !== "api" ? s.provider : lastAgent
+  const cur_p = PROVIDERS.find((p) => p.id === agentId)!
   const cliName = cur_p.title
   const cliCmd = cur_p.cmd
-  const installed = found ? found[s.provider] : undefined
+  const installed = found ? found[agentId] : undefined
 
   const cur = NAV.find((n) => n.id === page)!
   return (
@@ -91,16 +167,47 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
               <p className="text-sm text-muted-foreground">{cur.hint}</p></div>
             </header>
 
+            <Tabs value={page} onValueChange={(v) => goPage(v as Page)}>
+              <TabsList variant="line" className="h-9 border-b">
+                {NAV.map((n) => <TabsTrigger key={n.id} value={n.id} className="px-4 text-sm"><n.icon className="size-4" />{n.label}</TabsTrigger>)}
+              </TabsList>
+            </Tabs>
+
             {page === "ai" && (
               <div className="grid gap-8">
-          <Section title="Who should run Sqiril Copilot?">
+          <Section title="How should it think?">
+            <div className="grid gap-2 sm:grid-cols-3" role="radiogroup">
+              {([
+                { id: "agent", icon: Terminal, title: "A coding agent", text: "Claude Code, Codex, Gemini CLI, Antigravity or OpenCode, already on this computer. Uses its sign-in and plan; no API key.", tag: "Easiest" },
+                { id: "hosted", icon: Cloud, title: "A model API", text: "OpenAI, OpenRouter, Groq, DeepSeek and more, with your own key. Choose any model they offer.", tag: "Most choice" },
+                { id: "local", icon: HardDrive, title: "A model on this computer", text: "Ollama or LM Studio. Nothing leaves your machine and there is nothing to pay.", tag: "Private" },
+              ] as const).map((k) => {
+                const on = kind === k.id
+                return (
+                  <Card key={k.id} role="radio" aria-checked={on} tabIndex={0} size="sm"
+                    onClick={() => { setKindSel(k.id); set({ provider: k.id === "agent" ? lastAgent : "api" }) }}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setKindSel(k.id); set({ provider: k.id === "agent" ? lastAgent : "api" }) } }}
+                    className={cn("cursor-pointer transition-colors", on ? "ring-2 ring-primary bg-primary/5" : "hover:bg-muted")}>
+                    <CardContent className="grid content-start gap-1.5">
+                      <span className="flex items-center justify-between gap-2"><k.icon className={cn("size-5", on ? "text-primary" : "text-muted-foreground")} /><Badge variant="secondary">{k.tag}</Badge></span>
+                      <span className="text-sm font-medium">{k.title}</span>
+                      <span className={hint}>{k.text}</span>
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+          </Section>
+
+          {kind === "agent" && (
+          <Section title="Which coding agent?">
             <div className="grid gap-2" role="radiogroup">
-              {PROVIDERS.map((p) => {
-                const on = s.provider === p.id
+              {PROVIDERS.filter((p) => p.id !== "api").map((p) => {
+                const on = agentId === p.id
                 const ver = found?.[p.id]
                 return (
                   <label key={p.id} className={cn("flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors", on ? "border-primary bg-primary/5" : "hover:bg-muted")}>
-                    <input type="radio" name="provider" className="mt-1 accent-[var(--primary)]" checked={on} onChange={() => set({ provider: p.id })} />
+                    <input type="radio" name="provider" className="mt-1 accent-[var(--primary)]" checked={on} onChange={() => { setLastAgent(p.id); set({ provider: p.id }) }} />
                     <span className="grid flex-1 gap-0.5">
                       <span className="flex items-center justify-between gap-2">
                         <span className="text-sm font-medium">{p.title}</span>
@@ -113,9 +220,16 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
               })}
             </div>
           </Section>
+          )}
 
+          {kind !== "agent" ? (
+            <Section title={kind === "local" ? "Your local model" : "Your model API"}>
+              <ModelApiCard key={kind} s={s} mode={kind} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />
+              <p className={hint}>{PROVIDERS.find((p) => p.id === "api")!.limits}</p>
+            </Section>
+          ) : (
           <Section title={`About ${cliName}`}>
-            <div className="grid gap-2 rounded-xl bg-muted p-4 text-sm">
+            <Card><CardContent className="grid gap-2 text-sm">
               {installed === null && (
                 <p className="text-amber-700 dark:text-amber-400">
                   <b>{cliName} wasn't found on this computer.</b> Press Install below (or install it yourself), run <code className="rounded bg-background px-1">{cliCmd}</code> once in a terminal to sign in, then reopen this page.
@@ -123,16 +237,21 @@ export function SettingsPanel({ onClose, onSaved, onDirty }: { onClose: () => vo
                 </p>
               )}
               {installed === null && (
-                <InstallAgent id={s.provider} title={cur_p.title} opensPage={cur_p.install.startsWith("Install ") || (s.provider === "opencode" && /Win/i.test(navigator.userAgent))} onDone={() => window.sqiril.detectAgents().then(setFound)} />
+                <InstallAgent id={agentId} title={cur_p.title} opensPage={cur_p.install.startsWith("Install ") || (agentId === "opencode" && /Win/i.test(navigator.userAgent))} onDone={() => window.sqiril.detectAgents().then(setFound)} />
               )}
               {installed && <p>Found: <code className="rounded bg-background px-1">{installed}</code></p>}
               <p className={hint}>
                 Sqiril Copilot lets {cliName} control the browser through a private connection that only works on this computer and only while a task is running. {cur_p.limits}
               </p>
-              <p className={hint}>Sqiril Copilot never asks for an API key. The model, thinking depth and billing are managed by {cliName} itself.</p>
-            </div>
+              <p className={hint}>With a coding agent, Sqiril Copilot never asks for an API key. The model, thinking depth and billing are managed by {cliName} itself.</p>
+            </CardContent></Card>
           </Section>
+          )}
+              </div>
+            )}
 
+            {page === "general" && (
+              <div className="grid gap-8">
                 <Section title="On web pages">
                   <div className="grid divide-y rounded-xl border">
                     {([

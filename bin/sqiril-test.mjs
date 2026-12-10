@@ -26,7 +26,7 @@ const given = args.filter((a) => !a.startsWith('--') && !/^\w+=/.test(a));
 const targets = given.length ? given : [findUp('.', path.join('.sqiril', 'tests'))].filter(Boolean);
 const target = targets[0]; // where the project's .sqiril folder (flows, site file, last run) is looked for
 const vars = Object.fromEntries(args.filter((a) => /^\w+=/.test(a)).map((a) => a.split(/=(.*)/s).slice(0, 2)));
-if (!target) { console.error('No .sqiril/tests folder here. Usage: sqiril-test [folder|test.md|test.json ...] [--grep=text] [--failed] [--lenient] [--slow[=ms]] [--report=file.html] [--junit=file.xml] [--update-screens] [--keep] [--publish=folder] [key=value ...]'); process.exit(2); }
+if (!target) { console.error('No .sqiril/tests folder here. Usage: sqiril-copilot test [folder|test.md|test.json ...] [--grep=text] [--failed] [--lenient] [--slow[=ms]] [--report=file.html] [--junit=file.xml] [--update-screens] [--keep] [--publish=folder] [key=value ...]'); process.exit(2); }
 
 // The tests to run: every .md and .json file in the folders (subfolders included, not __screens__), and the files given.
 const missing = targets.filter((t) => !fs.existsSync(t));

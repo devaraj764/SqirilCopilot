@@ -96,10 +96,12 @@ export function createRunner({ callExt, broadcast }) {
       siteKnowledge.resetReads();
       lastRun = null;
       // Work on the page you are looking at: the active tab becomes the current one, so the copilot never asks which site.
+      const tA = Date.now();
       try {
         const t = await callExt("tabs.useActive");
         if (t?.tabId != null) { await browser.sync(); browser.current = t.tabId; }
       } catch { /* no usable tab, or Chrome is not connected: the tools say so */ }
+      console.log(`[timing] before the agent: attach to the active tab ${Date.now() - tA} ms`);
       let ok = false;
       const emit = (kind, text) => {
         if (kind === "usage") {

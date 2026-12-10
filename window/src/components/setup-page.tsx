@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Check, CircleAlert, CircleCheck, CircleX, Copy, Eye, EyeOff, HeartPulse, PanelRight, RefreshCw, Terminal } from "lucide-react"
+import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, ExternalLink, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
 import { PageShell } from "@/components/page-shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -7,10 +7,13 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { ConnectAgents } from "@/components/connect-agents"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import type { Provider } from "@/env"
+import type { Provider, PublicSettings } from "@/env"
+import { Switch } from "@/components/ui/switch"
+import { InstallAgent } from "@/components/install-agent"
+import { HybridBrain } from "@/components/hybrid-brain"
+import { PROVIDERS, ModelApiCard, isLocalUrl } from "@/components/settings-panel"
 import { core } from "@/lib/core"
-import { param } from "@/lib/route"
+import { navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 type Check = { id: string; group: string; label: string; status: "ok" | "warn" | "fail"; detail?: string; fix?: string; muted?: boolean }
@@ -29,18 +32,6 @@ function CopyBox({ text, label, secret }: { text: string; label?: string; secret
       {secret && <Button variant="outline" size="icon" aria-label={show ? "Hide" : "Show"} onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}</Button>}
       <Button variant="outline" size="icon" aria-label="Copy" onClick={() => { navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500) }}>{done ? <Check /> : <Copy />}</Button>
     </div>
-  )
-}
-
-function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
-  return (
-    <li className="flex gap-4">
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-primary/15">{n}</span>
-      <div className="grid min-w-0 flex-1 gap-2 pb-6">
-        <h3 className="text-sm leading-7 font-medium">{title}</h3>
-        {children && <div className="grid gap-2 text-sm text-muted-foreground">{children}</div>}
-      </div>
-    </li>
   )
 }
 
@@ -103,87 +94,275 @@ export function AgentsTab() {
   )
 }
 
-function GuideTab({ h }: { h: Health | null }) {
-  const dir = h?.extensionDir ?? "~/.sqiril-copilot/extension"
+// The extension's pair.js reads the token from this page and pairs by itself; it reports back through attributes on <html>.
+function usePairState() {
+  const read = () => ({ ext: document.documentElement.dataset.sqirilExtension === "ready", paired: document.documentElement.dataset.sqirilPaired === "1" })
+  const [st, setSt] = useState(read)
+  useEffect(() => {
+    const o = new MutationObserver(() => setSt(read()))
+    o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-sqiril-extension", "data-sqiril-paired"] })
+    return () => o.disconnect()
+  }, [])
+  return st
+}
+
+function PairStatus() {
+  const { ext, paired } = usePairState()
+  const [manual, setManual] = useState(false)
+  if (paired) return <p className="flex items-center gap-2 font-medium text-emerald-600 dark:text-emerald-400"><CircleCheck className="size-4" />Paired. Chrome is connected to this app, so you can skip this step.</p>
   return (
-    <div className="grid gap-4">
-      <Card><CardContent>
-        <ol className="grid">
-          <Step n={1} title="Install and start Sqiril Copilot">
-            <p>You need Node 24 or newer. Install it once, then start it. This page is served by the running app, so you are already past this step.</p>
-            <CopyBox text="npm install -g sqiril-copilot" label="Install command" />
-            <CopyBox text="sqiril-copilot" label="Start command" />
-            <p>Or run it without installing: <code className="rounded bg-muted px-1">npx sqiril-copilot</code>. Keep it running while you use the chat. <code className="rounded bg-muted px-1">sqiril-copilot extension</code> prints the extension folder again, <code className="rounded bg-muted px-1">sqiril-copilot setup</code> reopens this guide, and <code className="rounded bg-muted px-1">sqiril-copilot test</code> runs UI tests.</p>
-            <p>Working from the source folder instead? Run <code className="rounded bg-muted px-1">npm install --legacy-peer-deps</code>, then <code className="rounded bg-muted px-1">npm run dev</code> (or <code className="rounded bg-muted px-1">npm run build</code> and <code className="rounded bg-muted px-1">npm start</code>).</p>
-          </Step>
-          <Step n={2} title="Open Chrome's extensions page">
-            <p>Chrome does not let a web page open <code className="rounded bg-muted px-1">chrome://</code> links, so copy this into a new tab's address bar:</p>
-            <CopyBox text="chrome://extensions" label="Extensions page" />
-          </Step>
-          <Step n={3} title="Turn on Developer mode">
-            <p>Use the switch at the top right of the extensions page.</p>
-          </Step>
-          <Step n={4} title="Load the extension folder">
-            <p>Press <b className="text-foreground">Load unpacked</b> and choose this folder. It is a stable copy that Sqiril Copilot refreshes every time it starts, so it survives upgrades:</p>
-            <CopyBox text={dir} label="Extension folder" />
-            <p>It appears as <b className="text-foreground">Sqiril Copilot</b>. If it was loaded before, press its reload button instead. After an update, restart Sqiril Copilot and press the reload button on the extension.</p>
-          </Step>
-          <Step n={5} title="Pin the icon and open the chat">
-            <p>Click the puzzle icon in Chrome's toolbar and pin <b className="text-foreground">Sqiril Copilot</b>. Click it: the chat opens in the side panel.</p>
-          </Step>
-          <Step n={6} title="Pair it with this app">
-            <p>The side panel asks for a pairing token the first time. Paste this and press Pair. The token only lets this computer's Chrome talk to this app.</p>
-            <CopyBox text={token} label="Pairing token" secret />
-          </Step>
-          <Step n={7} title="Reload tabs you already had open">
-            <p>Chrome adds the selection bar to a page only when it loads. Press F5 on open tabs to get it. Then open the <b className="text-foreground">Health checks</b> tab here and press Check again: every line should be green.</p>
-          </Step>
-        </ol>
-      </CardContent></Card>
+    <>
+      {ext
+        ? <><p>The extension is loaded but paired with something else (an older token, or another copy of Sqiril). Pair it with this app instead:</p>
+            <div><Button size="sm" onClick={() => window.postMessage({ type: "sqiril-pair" }, location.origin)}>Pair this Chrome</Button></div></>
+        : <p>Nothing to do: once the extension is loaded, it finds this page and pairs by itself. This line turns green when it has. If it does not, reload this page.</p>}
+      {manual
+        ? <><p>Or paste this pairing token into the side panel and press Pair. It only lets this computer's Chrome talk to this app.</p><CopyBox text={token} label="Pairing token" secret /></>
+        : <button type="button" className="w-fit text-xs underline underline-offset-4" onClick={() => setManual(true)}>Pair by hand instead</button>}
+    </>
+  )
+}
 
-      <Card><CardContent className="grid gap-3">
-        <div className="flex items-center gap-2 text-sm font-medium"><Terminal className="size-4 text-primary" />Using Chromium, or hiding the debugging bar</div>
-        <p className="text-sm text-muted-foreground">While the copilot works, Chrome shows <i>"started debugging this browser"</i> on the tab. It goes away when the task ends. To hide it completely, start the browser with this flag (close all its windows first):</p>
-        <CopyBox text="google-chrome --silent-debugger-extension-api" label="Chrome with the flag" />
-        <p className="text-sm text-muted-foreground">Chromium can also load the extension straight from the command line, which recent Google Chrome builds no longer allow:</p>
-        <CopyBox text={`chromium --silent-debugger-extension-api --load-extension=${dir}`} label="Chromium with the extension" />
-      </CardContent></Card>
+const code = "rounded bg-muted px-1 font-mono text-[0.85em]"
 
-      <Card><CardContent className="grid gap-2">
-        <div className="flex items-center gap-2 text-sm font-medium"><PanelRight className="size-4 text-primary" />If the side panel stays on "Pair" or shows nothing</div>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>Check that <code className="rounded bg-muted px-1">sqiril-copilot</code> is running and prints <i>Sqiril core listening on http://127.0.0.1:17871</i>.</li>
-          <li>A line starting <i>rejected</i> in that terminal says why: a wrong token, or a wrong origin.</li>
-          <li>Port 17871 busy? Another copy of the core is probably running. Stop it first.</li>
-          <li>Reload the extension, close the side panel, open it again.</li>
-        </ul>
-      </CardContent></Card>
+// One onboarding stage: a numbered card that turns green when done, and folds its body away once done unless opened again.
+function Stage({ n, title, done, optional, summary, startOpen, children }: { n: number; title: string; done?: boolean; optional?: boolean; summary?: React.ReactNode; startOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState<boolean | null>(startOpen ? true : null)
+  useEffect(() => { if (startOpen) setOpen((o) => o ?? true) }, [startOpen]) // e.g. once it is known that start at login is off
+  const shown = open ?? !done
+  return (
+    <Card className={cn("gap-0 py-0", done && "border-emerald-500/30")}><CardContent className="grid gap-3 py-4">
+      <button type="button" className="flex items-center gap-3 text-left" onClick={() => setOpen(!shown)}>
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1", done ? "bg-emerald-500/15 text-emerald-600 ring-emerald-500/30 dark:text-emerald-400" : "bg-primary/10 text-primary ring-primary/15")}>
+          {done ? <Check className="size-3.5" /> : n}
+        </span>
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex items-center gap-2 text-sm font-medium">{title}{optional && <Badge variant="outline" className="font-normal">Optional</Badge>}</span>
+          {summary && <span className="text-xs text-muted-foreground">{summary}</span>}
+        </span>
+        <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", shown && "rotate-180")} />
+      </button>
+      {shown && <div className="grid gap-3 pl-10 text-sm text-muted-foreground">{children}</div>}
+    </CardContent></Card>
+  )
+}
+
+function Sub({ n, title, children }: { n: string; title: string; children?: React.ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-sm font-medium text-foreground"><span className="mr-2 text-xs text-primary">{n}</span>{title}</p>
+      {children}
     </div>
   )
 }
 
-export function SetupPage() {
-  const fromUrl = () => (param("tab") === "guide" ? "guide" : "health")
-  const [tab, setTab] = useState(fromUrl)
-  useEffect(() => { const f = () => setTab(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
+function RunningStage() {
+  const [svc, setSvc] = useState<{ autostart: string; background: boolean; npx: boolean; platform: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState("")
+  useEffect(() => { core.rpc("service:get", [], true).then((x) => setSvc(x as never)).catch(() => {}) }, [])
+  const on = !!svc?.autostart.startsWith("on")
+  const toggle = async (v: boolean) => {
+    setBusy(true); setNote("")
+    const r = (await core.rpc("service:autostart", [v], true).catch((e) => ({ ok: false, error: String(e) }))) as { ok: boolean; note?: string; error?: string; autostart?: string }
+    if (r.autostart) setSvc((x) => (x ? { ...x, autostart: r.autostart! } : x))
+    setNote(r.ok ? r.note ?? "" : r.error ?? "Could not change it"); setBusy(false)
+  }
+  return (
+    <Stage n={1} title="Sqiril Copilot is running" done startOpen={!!svc && !on} summary={on ? "Starts by itself when you log in" : svc?.background ? "Running in the background" : "Running in a terminal: closing it stops Sqiril"}>
+      <p>Installing is done: this page comes from the app running on your computer. The chat in Chrome works while it runs.</p>
+      <label className="flex items-center gap-4 rounded-xl border p-3">
+        <span className="grid flex-1 gap-0.5">
+          <span className="text-sm font-medium text-foreground">Start Sqiril Copilot when I log in</span>
+          <span className="text-xs">Runs quietly in the background, so the chat is always ready. You can turn this off here or with <code className={code}>sqiril-copilot autostart off</code>.</span>
+        </span>
+        <Switch checked={on} disabled={!svc || busy || svc.npx} onCheckedChange={toggle} />
+      </label>
+      {svc?.npx && <p className="text-xs text-amber-700 dark:text-amber-400">Started with npx, which runs from a temporary cache. To start at login, install it: <code className={code}>npm install -g sqiril-copilot</code></p>}
+      {note && <p className="text-xs">{note}</p>}
+      <details className="text-xs">
+        <summary className="cursor-pointer select-none">Terminal commands</summary>
+        <ul className="mt-2 grid gap-1">
+          <li><code className={code}>sqiril-copilot start</code> runs it in the background, <code className={code}>stop</code> stops it, <code className={code}>status</code> shows if it is running</li>
+          <li><code className={code}>sqiril-copilot</code> runs it in the terminal instead (Ctrl+C stops it)</li>
+          <li><code className={code}>sqiril-copilot setup</code> reopens this guide, <code className={code}>logs</code> shows its output</li>
+        </ul>
+      </details>
+    </Stage>
+  )
+}
+
+function ExtensionStage({ dir }: { dir: string }) {
+  const { ext, paired } = usePairState()
+  const [copied, setCopied] = useState(false)
+  const [shown, setShown] = useState<"" | "ok" | "fail">("")
+  const mac = /Mac/i.test(navigator.platform)
+  const openExtensions = async () => {
+    try { await navigator.clipboard.writeText("chrome://extensions"); setCopied(true) } catch { /* the address is shown below to copy by hand */ }
+    window.open("about:blank", "_blank")
+  }
+  return (
+    <Stage n={2} title="Add the extension to Chrome" done={paired} summary={paired ? "Loaded and paired" : ext ? "Loaded, not paired yet" : "About a minute"}>
+      <Sub n="a" title="Open Chrome's extensions page">
+        <p>Web pages can't open <code className={code}>chrome://</code> addresses, so this copies it and opens a new tab: paste it into the address bar and press Enter.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={openExtensions}><ExternalLink />Copy address and open a new tab</Button>
+          {copied && <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"><Check className="size-3.5" />Copied <code className={code}>chrome://extensions</code></span>}
+        </div>
+      </Sub>
+      <Sub n="b" title="Turn on Developer mode"><p>The switch at the top right of the extensions page.</p></Sub>
+      <Sub n="c" title="Press Load unpacked and pick this folder">
+        <CopyBox text={dir} label="Extension folder" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={async () => { const r = (await core.rpc("service:showExtension", [], true).catch(() => ({ ok: false }))) as { ok: boolean }; setShown(r.ok ? "ok" : "fail") }}><FolderOpen />Show the folder</Button>
+          {shown === "ok" && <span className="text-xs">Opened in your file manager.</span>}
+          {shown === "fail" && <span className="text-xs">Could not open it; copy the path instead.</span>}
+        </div>
+        <p className="text-xs">Quicker: in Chrome's folder picker press {mac ? <kbd className={code}>⌘ ⇧ G</kbd> : <kbd className={code}>Ctrl L</kbd>}, paste the path, and press Enter.{!mac && <> Hidden folders: <kbd className={code}>Ctrl H</kbd>.</>}</p>
+      </Sub>
+      <Sub n="d" title="Pin it, and pair">
+        <p>Click the puzzle icon in Chrome's toolbar and pin <b className="text-foreground">Sqiril Copilot</b>. Pairing happens by itself:</p>
+        <PairStatus />
+      </Sub>
+      <Sub n="e" title="Reload tabs you already had open"><p>Press F5 on them: the selection bar is added to a page when it loads.</p></Sub>
+    </Stage>
+  )
+}
+
+function AgentStage() {
+  const [s, setS] = useState<PublicSettings | null>(null)
+  const [found, setFound] = useState<Record<Provider, string | null> | null>(null)
+  useEffect(() => { window.sqiril.getSettings().then(setS).catch(() => {}); window.sqiril.detectAgents().then(setFound).catch(() => {}) }, [])
+  const pick = async (id: Provider) => { const r = await window.sqiril.setSettings({ provider: id }); if (r.ok && r.settings) setS(r.settings) }
+  const cur = PROVIDERS.find((p) => p.id === s?.provider)
+  const ok = !!(s && found?.[s.provider])
+  return (
+    <Stage n={3} title="Choose the coding agent that does the work" done={ok} summary={cur ? `${cur.title}${found ? (found[cur.id] ? " · installed" : " · not installed") : ""}` : "Checking…"}>
+      <p>Sqiril Copilot uses an AI coding agent you already have, with its own sign-in and plan, so no API key is needed. Or choose Model API to use any OpenAI-compatible model with your own key, or a local one.</p>
+      <div className="grid gap-2" role="radiogroup">
+        {PROVIDERS.map((p) => {
+          const on = s?.provider === p.id, ver = found?.[p.id]
+          return (
+            <label key={p.id} className={cn("flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors", on ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+              <input type="radio" name="onboard-provider" className="mt-1 accent-[var(--primary)]" checked={on} onChange={() => pick(p.id)} />
+              <span className="grid flex-1 gap-0.5">
+                <span className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-foreground">{p.title}</span>
+                  {found && <Badge variant={ver ? "secondary" : "outline"}>{ver ? "Installed" : "Not found"}</Badge>}</span>
+                <span className="text-xs">{p.blurb}</span>
+              </span>
+            </label>
+          )
+        })}
+      </div>
+      {s && cur?.id === "api" && <ModelApiCard s={s} mode={isLocalUrl(s.apiUrl) ? "local" : "hosted"} onSaved={setS} />}
+      {cur && cur.id !== "api" && found && !found[cur.id] && (
+        <div className="grid gap-2 rounded-xl bg-muted p-3">
+          <p className="text-xs">Install {cur.title}, then run <code className="rounded bg-background px-1">{cur.cmd}</code> once in a terminal to sign in.</p>
+          <InstallAgent id={cur.id} title={cur.title} opensPage={cur.install.startsWith("Install ") || (cur.id === "opencode" && /Win/i.test(navigator.userAgent))} onDone={() => window.sqiril.detectAgents().then(setFound)} />
+        </div>
+      )}
+    </Stage>
+  )
+}
+
+function BrainStage() {
+  const [s, setS] = useState<PublicSettings | null>(null)
+  const [more, setMore] = useState(false)
+  useEffect(() => { window.sqiril.getSettings().then(setS).catch(() => {}) }, [])
+  const set = async (p: Partial<PublicSettings>) => { const r = await window.sqiril.setSettings(p); if (r.ok && r.settings) setS(r.settings) }
+  return (
+    <Stage n={4} title="The Brain: what it remembers" startOpen summary={s ? (s.learnFromChats !== false ? "Learns from tasks" : "Does not learn from tasks") + (s.semanticSearch ? " · Hybrid Brain on" : "") : undefined}>
+      <p>The Brain is a private file on this computer: facts you tell it, how websites work, and flows it can repeat. Nothing is uploaded. You can see and edit everything in <a className="underline underline-offset-4" href="/brain" onClick={(e) => { e.preventDefault(); navigate("/brain") }}>Brain</a>.</p>
+      <label className="flex items-center gap-4 rounded-xl border p-3">
+        <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium text-foreground">Learn from tasks</span>
+          <span className="text-xs">After a task, remember what you told it and how sites work, and save flows for next time.</span></span>
+        <Switch checked={s?.learnFromChats !== false} disabled={!s} onCheckedChange={(v) => set({ learnFromChats: v })} />
+      </label>
+      {more ? <HybridBrain /> : <button type="button" className="w-fit text-xs underline underline-offset-4" onClick={() => setMore(true)}>Hybrid Brain: search by meaning with a small local model (optional)</button>}
+    </Stage>
+  )
+}
+
+function ExtrasStage() {
+  const [provider, setProvider] = useState<Provider | null>(null)
+  const [mcp, setMcp] = useState(false)
+  useEffect(() => { window.sqiril.getSettings().then((x) => setProvider(x.provider)).catch(() => {}) }, [])
+  return (
+    <Stage n={5} title="Connect more" optional done={false} summary="Services, and your coding agent in the terminal">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <a href="/connectors" onClick={(e) => { e.preventDefault(); navigate("/connectors") }} className="grid gap-1 rounded-xl border p-3 hover:bg-muted">
+          <span className="flex items-center gap-2 text-sm font-medium text-foreground"><KeyRound className="size-4 text-primary" />Connectors</span>
+          <span className="text-xs">GitHub, Notion, Slack and more through their APIs: faster and steadier than clicking through the website.</span>
+        </a>
+        <button type="button" onClick={() => setMcp(!mcp)} className="grid gap-1 rounded-xl border p-3 text-left hover:bg-muted">
+          <span className="flex items-center gap-2 text-sm font-medium text-foreground"><Plug className="size-4 text-primary" />Connect MCP</span>
+          <span className="text-xs">Let Claude Code, Codex and others open and test pages in your Chrome while you code.</span>
+        </button>
+      </div>
+      {mcp && provider && <ConnectAgents provider={provider} />}
+    </Stage>
+  )
+}
+
+function GuideTab({ h }: { h: Health | null }) {
+  const dir = h?.extensionDir ?? "~/.sqiril-copilot/extension"
+  return (
+    <div className="grid gap-3">
+      <RunningStage />
+      <ExtensionStage dir={dir} />
+      <AgentStage />
+      <BrainStage />
+      <ExtrasStage />
+
+      <Card><CardContent className="grid gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="size-4 text-primary" />Try it</div>
+        <p className="text-sm text-muted-foreground">Click the Sqiril icon in Chrome to open the chat, then ask something like:</p>
+        <ul className="grid gap-1 text-sm">
+          {["Summarize this page", "Find a vegetarian recipe for 4 and save the ingredients", "Every Monday, check my GitHub notifications", "/help"].map((t) => <li key={t} className="w-fit rounded-lg bg-muted px-2.5 py-1 font-mono text-xs">{t}</li>)}
+        </ul>
+      </CardContent></Card>
+
+      <details className="rounded-xl border p-4 text-sm">
+        <summary className="flex cursor-pointer items-center gap-2 font-medium select-none"><Terminal className="size-4 text-primary" />Chromium, the debugging bar, and when pairing fails</summary>
+        <div className="mt-3 grid gap-2 text-muted-foreground">
+          <p>While the copilot works, Chrome shows <i>"started debugging this browser"</i>. It goes away when the task ends. To hide it, start Chrome with this flag (close all its windows first):</p>
+          <CopyBox text="google-chrome --silent-debugger-extension-api" label="Chrome with the flag" />
+          <p>Chromium can load the extension from the command line:</p>
+          <CopyBox text={`chromium --silent-debugger-extension-api --load-extension=${dir}`} label="Chromium with the extension" />
+          <p>Side panel stuck on "Pair"? Look at <a className="underline underline-offset-4" href="/health" onClick={(e) => { e.preventDefault(); navigate("/health") }}>Health</a> and <code className={code}>sqiril-copilot status</code>, reload the extension, then reload this page. A line starting <i>rejected</i> in <code className={code}>sqiril-copilot logs</code> says why.</p>
+        </div>
+      </details>
+    </div>
+  )
+}
+
+function useHealth(every = 0) {
   const [h, setH] = useState<Health | null>(null)
   const [loading, setLoading] = useState(false)
   const run = useCallback(async () => {
     setLoading(true)
     try { setH((await core.rpc("health:check", [], true)) as Health) } catch { /* the core is down: the sidebar says so */ } finally { setLoading(false) }
   }, [])
-  useEffect(() => { void run(); const t = setInterval(run, 15000); return () => clearInterval(t) }, [run])
-  const attention = (h?.fail ?? 0) + (h?.warn ?? 0)
+  useEffect(() => { void run(); if (!every) return; const t = setInterval(run, every); return () => clearInterval(t) }, [run, every])
+  return { h, loading, run }
+}
+
+/** /setup: first-run onboarding, from a running app to a paired Chrome, a coding agent and the Brain. */
+export function SetupPage() {
+  const { h } = useHealth()
   return (
-    <PageShell icon={HeartPulse} title="Setup and health" description="Check that everything is working, and install the Chrome extension step by step.">
-      <Tabs value={tab} onValueChange={(v) => { setTab(v as string); history.pushState(null, "", v === "guide" ? "?tab=guide" : location.pathname) }}>
-        <TabsList>
-          <TabsTrigger value="health">Health checks{attention ? <Badge variant="outline" className="ml-1.5">{attention}</Badge> : null}</TabsTrigger>
-          <TabsTrigger value="guide">Install the extension</TabsTrigger>
-        </TabsList>
-        <TabsContent value="health" className="mt-4"><HealthTab h={h} loading={loading} run={run} /></TabsContent>
-        <TabsContent value="guide" className="mt-4"><GuideTab h={h} /></TabsContent>
-      </Tabs>
+    <PageShell icon={Rocket} title="Get started" description="Set up Sqiril Copilot in a few steps. Each one turns green when it is done.">
+      <GuideTab h={h} />
+    </PageShell>
+  )
+}
+
+/** /health: the live checks (core, Chrome, coding agent, Brain, connectors...), refreshed every 15 seconds. */
+export function HealthPage() {
+  const { h, loading, run } = useHealth(15000)
+  return (
+    <PageShell icon={HeartPulse} title="Health" description="Checks that everything Sqiril Copilot needs is working, and says how to fix what is not.">
+      <HealthTab h={h} loading={loading} run={run} />
     </PageShell>
   )
 }

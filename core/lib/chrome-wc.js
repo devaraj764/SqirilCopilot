@@ -191,12 +191,15 @@ export class ChromeBrowser {
   async newTab(url) {
     const r = await this.ext.call('tabs.open', { url: url || 'about:blank' });
     this.current = r.tabId;
+    await this.focusTab();
     await this.sync();
     return true;
   }
   /** Show the tab the Copilot is working in, because the user has to look at it or act on it. */
   async focusTab() { if (this.current != null) await this.ext.call('tabs.focus', { tabId: this.current }).catch(() => {}); }
-  switchTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.current = t.id; return true; }
+  // The tab the Copilot works in comes to the front: so the user sees it, and because Chrome slows background tabs
+  // down (timers held back to once a second or less), which made every step on them wait and some clicks misfire.
+  async switchTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.current = t.id; await this.focusTab(); return true; }
   closeTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.ext.call('tabs.close', { tabId: t.id }).catch(() => {}); this.wcs.delete(t.id); if (this.current === t.id) this.current = null; return true; }
   async readTabs(max = 2500) {
     await this.sync();

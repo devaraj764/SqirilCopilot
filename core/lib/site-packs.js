@@ -632,8 +632,13 @@ export function findFlows(url, text) {
   const score = (f) => {
     const w = [...flowWords(`${f.name.replace(/-/g, ' ')} ${f.description} ${f.name.replace(/-/g, ' ')}`)];
     if (!w.length) return 0;
-    const hit = q.filter((x) => w.some((y) => y === x || (x.length >= 4 && y.length >= 4 && (y.startsWith(x.slice(0, 5)) || x.startsWith(y.slice(0, 5)))))).length;
-    return hit / q.length;
+    // Same word, or the same start (typos like "messsage", plurals, "sending" for "send").
+    const same = (x, y) => x === y || (x.length >= 4 && y.length >= 4 && (y.startsWith(x.slice(0, 4)) || x.startsWith(y.slice(0, 4))));
+    const hit = q.filter((x) => w.some((y) => same(x, y))).length;
+    // A long request ("open whatsapp and send a message to myself, say good morning") must not drown a short flow name: also score by how much of the flow's own name the request covers.
+    const nm = [...flowWords(f.name.replace(/-/g, ' '))];
+    const named = nm.length ? nm.filter((y) => q.some((x) => same(x, y))).length / nm.length : 0;
+    return Math.max(hit / q.length, named >= 0.67 ? named * 0.8 : 0);
   };
   const rank = (list) => list.map((f) => ({ ...f, score: score(f) })).filter((f) => f.score >= 0.34).sort((a, b) => b.score - a.score).slice(0, 5);
   const here = isPackUrl(url) ? flowsForUrl(url) : { host: '', mine: [], available: [] };

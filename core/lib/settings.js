@@ -1,6 +1,7 @@
 // Settings, stored in sqiril.db (see db.js). Sqiril holds no AI keys: it runs the agent CLIs the user already signed in to.
 import crypto from 'node:crypto';
 import { getDb } from './db.js';
+import { cleanApiUrl } from './api-agent.js';
 
 // Search engines you can pick in Settings. %s is where the search words go. Others (like one imported from Chrome) are kept as "custom".
 export const SEARCH_ENGINES = [
@@ -20,8 +21,8 @@ export const validSearchUrl = (u) => { try { const s = String(u); return s.lengt
 /** The web address that searches for this text with your chosen engine. */
 export const searchUrlFor = (text) => { const t = load().searchUrl; return (validSearchUrl(t) ? t : DEFAULTS.searchUrl).replace(/%s/g, encodeURIComponent(String(text))); };
 
-export const DEFAULTS = { provider: 'claude-code', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
-const SECRET_KEYS = ['externalToken', 'apiKeyEnc']; // stored too, but never shown to the UI
+export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, terminalMode: 'ask', commandRules: [], models: {}, webProjects: [], onboarded: false };
+const SECRET_KEYS = ['externalToken', 'apiKeyEnc', 'apiKey']; // stored too, but never shown to the UI
 
 function readAll() {
   const out = {};
@@ -45,14 +46,16 @@ function writeMany(entries, removeKeys = []) {
 
 export function load() {
   const all = { ...DEFAULTS, ...readAll() };
-  if (!['claude-code', 'codex', 'antigravity', 'opencode'].includes(all.provider)) all.provider = DEFAULTS.provider; // the removed 'api' provider
+  if (!['claude-code', 'codex', 'antigravity', 'opencode', 'gemini', 'api'].includes(all.provider)) all.provider = DEFAULTS.provider;
   return all;
 }
 
 export async function save(patch) {
   const next = { ...load() };
   for (const k of Object.keys(DEFAULTS)) if (patch[k] !== undefined) next[k] = patch[k];
-  if (!['claude-code', 'codex', 'antigravity', 'opencode'].includes(next.provider)) next.provider = DEFAULTS.provider; // includes the removed 'api' provider
+  if (!['claude-code', 'codex', 'antigravity', 'opencode', 'gemini', 'api'].includes(next.provider)) next.provider = DEFAULTS.provider;
+  if (patch.apiUrl !== undefined) { const t = String(patch.apiUrl).trim(); const u = t ? cleanApiUrl(t) : ''; if (t && !u) throw new Error('The model API address must start with https:// (http:// is allowed only for this computer, like http://localhost:11434/v1).'); next.apiUrl = u; }
+  next.apiModel = String(next.apiModel || '').trim().slice(0, 120);
   if (patch.homepage !== undefined) {
     let h = String(next.homepage).trim();
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(h)) h = 'https://' + h; // "example.org" -> https://example.org
@@ -67,6 +70,7 @@ export async function save(patch) {
   next.learnFromChats = !!next.learnFromChats;
   next.semanticSearch = !!next.semanticSearch;
   if (!['Xenova/bge-small-en-v1.5', 'Xenova/multilingual-e5-small', 'Xenova/bge-base-en-v1.5'].includes(next.embedModel)) next.embedModel = DEFAULTS.embedModel;
+  next.speed = ['fast', 'balanced', 'thorough'].includes(next.speed) ? next.speed : 'fast'; // how long the agent thinks before acting
   next.embedUnloadMin = [0, 1, 5, 15, 30, 60].includes(Number(next.embedUnloadMin)) ? Number(next.embedUnloadMin) : 5; // 0 = keep the model loaded
   next.rememberPages = !!next.rememberPages;
   next.restoreTabs = !!next.restoreTabs;
@@ -83,10 +87,12 @@ export async function save(patch) {
   next.commandRules = Array.isArray(next.commandRules) ? [...new Set(next.commandRules.filter((r) => typeof r === 'string' && /^[\w.+-]+( [\w-]+)?$/.test(r)))].slice(0, 200) : [];
 
   next.webProjects = Array.isArray(next.webProjects) ? next.webProjects.filter((p) => p && typeof p.path === 'string' && p.path).map((p) => ({ path: p.path, via: ['agent', 'manual', 'pack'].includes(p.via) ? p.via : 'manual', added: Number(p.added) || 0, seen: Number(p.seen) || 0 })).slice(-30) : [];
-  next.models = Object.fromEntries(Object.entries(next.models && typeof next.models === 'object' ? next.models : {}).filter(([k, v]) => ['claude-code', 'codex', 'antigravity', 'opencode'].includes(k) && typeof v === 'string' && /^[A-Za-z0-9][\w.:/\[\]-]{0,79}$/.test(v)));
+  next.models = Object.fromEntries(Object.entries(next.models && typeof next.models === 'object' ? next.models : {}).filter(([k, v]) => ['claude-code', 'codex', 'antigravity', 'opencode', 'gemini'].includes(k) && typeof v === 'string' && /^[A-Za-z0-9][\w.:/\[\]-]{0,79}$/.test(v)));
 
   const entries = {}, remove = ['apiKeyEnc', 'model', 'effort', 'maxSteps']; // leftovers from the removed API-key provider
   for (const k of Object.keys(DEFAULTS)) entries[k] = next[k];
+  const keyPatch = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : undefined; // the key is stored, never sent back to the panel
+  if (keyPatch) entries.apiKey = keyPatch.slice(0, 400); else if (patch.apiKey === '') remove.push('apiKey');
   writeMany(entries, remove);
   return load();
 }
@@ -94,7 +100,7 @@ export async function save(patch) {
 // What the UI may see: never the token.
 export function publicView() {
   const all = load();
-  return Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_KEYS.includes(k)));
+  return { ...Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_KEYS.includes(k))), apiKeySet: !!all.apiKey };
 }
 
 /** Stable token for the optional always-on connection, created on first use. */

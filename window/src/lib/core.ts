@@ -8,7 +8,8 @@ declare const chrome: any
 const meta = (n: string) => document.querySelector<HTMLMetaElement>(`meta[name="${n}"]`)?.content ?? ""
 const inExtension = location.protocol === "chrome-extension:"
 let token = meta("sqiril-token").startsWith("__") ? "" : meta("sqiril-token")
-const port = (meta("sqiril-port").startsWith("__") ? "" : meta("sqiril-port")) || (inExtension ? "17871" : location.port)
+let port = (meta("sqiril-port").startsWith("__") ? "" : meta("sqiril-port")) || (inExtension ? "17871" : location.port)
+const portOf = (p: unknown) => (Number.isInteger(p) && (p as number) > 1023 ? String(p) : "17871") // the side panel: the port saved by pairing
 
 type Msg = { type: string; [k: string]: unknown }
 type Listener = (m: Msg) => void
@@ -26,9 +27,11 @@ class Core {
 
   constructor() {
     if (inExtension) {
-      chrome.storage.local.get("token").then((r: { token?: string }) => { token = r.token ?? ""; this.open() })
-      chrome.storage.onChanged.addListener((c: Record<string, unknown>, area: string) => {
-        if (area === "local" && c.token) { token = (c.token as { newValue?: string }).newValue ?? ""
+      chrome.storage.local.get(["token", "port"]).then((r: { token?: string; port?: number }) => { token = r.token ?? ""; port = portOf(r.port); this.open() })
+      chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>, area: string) => {
+        if (area === "local" && (c.token || c.port)) {
+          if (c.token) token = (c.token.newValue as string) ?? ""
+          if (c.port) port = portOf(c.port.newValue)
           if (this.ws && this.ws.readyState <= 1) this.ws.close() // its onclose reconnects with the new token
           else this.open()
         }

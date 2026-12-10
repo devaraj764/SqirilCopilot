@@ -7,6 +7,13 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+// node:sqlite prints an "experimental feature" warning on every start; users can't act on it, so hide only that one.
+const emitWarning = process.emitWarning;
+process.emitWarning = (w, ...rest) => {
+  if (String(w?.message ?? w).includes("SQLite is an experimental feature")) return;
+  return emitWarning.call(process, w, ...rest);
+};
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOME = path.join(os.homedir(), ".sqiril-copilot");
 const EXT_DEST = path.join(HOME, "extension");
@@ -20,7 +27,14 @@ if (flag("-h") || flag("--help")) {
 
 Usage: sqiril-copilot [command] [options]
 
-  (none)        start the core and open the control panel
+  (none)        run the core in this terminal (Ctrl+C stops it) and open the control panel
+  start         run the core in the background and give the terminal back
+  stop          stop the background core
+  restart       stop it and start it again (after an update)
+  status        is it running, on which port, is Chrome connected, does it start at login
+  logs [-f]     the background core's recent output (-f keeps following it)
+  autostart on|off|status
+                start the core in the background whenever you log in
   extension     copy the Chrome extension to a stable folder and print its path
   setup         start and open the install guide
   test [paths]  run UI tests (.sqiril/tests, subfolders included) in your Chrome; --grep=text --failed --report=f.html --junit=f.xml --publish
@@ -64,9 +78,75 @@ async function openPanel(port, page) {
   openUrl(url);
 }
 
+// The extension lives in Chrome, so the control panel (and the setup guide, which pairs Chrome by itself) opens in Chrome when it
+// is installed; otherwise in the default browser.
+function chromeCommand(url) {
+  if (process.platform === "darwin") {
+    for (const app of ["Google Chrome", "Chromium"]) {
+      if ([path.join("/Applications", app + ".app"), path.join(os.homedir(), "Applications", app + ".app")].some((d) => fs.existsSync(d))) return ["open", ["-a", app, url]];
+    }
+    return null;
+  }
+  if (process.platform === "win32") {
+    const roots = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
+    const exe = roots.map((r) => path.join(r, "Google", "Chrome", "Application", "chrome.exe")).find((f) => fs.existsSync(f));
+    return exe ? [exe, [url]] : null;
+  }
+  const dirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const name of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
+    const bin = dirs.map((d) => path.join(d, name)).find((f) => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch { return false; } });
+    if (bin) return [bin, [url]];
+  }
+  return null;
+}
+
 function openUrl(url) {
-  const [cmd, a] = process.platform === "darwin" ? ["open", []] : process.platform === "win32" ? ["cmd", ["/c", "start", ""]] : ["xdg-open", []];
-  try { spawn(cmd, [...a, url], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
+  const [cmd, a] = chromeCommand(url) || (process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]]);
+  try { spawn(cmd, a, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
+}
+
+const COMMANDS = new Set(["start", "stop", "restart", "status", "logs", "autostart", "extension", "setup", "test"]);
+const cmd = args[0] && !args[0].startsWith("-") ? args[0] : "";
+if (cmd && !COMMANDS.has(cmd)) {
+  console.error(`Unknown command: ${cmd}\nRun sqiril-copilot --help to see the commands.`);
+  process.exit(2);
+}
+const svc = await import("../core/lib/service.js");
+const portArg = () => Number(process.env.SQIRIL_PORT || 17871);
+const tokenNow = async () => { try { return (await import("../core/server.js")).loadToken(); } catch { return ""; } };
+
+if (cmd === "stop") {
+  console.log((await svc.stop()) ? "Sqiril Copilot stopped." : "Sqiril Copilot is not running in the background.");
+  if (svc.autostartState().startsWith("on")) console.log("It still starts when you log in (sqiril-copilot autostart off to change that).");
+  process.exit(0);
+}
+if (cmd === "status") {
+  const { cur, s, autostart } = await svc.status(portArg(), await tokenNow());
+  if (!s) console.log(cur ? `Starting, or not answering (pid ${cur.pid}). See: sqiril-copilot logs` : "Sqiril Copilot is not running. Start it with: sqiril-copilot start");
+  else {
+    const up = s.uptime < 120 ? `${s.uptime}s` : s.uptime < 7200 ? `${Math.round(s.uptime / 60)} min` : `${Math.round(s.uptime / 3600)} h`;
+    console.log(`Sqiril Copilot ${pkg.version} is running\n  Control panel  http://127.0.0.1:${s.port}/\n  Process        ${s.pid}, up ${up}\n  Chrome         ${s.chrome ? "connected" : "not connected (open Chrome; is the extension loaded and paired?)"}`);
+  }
+  console.log(`  Start at login ${autostart}`);
+  process.exit(0);
+}
+if (cmd === "logs") {
+  if (flag("-f") || flag("--follow")) { svc.followLogs(); await new Promise(() => {}); }
+  console.log(svc.logs());
+  process.exit(0);
+}
+if (cmd === "autostart") {
+  const sub = args[1] || "status";
+  try {
+    if (sub === "on") console.log(await svc.autostartOn(portArg()));
+    else if (sub === "off") {
+      const was = svc.running();
+      console.log((await svc.autostartOff()) ? "Start at login is off." : "Start at login was already off.");
+      if (was && !svc.running()) { await svc.startBackground(was.port).catch(() => {}); console.log("Sqiril Copilot is still running in the background until you stop it or log out."); }
+    } else if (sub === "status") console.log(`Start at login: ${svc.autostartState()}`);
+    else { console.error("Use: sqiril-copilot autostart on | off | status"); process.exit(2); }
+  } catch (e) { console.error(e.message || String(e)); process.exit(1); }
+  process.exit(0);
 }
 
 // `sqiril-copilot test ...`: the test runner talks to a core that is already running; it starts nothing.
@@ -82,6 +162,27 @@ if (args[0] === "extension") {
   process.exit(0);
 }
 
+// start / restart: the same core, run detached with its output in ~/.sqiril-copilot/core.log.
+if (cmd === "start" || cmd === "restart") {
+  const port = portArg();
+  const first = !fs.existsSync(SEEN);
+  try {
+    if (cmd === "restart") {
+      if (svc.restartService()) { for (let i = 0; i < 40 && !svc.running(); i++) await new Promise((r) => setTimeout(r, 250)); }
+      else { await svc.stop(); await svc.startBackground(port); }
+    }
+    const r = cmd === "restart" ? (svc.running() || await svc.startBackground(port)) : await svc.startBackground(port);
+    console.log(`Sqiril Copilot ${pkg.version} is ${r.already ? "already running" : cmd === "restart" ? "restarted" : "running"} in the background
+  Control panel  http://127.0.0.1:${r.port}/
+  Extension      ${dest}
+  Log            ${svc.LOG_FILE}
+
+Stop it with: sqiril-copilot stop${svc.autostartState().startsWith("on") ? "" : "\nStart it whenever you log in: sqiril-copilot autostart on"}`);
+    if (!flag("--no-open") && cmd === "start") await openPanel(r.port, first ? "/setup?tab=guide" : "/");
+  } catch (e) { console.error(e.message || String(e)); process.exit(1); }
+  process.exit(0);
+}
+
 const { start, PORT } = await import("../core/server.js");
 (await import("../core/lib/problems.js")).install(); // keep a short, private list of the core's own crashes
 const port = Number(process.env.SQIRIL_PORT || PORT);
@@ -93,7 +194,8 @@ try {
   s = await start({ port });
 } catch (e) {
   if (e.code === "EADDRINUSE") {
-    console.log(`Sqiril Copilot is already running on port ${port}.`);
+    const bg = svc.running();
+    console.log(`Sqiril Copilot is already running on port ${port}${bg ? ` in the background (process ${bg.pid}; sqiril-copilot stop stops it)` : ""}.`);
     if (!flag("--no-open")) await openPanel(port, page);
     process.exit(0);
   }
@@ -103,8 +205,10 @@ try {
 console.log(`\nSqiril Copilot ${pkg.version} is running`);
 console.log(`  Control panel  http://127.0.0.1:${s.port}/`);
 console.log(`  Extension      ${dest}`);
-if (first) console.log(`\nFirst time? The install guide opens in your browser. It walks you through loading the extension and pairing it.`);
-console.log(`\nPress Ctrl+C to stop.\n`);
+if (first && flag("--no-open")) console.log(`\nFirst time? Run sqiril-copilot setup to open the install guide.`);
+else if (first) console.log(`\nFirst time? The install guide opens in Chrome. It walks you through loading the extension, and Chrome pairs by itself once it is loaded.`);
+svc.writePid(s.port);
+if (!process.env.SQIRIL_BACKGROUND) console.log(`\nPress Ctrl+C to stop. To run it in the background instead: sqiril-copilot start\n`);
 try { fs.writeFileSync(SEEN, new Date().toISOString()); } catch {}
 if (!flag("--no-open")) await openPanel(s.port, page);
 
