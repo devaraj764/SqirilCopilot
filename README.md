@@ -92,7 +92,7 @@ The user guide, install steps and troubleshooting are on the Sqiril Copilot site
 
 ## Contributing
 
-The source is public so you can read it, run it and fork it under the MIT license. It is not open to outside contributions: pull requests and issues are not being accepted, and may be closed without review.
+The source is public so you can read it, run it and fork it under the MIT license. It is not open to outside contributions: pull requests, feature requests and discussions are not accepted, and may be closed without review. The one exception is problem reports: when something goes wrong, the control panel's "Report on GitHub" button opens a ready-made issue with personal details removed.
 
 ## Security
 
