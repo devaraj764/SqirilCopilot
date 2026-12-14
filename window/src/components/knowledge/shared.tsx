@@ -2,7 +2,7 @@ import { Box, Building2, Compass, Database, FileText, FolderKanban, Globe, Hash,
 import type { ComponentType, ReactNode } from "react"
 import type { EntityType } from "@/env"
 
-export type Row = { id: number; kind: string; title: string; url: string; text: string; created?: number; uses?: number; lastUsed?: number; byMeaning?: boolean }
+export type Row = { id: number; kind: string; title: string; url: string; text: string; created?: number; uses?: number; lastUsed?: number; byMeaning?: boolean; shelved?: number }
 export type Tab = "entities" | "relations" | "keywords" | "tasks" | "docs" | "sites" | "scheduled" | "memory"
 export type Icon = ComponentType<{ className?: string }>
 

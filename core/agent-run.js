@@ -101,7 +101,8 @@ export function createRunner({ callExt, broadcast }) {
     isPaused: () => paused,
     stop() { if (current) stopTools(); current?.ctrl.abort(); approvals.cancelAll(); setPause(false); },
     note: (t) => { if (typeof t === "string") pushNote(t); },
-    async run(goal0, rawHistory, agentId = "general") {
+    async run(goal0, rawHistory, agentId = "general", opts = {}) {
+      const noMemory = !!opts?.noMemory; // "memory off" for this chat: nothing is recalled, nothing is learned about the user
       if (current) throw new Error("A task is already running");
       const cfg = settings.load();
       const provider = cfg.provider;
@@ -134,7 +135,7 @@ export function createRunner({ callExt, broadcast }) {
       try {
         await runCli({
           provider, model: cfg.models?.[provider], goal: goal + (() => { try { return siteKnowledge.shortcutsForGoal(goal); } catch { return ""; } })(), history: cleanHistory(rawHistory), page, emit, confirm,
-          signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)),
+          signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory,
         });
       } catch (e) {
         emit("error", ctrl.signal.aborted ? "Stopped." : String(e.message || e));
@@ -149,7 +150,7 @@ export function createRunner({ callExt, broadcast }) {
         if (rated.length) { lastRun = { usedFlows: rated, goal, trace: [...(page.trace || [])] }; send({ kind: "rateable" }); }
         send({ kind: "done" });
         // Learn in the background, now that the answer is on screen: memory, how sites work, flows, shortcuts.
-        afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), usedFlows: siteKnowledge.flowsUsed(), stopped: ctrl.signal.aborted });
+        afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), usedFlows: siteKnowledge.flowsUsed(), stopped: ctrl.signal.aborted, noMemory });
       }
       return ok;
     },

@@ -154,6 +154,12 @@ const MIGRATIONS = [
   // Chat folders: a name per folder, and which folder a chat is in ('' = not in one). Deleting a folder moves its chats back out.
   `CREATE TABLE chat_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
    ALTER TABLE chats ADD COLUMN folder TEXT NOT NULL DEFAULT '';`,
+  // Shelved memories (memory.js): kept, but not used until the user brings them back.
+  `ALTER TABLE relations ADD COLUMN shelved INTEGER NOT NULL DEFAULT 0;`,
+  // A set-aside entity is also skipped when matching names/keywords and when pulling in the earlier tasks and pages linked to it.
+  `ALTER TABLE entities ADD COLUMN shelved INTEGER NOT NULL DEFAULT 0;`,
+  // A single task, page or document can be set aside too.
+  `ALTER TABLE knowledge ADD COLUMN shelved INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function getDb() {

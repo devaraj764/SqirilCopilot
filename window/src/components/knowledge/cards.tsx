@@ -1,4 +1,4 @@
-import { Copy, Download, ExternalLink, Globe, Pencil, Trash2 } from "lucide-react"
+import { Archive, ArchiveRestore, Copy, Download, ExternalLink, Globe, Pencil, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { FileViewer } from "@/components/file-viewer"
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,7 @@ export function Card({ r, onDelete, onMsg, onChanged }: { r: Row; onDelete: (id:
   const toggle = async () => { if (!isDoc) return; if (open !== null) setOpen(null); else { const g = await window.sqiril.kbGet(r.id); setOpen(g?.content ?? "") } }
   const save = async () => { const x = await window.sqiril.kbExport(r.id); if (x.ok) onMsg(`Saved to ${x.path}`); else if (x.error) onMsg(x.error) }
   const saveEdit = async () => { if (editing === null) return; const x = await window.sqiril.kbEdit(r.id, editing); if (x.ok) { setEditing(null); onChanged?.() } else onMsg(x.error ?? "Could not save") }
+  const aside = async () => { await window.sqiril.kbShelve(r.id, !r.shelved); onChanged?.() }
   const plain = r.kind === "skill" || r.kind === "episode"
   const title = plain ? r.text : r.title
   const sub = r.kind === "skill" ? r.url : r.kind === "page" ? [r.url, r.text].filter(Boolean).join(" · ") : plain ? "" : r.text
@@ -28,11 +29,12 @@ export function Card({ r, onDelete, onMsg, onChanged }: { r: Row; onDelete: (id:
     ...(isDoc && r.kind !== "page" ? [{ label: "Open in new tab", icon: ExternalLink, onSelect: () => window.sqiril.docOpen(r.id) }] : []),
     ...(isDoc ? [{ label: "Save as a file", icon: Download, onSelect: save }] : []),
     { label: "Copy text", icon: Copy, onSelect: () => { navigator.clipboard?.writeText(title).catch(() => {}) } },
+    { label: r.shelved ? "Bring back" : "Set aside", icon: r.shelved ? ArchiveRestore : Archive, onSelect: aside },
     "separator", { label: "Delete", icon: Trash2, destructive: true, onSelect: () => onDelete(r.id) },
   ]
   return (
     <Ctx items={menu}>
-    <div className="group rounded-xl border bg-card p-3 transition-shadow hover:shadow-sm">
+    <div className={`group rounded-xl border bg-card p-3 transition-shadow hover:shadow-sm ${r.shelved ? "opacity-60" : ""}`}>
       <div className="flex items-start gap-3">
         <span className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg ${m.tint}`}><I className="size-4" /></span>
         <button type="button" onClick={toggle} className={`grid min-w-0 flex-1 gap-0.5 text-left ${isDoc ? "" : "cursor-default!"}`}>
@@ -45,6 +47,7 @@ export function Card({ r, onDelete, onMsg, onChanged }: { r: Row; onDelete: (id:
           {r.kind === "page" && r.url && <Tip label="Open the page"><Button variant="ghost" size="icon-sm" aria-label="Open page" onClick={() => window.sqiril.go(r.url)}><ExternalLink /></Button></Tip>}
           {isDoc && r.kind !== "page" && <Tip label="Open in new tab"><Button variant="ghost" size="icon-sm" aria-label="Open in new tab" onClick={() => window.sqiril.docOpen(r.id)}><ExternalLink /></Button></Tip>}
           {isDoc && <Tip label="Save as a file"><Button variant="ghost" size="icon-sm" aria-label="Save as file" onClick={save}><Download /></Button></Tip>}
+          {onChanged && <Tip label={r.shelved ? "Bring back: use this again" : "Set aside: keep it, but don't use it"}><Button variant="ghost" size="icon-sm" aria-label={r.shelved ? "Bring back" : "Set aside"} onClick={aside}>{r.shelved ? <ArchiveRestore /> : <Archive />}</Button></Tip>}
           <Tip label="Delete"><Button variant="ghost" size="icon-sm" aria-label="Delete" onClick={() => onDelete(r.id)}><Trash2 /></Button></Tip>
         </div>
       </div>

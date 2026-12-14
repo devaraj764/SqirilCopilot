@@ -1,4 +1,4 @@
-import { ArrowLeft, ListChecks, Network, Pencil, Plus, Shapes, Tag, Trash2, X } from "lucide-react"
+import { Archive, ArrowLeft, ListChecks, Network, Pencil, Plus, Shapes, Tag, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { Select } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import type { EntityType, MemEntityDetail } from "@/env"
 import { Tip } from "@/components/ui/tooltip"
 import { ago, TYPES, typeOf, Empty, Section } from "./shared"
-import { RelationRow, AddRelation } from "./relations"
+import { RelationRow, AddRelation, Conflicts } from "./relations"
 import { Card } from "./cards"
 
 
@@ -29,6 +29,10 @@ export function EntityView({ id, onBack, onOpen, onMsg, onChanged }: { id: numbe
     if (r.id && r.id !== d.id) { onMsg("Joined with an entity of that name"); onOpen(r.id) } else changed()
   }
   const addKw = async () => { if (!kw.trim()) return; const r = await window.sqiril.memAddKeyword(d.id, kw); if (r.ok) { setKw(""); changed() } else onMsg(r.error ?? "Could not add") }
+  const setAside = async () => {
+    const r = await window.sqiril.memShelveEntity(d.id, true)
+    if (r.ok) { onMsg(r.changed ? `Set aside ${r.changed} ${r.changed === 1 ? "memory" : "memories"} about ${d.name}. Bring them back from the Relations tab.` : "Nothing to set aside"); onChanged(); onBack() } else onMsg(r.error ?? "Could not set aside")
+  }
   const del = async () => {
     if (!window.confirm(`Forget “${d.name}” and everything said about it? Earlier tasks and documents stay.`)) return
     const r = await window.sqiril.memDeleteEntity(d.id)
@@ -54,11 +58,13 @@ export function EntityView({ id, onBack, onOpen, onMsg, onChanged }: { id: numbe
           <>
             <Select<EntityType> aria-label="Type" size="sm" value={d.type} onValueChange={(v) => saveName(v)} options={TYPES.map((x) => ({ value: x.id as EntityType, label: x.label.replace(/s$/, "").replace(/ie$/, "y") }))} />
             <Tip label="Rename"><Button variant="ghost" size="icon-sm" aria-label="Rename" onClick={() => setRename(d.name)}><Pencil /></Button></Tip>
+            <Tip label="Set aside everything about this: kept, but not used"><Button variant="ghost" size="icon-sm" aria-label="Set aside" onClick={setAside}><Archive /></Button></Tip>
             <Tip label="Forget this"><Button variant="ghost" size="icon-sm" aria-label="Forget" onClick={del}><Trash2 /></Button></Tip>
           </>
         )}
       </div>
 
+      {you && <Conflicts onChanged={changed} />}
       <Section icon={Network} title="Relations" n={d.relations.length} action={<Button variant="ghost" size="sm" onClick={() => setAdding((a) => !a)}>{adding ? <X /> : <Plus />}{adding ? "Cancel" : "Add"}</Button>}>
         {adding && <AddRelation subject={d.name} onDone={() => { setAdding(false); changed() }} onMsg={onMsg} />}
         {d.relations.length === 0 ? <Empty icon={Network} title="No relations yet" hint={you ? "Mention what you like, where you work or who you work with, and Sqiril Copilot links it here." : "Nothing is linked to this yet."} />

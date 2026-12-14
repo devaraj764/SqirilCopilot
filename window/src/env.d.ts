@@ -35,10 +35,10 @@ export interface PublicSettings {
   problemAlerts?: boolean
   siteGuides?: boolean
 }
-export interface KbEntry { id: number; kind: 'page' | 'skill' | 'doc' | 'data' | 'episode'; title: string; url: string; preview: string; size: number; created: number; source: string; use_count: number; last_used: number }
+export interface KbEntry { id: number; kind: 'page' | 'skill' | 'doc' | 'data' | 'episode'; title: string; url: string; preview: string; size: number; created: number; source: string; use_count: number; last_used: number; shelved?: number }
 export type EntityType = 'person' | 'organization' | 'place' | 'site' | 'project' | 'product' | 'topic' | 'thing'
 export interface MemEntity { id: number; name: string; type: EntityType; aliases: string; created: number; updated: number; use_count: number; last_used: number; relations: number; keywords: number; items: number }
-export interface MemRelation { id: number; subj: number; subj_name: string; subj_type: EntityType; pred: string; obj: number; obj_name: string | null; obj_type: EntityType | null; value: string; text: string; source: 'user' | 'inferred'; confidence: number; pinned: number; expires: number; created: number; updated: number; use_count: number; last_used: number }
+export interface MemRelation { id: number; subj: number; subj_name: string; subj_type: EntityType; pred: string; obj: number; obj_name: string | null; obj_type: EntityType | null; value: string; text: string; source: 'user' | 'inferred'; confidence: number; pinned: number; shelved?: number; expires: number; created: number; updated: number; use_count: number; last_used: number }
 export interface MemEntityDetail extends Omit<MemEntity, 'relations' | 'keywords' | 'items'> { relations: MemRelation[]; keywords: { word: string; source: string }[]; items: { id: number; kind: string; title: string; url: string; created: number }[] }
 export interface MemKeyword { word: string; entities: { id: number; name: string; type: EntityType; source: string }[] }
 export interface PageWatch { id: string; url: string; title: string; selector: string; kind: 'change' | 'contains' | 'gone' | 'below' | 'above'; text: string; value: number | null; every: number; created: number; next: number; checked: number; error: string; number: number | null; hit: boolean }
@@ -78,7 +78,7 @@ export interface SqirilApi {
   switchTab(id: number): void
   closeTab(id: number): void
   rateDown(): void
-  run(goal: string, history?: { role: "user" | "assistant"; text: string }[], agent?: string): void
+  run(goal: string, history?: { role: "user" | "assistant"; text: string }[], agent?: string, opts?: { noMemory?: boolean }): void
   kbList(): Promise<KbEntry[]>
   brainSemantic(): Promise<SemanticStatus>
   brainSemanticRemove(): Promise<{ ok: boolean; status?: SemanticStatus; error?: string }>
@@ -110,8 +110,14 @@ export interface SqirilApi {
   memConfirmRelation(id: number): Promise<void>
   memRelationHistory(id: number): Promise<{ id: number; text: string; created: number }[]>
   memDeleteRelation(id: number): Promise<void>
+  memShelveRelation(id: number, on: boolean): Promise<void>
+  memShelveEntity(id: number, on: boolean): Promise<Res & { changed?: number }>
+  memShelved(): Promise<MemRelation[]>
+  memConflicts(): Promise<MemRelation[][]>
+  memKeepOnly(id: number): Promise<Res & { replaced?: number }>
   memLastRecall(): Promise<{ goal: string; at: number; relations: MemRelation[]; items: { id: number; kind: string; title: string }[] }>
   kbDelete(id: number): Promise<void>
+  kbShelve(id: number, on: boolean): Promise<void>
   kbClear(): Promise<void>
   stop(): void
   pause(takeOver?: boolean): void

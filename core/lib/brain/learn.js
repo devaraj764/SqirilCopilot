@@ -406,7 +406,7 @@ function runHosts(page) {
 }
 
 /** Runs after every task. Never throws. */
-export async function afterRun({ goal, history, ok, page, settings, emit, usedFlows = [], stopped = false }) {
+export async function afterRun({ goal, history, ok, page, settings, emit, usedFlows = [], stopped = false, noMemory = false }) {
   const note = (text) => { try { emit('status', text); } catch { /* window closed */ } };
   const usedFlow = usedFlows.length > 0;
   try {
@@ -451,7 +451,7 @@ export async function afterRun({ goal, history, ok, page, settings, emit, usedFl
       }
     }
     if (settings.learnFromChats !== false) {
-      const { facts } = await learnMemory({ history, goal, ok, page, settings }).catch(() => ({ facts: [] }));
+      const { facts } = noMemory ? { facts: [] } : await learnMemory({ history, goal, ok, page, settings }).catch(() => ({ facts: [] }));
       if (facts.length) note(`Remembered: ${facts.join('; ')}`);
       if (ok && !page.sawPrivate) {
         const [sites, flow] = await Promise.all([

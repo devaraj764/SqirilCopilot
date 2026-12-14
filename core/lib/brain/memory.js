@@ -13,7 +13,10 @@ import * as emb from './embed.js';
 
 export const YOU = 1;
 export const TYPES = ['person', 'organization', 'place', 'site', 'project', 'product', 'topic', 'thing'];
-const LIVE = 'r.superseded_by = 0 AND (r.expires = 0 OR r.expires > ?)';
+const LIVE = 'r.superseded_by = 0 AND r.shelved = 0 AND (r.expires = 0 OR r.expires > ?)';
+// Facts with one current value: a newer one always replaces the older one, whatever the AI flagged. (A pinned older one stays: see conflicts().)
+export const SINGLE = new Set(['lives_in', 'lives_at', 'home_city', 'home_country', 'city', 'country', 'location', 'works_at', 'employer', 'job_title', 'role', 'name', 'full_name',
+  'preferred_name', 'language', 'preferred_language', 'answer_style', 'timezone', 'currency', 'units', 'home_address', 'birthday']);
 const PROFILE_CHARS = 1500; // everything about the user goes into every task while it fits in this much text
 
 export const keyOf = (t) => String(t || '').toLowerCase().replace(/^www\./, '').replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
@@ -157,11 +160,17 @@ export function relate({ subj = YOU, pred, obj = '', objType = 'thing', value = 
   const p = predOf(pred);
   const o = obj ? (typeof obj === 'number' ? obj : entity(obj, objType)) : 0;
   value = o ? '' : clip(value, 200);
+  if (SINGLE.has(p)) single = true;
   if (!o && !value && !text) throw new Error('Nothing to remember');
   const name = (id) => getEntity(id)?.name || '';
   text = clip(text, 240) || (s === YOU ? `${cap(said(p))} ${o ? name(o) : value}` : `${name(s)} ${said(p)} ${o ? name(o) : value}`);
   const now = Date.now();
   const same = db.prepare(`SELECT r.id FROM relations r WHERE r.subj = ? AND r.pred = ? AND r.obj = ? AND ${LIVE} AND (r.obj <> 0 OR lower(r.value) = lower(?) OR lower(r.text) = lower(?))`).get(s, p, o, now, value, text);
+  if (!same) {
+    // Said again while it was shelved: the user wants it back.
+    const set = db.prepare("SELECT r.id FROM relations r WHERE r.subj = ? AND r.pred = ? AND r.obj = ? AND r.shelved = 1 AND r.superseded_by = 0 AND (r.obj <> 0 OR lower(r.value) = lower(?) OR lower(r.text) = lower(?))").get(s, p, o, value, text);
+    if (set) { db.prepare('UPDATE relations SET shelved = 0, updated = ? WHERE id = ?').run(Date.now(), set.id); unshelveEntities(s, o); return set.id; }
+  }
   if (same) {
     db.prepare('UPDATE relations SET confidence = min(1, confidence + 0.05), updated = ?, pinned = max(pinned, ?) WHERE id = ?').run(now, pinned ? 1 : 0, same.id);
     return same.id;
@@ -188,7 +197,7 @@ export function remember({ text, relation, object, objectType, keywords: kw, sou
 }
 
 const SELECT = `SELECT r.id, r.subj, s.name AS subj_name, s.type AS subj_type, r.pred, r.obj, o.name AS obj_name, o.type AS obj_type, r.value, r.text,
-  r.source, r.confidence, r.pinned, r.expires, r.superseded_by, r.created, r.updated, r.use_count, r.last_used
+  r.source, r.confidence, r.pinned, r.shelved, r.expires, r.superseded_by, r.created, r.updated, r.use_count, r.last_used
   FROM relations r JOIN entities s ON s.id = r.subj LEFT JOIN entities o ON o.id = r.obj`;
 
 /** Current relations, newest first; only those of one entity when eid is given. */
@@ -213,6 +222,41 @@ export function editRelation(id, text) {
   if (!text) throw new Error('Nothing to save');
   getDb().prepare("UPDATE relations SET text = ?, value = CASE WHEN obj = 0 THEN ? ELSE value END, source = 'user', confidence = 1, updated = ? WHERE id = ?").run(text, text, Date.now(), Number(id));
   kb.scheduleEmbed();
+}
+/* ---------- shelving: kept, but not used until brought back ---------- */
+
+export function shelveRelation(id, on) {
+  const db = getDb(), r = db.prepare('SELECT subj, obj FROM relations WHERE id = ?').get(Number(id));
+  db.prepare('UPDATE relations SET shelved = ? WHERE id = ?').run(on ? 1 : 0, Number(id));
+  if (r && !on) unshelveEntities(r.subj, r.obj);
+}
+/** A memory about an entity is back in use, so the entity is too (its name, keywords and linked earlier tasks). */
+const unshelveEntities = (...ids) => { const st = getDb().prepare('UPDATE entities SET shelved = 0 WHERE id = ?'); for (const i of ids) if (i) st.run(Number(i)); };
+/** Shelve (or bring back) everything said about one entity, e.g. an old job. Not "You": shelve single facts for that. Returns how many changed. */
+export function shelveEntity(eid, on) {
+  eid = Number(eid);
+  if (!eid || eid === YOU) throw new Error('Shelve single facts about yourself, not everything');
+  getDb().prepare('UPDATE entities SET shelved = ? WHERE id = ?').run(on ? 1 : 0, eid);
+  return Number(getDb().prepare(`UPDATE relations SET shelved = ? WHERE (subj = ? OR obj = ?) AND superseded_by = 0 AND shelved = ? AND pinned = 0`).run(on ? 1 : 0, eid, eid, on ? 0 : 1).changes);
+}
+/** What is shelved right now (not expired, not replaced). */
+export const shelved = () => getDb().prepare(`${SELECT} WHERE r.shelved = 1 AND r.superseded_by = 0 ORDER BY r.updated DESC LIMIT 500`).all();
+/** One-value facts that currently have two values (the older one is pinned, so it was not replaced). The user picks which to keep. */
+export function conflicts() {
+  const now = Date.now(), out = [];
+  const preds = [...SINGLE].map(() => '?').join(',');
+  const rows = getDb().prepare(`${SELECT} WHERE ${LIVE} AND r.pred IN (${preds}) ORDER BY r.updated DESC`).all(now, ...SINGLE);
+  const by = new Map();
+  for (const r of rows) { const k = `${r.subj}|${r.pred}`; by.set(k, [...(by.get(k) || []), r]); }
+  for (const list of by.values()) if (list.length > 1) out.push(list);
+  return out;
+}
+/** Keep this one: the other live values of the same fact become history (a pinned one included, since the user chose). */
+export function keepOnly(id) {
+  const r = getRelation(id);
+  if (!r) throw new Error('That memory no longer exists');
+  const n = getDb().prepare('UPDATE relations SET superseded_by = ?, pinned = 0 WHERE subj = ? AND pred = ? AND id <> ? AND superseded_by = 0 AND shelved = 0').run(r.id, r.subj, r.pred, r.id).changes;
+  return Number(n);
 }
 export const removeRelation = (id) => { getDb().prepare('DELETE FROM relations WHERE id = ?').run(Number(id)); };
 
@@ -260,18 +304,18 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function entitiesIn(text, host = '') {
   const found = new Map();
   const low = ` ${keyOf(text)} `;
-  for (const e of getDb().prepare(`SELECT id, name_key, aliases FROM entities WHERE id <> ${YOU}`).all()) {
+  for (const e of getDb().prepare(`SELECT id, name_key, aliases FROM entities WHERE id <> ${YOU} AND shelved = 0`).all()) {
     for (const n of [e.name_key, ...String(e.aliases || '').split(',')]) {
       if (n && n.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}])${esc(n)}(s|es)?($|[^\\p{L}\\p{N}])`, 'u').test(low)) { found.set(e.id, 1); break; }
     }
   }
   const words = wordsOf(text).flatMap(forms);
   if (words.length) {
-    for (const r of getDb().prepare(`SELECT DISTINCT eid FROM keywords WHERE word IN (${words.map(() => '?').join(',')})`).all(...words)) if (!found.has(r.eid) && r.eid !== YOU) found.set(r.eid, 0.7);
+    for (const r of getDb().prepare(`SELECT DISTINCT eid FROM keywords WHERE word IN (${words.map(() => '?').join(',')}) AND eid NOT IN (SELECT id FROM entities WHERE shelved = 1)`).all(...words)) if (!found.has(r.eid) && r.eid !== YOU) found.set(r.eid, 0.7);
   }
   const h = keyOf(host);
   if (h) {
-    for (const e of getDb().prepare("SELECT id FROM entities WHERE type = 'site' AND (name_key = ? OR ? LIKE '%.' || name_key)").all(h, h)) found.set(e.id, 1);
+    for (const e of getDb().prepare("SELECT id FROM entities WHERE type = 'site' AND shelved = 0 AND (name_key = ? OR ? LIKE '%.' || name_key)").all(h, h)) found.set(e.id, 1);
   }
   return found;
 }
@@ -282,7 +326,7 @@ export async function search(text, limit = 10) {
   if (!q) return { entities: [], relations: [], items: [] };
   const like = `%${q.replace(/[%_]/g, '')}%`;
   const ents = entitiesIn(q);
-  const es = getDb().prepare('SELECT id, name, type FROM entities WHERE name_key LIKE ? OR aliases LIKE ? LIMIT ?').all(like, like, limit);
+  const es = getDb().prepare('SELECT id, name, type FROM entities WHERE shelved = 0 AND (name_key LIKE ? OR aliases LIKE ?) LIMIT ?').all(like, like, limit);
   for (const id of ents.keys()) if (!es.some((e) => e.id === id) && es.length < limit) { const e = getEntity(id); if (e) es.push({ id: e.id, name: e.name, type: e.type }); }
   const now = Date.now();
   const words = wordsOf(q);
@@ -307,7 +351,7 @@ const REL_MIN = Number(process.env.SQIRIL_REL_MIN) || 0.56; // a relation senten
 export async function embedRelations() {
   if (!emb.enabled() || !emb.installed()) return;
   const db = getDb(), model = emb.currentModel();
-  const live = relations({ limit: 5000 }).map((r) => ({ id: r.id, txt: line(r) }));
+  const live = [...relations({ limit: 5000 }), ...shelved()].map((r) => ({ id: r.id, txt: line(r) })); // set-aside ones keep their vectors, so bringing them back costs nothing
   const have = new Map(db.prepare('SELECT rid, model, txt FROM relation_vec').all().map((r) => [r.rid, r]));
   const todo = live.filter((r) => { const h = have.get(r.id); return !h || h.model !== model || h.txt !== r.txt; });
   const ids = new Set(live.map((r) => r.id)), gone = [...have.keys()].filter((id) => !ids.has(id));
@@ -367,8 +411,8 @@ export async function recall(goal, host = '') {
   // Archive: items linked to the entities found, then keyword matches (kb.recallItems applies its own strictness).
   const ids = [...hit.keys()];
   const linked = ids.length ? getDb().prepare(`SELECT DISTINCT k.id, k.kind, k.title, k.url, k.content, k.created, k.summary FROM mentions m JOIN knowledge k ON k.id = m.kid
-      WHERE m.eid IN (${ids.map(() => '?').join(',')}) AND k.superseded_by = 0 ORDER BY k.created DESC LIMIT 8`).all(...ids) : [];
-  const items = await kb.recallItems(goal, relevant ? linked : [], { strict: !relevant });
+      WHERE m.eid IN (${ids.map(() => '?').join(',')}) AND k.superseded_by = 0 AND ${kb.NOT_ASIDE} ORDER BY k.created DESC LIMIT 8`).all(...ids) : [];
+  const items = await kb.recallItems(goal, relevant ? linked : [], { strict: !relevant }); // set-aside items are filtered inside the archive search itself
 
   const used = [...profile.filter((r) => touched(r) || (relevant && r.pinned)).map((r) => r.text), ...related.map((r) => r.text), ...items.map((i) => i.label)];
   if (!profile.length && !related.length && !items.length) return { block: '', used: [], ids: { entities: [], relations: [], items: [] } };

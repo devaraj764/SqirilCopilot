@@ -61,7 +61,7 @@ function openCodeHasPure() {
   return pureOk;
 }
 
-export async function runCli({ provider, model, goal, history = [], page, emit, confirm, signal, persona = '', deny = [] }) {
+export async function runCli({ provider, model, goal, history = [], page, emit, confirm, signal, persona = '', deny = [], noMemory = false }) {
   const SYS = persona ? `${SYSTEM}\n\n${persona}` : SYSTEM; // the chosen agent's focus (Research, Work, Teach) goes after the base prompt
   const T = Date.now(); let lap = T; const stage = (n) => { const now = Date.now(); dbg(`[timing] before the agent: ${n} ${now - lap} ms (total ${now - T} ms)`); lap = now; };
   await pathReady(); // right after start-up the terminal's PATH may still be being read (shell-path.js)
@@ -70,7 +70,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   const server = await startMcpServer({ page, confirm, emit, deny });
   stage('tool server');
   let host = ''; try { host = page.hostOf(page.wc.getURL()); } catch { /* no web page open */ }
-  const memory = await recallFor(goal, emit, host);
+  const memory = noMemory ? '' : await recallFor(goal, emit, host); // memory off for this chat: nothing from memory goes to the AI
   stage('memory lookup');
   // Claude Code and Codex read the prompt from stdin, so the current page goes in with it and the first step can act at once.
   // The others take the prompt on the command line, which has a length limit (small on Windows), so they ask for it.

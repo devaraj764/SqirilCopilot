@@ -53,6 +53,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const [rec, setRec] = useState<{ task?: string } | null>(null) // the agent asked the user to show it something
   useEffect(() => window.sqiril.onRecording((s) => setRec(s.on ? { task: s.task } : null)), [])
   const [running, setRunning] = useState(false)
+  const [noMem, setNoMem] = useState(false) // "memory off" for this chat: nothing is read from or saved to memory
   const [paused, setPaused] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -190,7 +191,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m : [...m, { kind: "user", text: shown, ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
     setGoal(""); setRunning(true)
     setRateable(false)
-    window.sqiril.run(task, history, as ?? agent)
+    window.sqiril.run(task, history, as ?? agent, noMem ? { noMemory: true } : undefined)
   }
 
   // "Ask Sqiril Copilot about..." from the page's right-click menu.
@@ -348,6 +349,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
         say(`No flow fits "${t}" on ${r.host}. Just ask for it: Sqiril does the task and saves a flow for next time, or show it once with /record.`)
       } catch (e) { say(String((e as Error).message ?? e), "error") }
     } },
+    { name: "memory", hint: "/memory off | on: stop (or resume) using and saving memory in this chat", info: "/memory off: in this chat the Copilot does not look at what it remembers about you and saves nothing new, so old preferences cannot get in the way. /memory on turns it back on. Nothing stored is changed. To keep something but stop using it, use Set aside on the Brain page.", run: (t) => { const v = t.trim().toLowerCase(); if (v === "off") { setNoMem(true); say("Memory is off for this chat: nothing is used from it and nothing new is saved. Type /memory on to turn it back on.") } else if (v === "on") { setNoMem(false); say("Memory is on again.") } else say(`Memory is ${noMem ? "off" : "on"} for this chat. Use /memory off or /memory on.`) } },
     { name: "help", hint: "List the commands", info: "Lists every command available on this page, including flow commands from what Sqiril knows about this site.", run: () => say(commands.map((c) => `- \`/${c.name}\`: ${c.hint}`).join("\n")) },
   ]
   const fresh = msgs.length === 1 && msgs[0] === INTRO
@@ -578,6 +580,12 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
           </div>
         )}
         <div className={cn("rounded-lg border bg-background shadow-sm transition-all focus-within:border-primary/50 focus-within:shadow-md focus-within:ring-4 focus-within:ring-primary/10", dragging && "border-primary ring-4 ring-primary/20")}>
+          {noMem && (
+            <div className="flex items-center gap-2 px-3 pt-2 text-xs text-muted-foreground">
+              <Brain className="size-3.5" />Memory is off in this chat
+              <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setNoMem(false)}>Turn on</button>
+            </div>
+          )}
           {pending.length > 0 && (
             <div className="flex flex-wrap gap-2 px-2 pt-2.5">
               {pending.map((f) => <AttachChip key={f.id} f={f} preview={previews.current.get(f.id)} onRemove={() => unattach(f)} />)}

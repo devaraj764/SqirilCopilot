@@ -37,7 +37,7 @@ export function add({ kind = 'doc', title, url = '', content, source, keywords =
 }
 
 /** Short summaries of finished tasks, newest first. */
-export const episodes = (limit = 50) => getDb().prepare("SELECT id, title, content, created FROM knowledge WHERE kind = 'episode' AND superseded_by = 0 ORDER BY created DESC, id DESC LIMIT ?").all(limit);
+export const episodes = (limit = 50) => getDb().prepare("SELECT id, title, content, created FROM knowledge k WHERE kind = 'episode' AND superseded_by = 0 AND " + NOT_ASIDE + " ORDER BY created DESC, id DESC LIMIT ?").all(limit);
 
 /** The user corrected a task summary. */
 export function edit(id, text) {
@@ -58,7 +58,7 @@ export const remove = (id) => { getDb().prepare('DELETE FROM knowledge WHERE id 
 export const clear = () => { getDb().exec('DELETE FROM knowledge; DELETE FROM mentions; DELETE FROM knowledge_chunk;'); vecCache = null; };
 
 export function list() {
-  return getDb().prepare(`SELECT id, kind, title, url, substr(content, 1, 240) AS preview, summary, length(content) AS size, created, source, use_count, last_used
+  return getDb().prepare(`SELECT id, kind, title, url, substr(content, 1, 240) AS preview, summary, length(content) AS size, created, source, use_count, last_used, shelved
        FROM knowledge WHERE superseded_by = 0 ORDER BY created DESC, id DESC LIMIT 1000`).all()
     .map(({ summary, ...r }) => ({ ...r, preview: summary ? summary.split('\nKeywords:')[0] : r.preview }));
 }
@@ -72,7 +72,10 @@ function toQuery(text) {
   return [...new Set(words)].slice(0, 24).map((w) => `"${w}"`).join(' OR ');
 }
 
-const WHERE_LIVE = "k.superseded_by = 0 AND (k.expires = 0 OR k.expires > ?)";
+// Set aside: the item itself, or something it is about (an entity the user set aside), is kept but never found, recalled or handed to the AI.
+export const NOT_ASIDE = "k.shelved = 0 AND NOT EXISTS (SELECT 1 FROM mentions m2 JOIN entities e2 ON e2.id = m2.eid WHERE m2.kid = k.id AND e2.shelved = 1)";
+const WHERE_LIVE = `k.superseded_by = 0 AND (k.expires = 0 OR k.expires > ?) AND ${NOT_ASIDE}`;
+export const shelve = (id, on) => { getDb().prepare('UPDATE knowledge SET shelved = ? WHERE id = ?').run(on ? 1 : 0, Number(id)); };
 
 /** Keyword matches with their score (bm25: lower is better) and memory fields. */
 function searchRows(text, limit) {
@@ -200,7 +203,7 @@ async function linkedTo(text) {
     const mem = await import('./memory.js');
     const ents = [...mem.entitiesIn(text, '')].filter(([, w]) => w >= 0.7).map(([id, w]) => ({ id, w }));
     if (!ents.length) return new Map();
-    const rows = getDb().prepare(`SELECT m.kid, m.eid FROM mentions m JOIN knowledge k ON k.id = m.kid WHERE m.eid IN (${ents.map(() => '?').join(',')}) AND k.superseded_by = 0 AND k.kind <> 'skill' ORDER BY k.created DESC LIMIT 40`).all(...ents.map((e) => e.id));
+    const rows = getDb().prepare(`SELECT m.kid, m.eid FROM mentions m JOIN knowledge k ON k.id = m.kid WHERE m.eid IN (${ents.map(() => '?').join(',')}) AND k.superseded_by = 0 AND ${NOT_ASIDE} AND k.kind <> 'skill' ORDER BY k.created DESC LIMIT 40`).all(...ents.map((e) => e.id));
     const w = new Map(ents.map((e) => [e.id, e.w])), out = new Map();
     for (const r of rows) out.set(r.kid, Math.max(out.get(r.kid) || 0, w.get(r.eid)));
     return out;

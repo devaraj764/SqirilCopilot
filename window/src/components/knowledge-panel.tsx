@@ -9,7 +9,7 @@ import type { EntityType, KbEntry, MemEntity, MemKeyword, MemRelation } from "@/
 import { Tip } from "@/components/ui/tooltip"
 import type { Row, Tab, Icon } from "./knowledge/shared"
 import { ago, TYPES, Chip, Empty, Section } from "./knowledge/shared"
-import { EntityTag, RelationRow, AddRelation } from "./knowledge/relations"
+import { EntityTag, RelationRow, AddRelation, Conflicts, SetAside } from "./knowledge/relations"
 import { Card, hostOf, SiteCard, EntityCard } from "./knowledge/cards"
 import { EntityView } from "./knowledge/entity-view"
 import { DocPage } from "./knowledge/tasks"
@@ -66,7 +66,7 @@ function KnowledgeHome() {
     return () => clearTimeout(t)
   }, [q, rels.length, items.length])
 
-  const rows: Row[] = useMemo(() => items.map((i) => ({ id: i.id, kind: i.kind, title: i.title, url: i.url, text: i.preview, created: i.created, uses: i.use_count, lastUsed: i.last_used })), [items])
+  const rows: Row[] = useMemo(() => items.map((i) => ({ id: i.id, kind: i.kind, title: i.title, url: i.url, text: i.preview, created: i.created, uses: i.use_count, lastUsed: i.last_used, shelved: i.shelved })), [items])
   const tasks = rows.filter((r) => r.kind === "episode")
   const docs = rows.filter((r) => r.kind === "doc" || r.kind === "data")
   const siteGroups = useMemo(() => {
@@ -222,6 +222,8 @@ function KnowledgeHome() {
         <div className="grid gap-4">
           <div className="flex justify-end"><Button variant="outline" size="sm" onClick={() => setAddRel((a) => !a)}>{addRel ? <X /> : <Plus />}{addRel ? "Cancel" : "Add a relation"}</Button></div>
           {addRel && <AddRelation onDone={() => { setAddRel(false); load() }} onMsg={setMsg} />}
+          <Conflicts onChanged={load} />
+          <SetAside onOpen={setOpen} onChanged={load} onMsg={setMsg} tick={rels} />
           {bySubject.length === 0 ? <Empty icon={Network} title="No relations yet" hint="“Works at Acme”, “Allergic to peanuts”, “Acme is in Munich”: how the things you mention connect." />
             : bySubject.map((g) => (
               <section key={g.id} className="grid gap-2">

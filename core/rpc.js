@@ -76,7 +76,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
   recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
     // chat
-    "agent:run": (goal, history, agent) => { runner.run(goal, history, agent); },
+    "agent:run": (goal, history, agent, opts) => { runner.run(goal, history, agent, opts); },
     "agent:rate-down": () => runner.rateDown(),
     "agent:stop": () => runner.stop(),
     "agent:pause": (takeOver) => runner.pause(!!takeOver),
@@ -172,6 +172,11 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mem:confirmRelation": (id) => { mem.confirmRelation(id); },
     "mem:relationHistory": (id) => mem.relationHistory(id),
     "mem:deleteRelation": (id) => { mem.removeRelation(id); },
+    "mem:shelveRelation": (id, on) => { mem.shelveRelation(id, !!on); },
+    "mem:shelveEntity": (id, on) => tryIt(() => ({ changed: mem.shelveEntity(id, !!on) })),
+    "mem:shelved": () => mem.shelved(),
+    "mem:conflicts": () => mem.conflicts(),
+    "mem:keepOnly": (id) => tryIt(() => ({ replaced: mem.keepOnly(id) })),
     "mem:lastRecall": () => {
       const r = lastRecalled();
       return { goal: r.goal, at: r.at, relations: (r.relations || []).map((id) => mem.getRelation(id)).filter((x) => x && !x.superseded_by), items: (r.items || []).map((id) => kb.get(id)).filter(Boolean).map((k) => ({ id: k.id, kind: k.kind, title: k.title })) };
@@ -208,6 +213,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "kb:get": (id) => { const e = kb.get(id); return e && ["doc", "data", "page"].includes(e.kind) ? { title: e.title, content: e.content, kind: e.kind, url: e.url } : null; },
     "kb:edit": (id, text) => tryIt(() => kb.edit(id, text)),
     "kb:delete": (id) => { kb.remove(id); },
+    "kb:shelve": (id, on) => { kb.shelve(id, !!on); },
     "kb:clear": () => { kb.clear(); mem.clear(); },
     "kb:savePage": async () => {
       try { const p = await runner.page.pageText(); return { ok: true, id: kb.add({ kind: "page", title: p.title || p.url, url: p.url, content: p.text }), title: p.title || p.url }; }
