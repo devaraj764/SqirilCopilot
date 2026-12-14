@@ -4,7 +4,7 @@
 
 Sqiril Copilot is an AI assistant that works inside your own Chrome. You tell it what you want in a chat side panel, and it clicks, types and fills in forms in your signed-in tabs, remembers what matters, and **asks before it sends, buys or deletes anything**. Because it uses your real Chrome, your Google and other sign-ins already work. There is no separate browser and no API key to paste.
 
-> **Beta.** This is `0.1.0-beta`. It works, but expect rough edges. Please report what you find.
+> **Beta.** This is `0.2.0-beta`. It works, but expect rough edges. Please report what you find.
 
 ## What it does
 
