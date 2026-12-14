@@ -15,13 +15,15 @@ export function compareVersions(a, b) {
   return x.pre === y.pre ? 0 : !x.pre ? 1 : !y.pre ? -1 : x.pre < y.pre ? -1 : 1;
 }
 
-const state = { status: 'idle', current: PKG.version, latest: null, received: 0, total: 0, error: '', checked: 0, kind: 'npm', canInstall: false, command: `npm install -g ${PKG.name}@latest` };
+// A beta build follows the "beta" tag, a normal build the "latest" tag.
+const TAG = /-/.test(PKG.version) ? 'beta' : 'latest';
+const state = { status: 'idle', current: PKG.version, latest: null, received: 0, total: 0, error: '', checked: 0, kind: 'npm', canInstall: false, command: `npm install -g ${PKG.name}@${TAG}` };
 export const get = () => ({ ...state });
 
 export async function check() {
   state.status = 'checking'; state.error = '';
   try {
-    const r = await fetch(`https://registry.npmjs.org/${PKG.name}/latest`, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json' } });
+    const r = await fetch(`https://registry.npmjs.org/${PKG.name.replace("/", "%2F")}/${TAG}`, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json' } });
     if (r.status === 404) { state.status = 'none'; state.latest = null; }
     else if (!r.ok) throw new Error(`npm answered ${r.status}`);
     else {

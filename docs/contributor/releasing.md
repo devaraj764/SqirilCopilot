@@ -35,7 +35,7 @@ When you bump the version, change `package.json` and decide whether the manifest
 
 ## How the user gets the extension
 
-The plan in `README.md`: `npm install -g sqiril-copilot` (or `npx sqiril-copilot`), then `sqiril-copilot`.
+The plan in `README.md`: `npm install -g @sqiril/copilot@beta` (or `npx @sqiril/copilot@beta`), then `sqiril-copilot`.
 
 On every start, `syncExtension()` in `bin/sqiril-copilot.js` deletes `~/.sqiril-copilot/extension` and copies the package's `extension/` folder there. The reason in the code: the package folder changes on upgrade and under `npx`, so Chrome must load a copy that stays put. `sqiril-copilot extension` does the copy and prints the path. The user loads that folder once (Developer mode, Load unpacked).
 
@@ -45,10 +45,10 @@ After an upgrade the folder contents change but Chrome does not notice. The user
 
 `core/lib/base/update.js`:
 
-- `check()` asks `https://registry.npmjs.org/sqiril-copilot/latest` (the package name from `package.json`) with a 10 second timeout.
+- `check()` asks `https://registry.npmjs.org/@sqiril%2Fcopilot/<tag>` (the package name from `package.json`) with a 10 second timeout.
 - HTTP 404 gives status `none` (not published, or no such package). Any other failure gives status `error`.
 - Otherwise it compares versions (`compareVersions`, semver-like, a pre-release sorts below the same number without one). Newer gives `available`.
-- It never installs. The state carries the command to show: `npm install -g sqiril-copilot@latest`. "A running program does not replace itself."
+- It never installs. The state carries the command to show: `npm install -g @sqiril/copilot@beta (a beta build follows the beta tag, a normal build the latest tag)`. "A running program does not replace itself."
 - It runs only when the user presses the check button on the control panel's Updates and data page. Nothing calls it on a timer. The setting `autoUpdate` exists in `settings.js`, but no code in `core/` or `window/src` reads it.
 
 Because the package is not published, the check returns `none` today.

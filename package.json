@@ -1,5 +1,5 @@
 {
-  "name": "sqiril-copilot",
+  "name": "@sqiril/copilot",
   "version": "0.1.0-beta.1",
   "type": "module",
   "description": "Sqiril Copilot without a built-in browser: a local core, a full UI window, and a Chrome extension for chat and automation.",
@@ -61,5 +61,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/devaraj764/SqirilCopilot.git"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -151,7 +151,7 @@ const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 /** Turns start-at-login on, and leaves the core running under it. Returns a sentence saying what was set up. */
 export async function autostartOn(port, { fromCore = false } = {}) {
-  if (fromNpx()) throw new Error("Start at login needs an installed copy: npm install -g sqiril-copilot (npx runs from a cache that can disappear).");
+  if (fromNpx()) throw new Error("Start at login needs an installed copy: npm install -g @sqiril/copilot@beta (npx runs from a cache that can disappear).");
   const portArgs = port === 17871 ? [] : ["--port", String(port)];
   if (process.platform === "linux") {
     if (systemd()) {
