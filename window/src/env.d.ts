@@ -44,6 +44,8 @@ export interface MemKeyword { word: string; entities: { id: number; name: string
 export interface PageWatch { id: string; url: string; title: string; selector: string; kind: 'change' | 'contains' | 'gone' | 'below' | 'above'; text: string; value: number | null; every: number; created: number; next: number; checked: number; error: string; number: number | null; hit: boolean }
 export interface ScheduledTask { id: string; goal: string; every: 'hourly' | 'daily' | 'weekly'; next: number }
 type Res = { ok: boolean; error?: string; id?: number }
+/** One row of the file manager: a My files file, one attached in a chat, or one the Copilot made. */
+export interface ManagedFile { ref: string; source: 'my' | 'chat' | 'made'; name: string; label: string; note: string; size: number; at: number; missing: boolean; inBrain: boolean; chatId: string; chatTitle: string }
 export interface MyFile { id: string; inBrain: boolean; label: string; note: string; name: string; size: number; added: number; missing: boolean }
 export interface DownloadItem { id: number; name: string; path: string; url: string; size: number; at: number; state: 'progress' | 'done' | 'failed' | 'cancelled'; received: number; total: number; exists: boolean }
 export type MenuNode = { type?: "separator"; label?: string; sublabel?: string; enabled?: boolean; checked?: boolean; accel?: string; danger?: boolean; icon?: string; id?: number; sub?: MenuNode[] }
@@ -208,6 +210,9 @@ export interface SqirilApi {
   filesUpdate(id: string, p: { label?: string; note?: string }): Promise<{ ok: boolean; error?: string }>
   filesRemove(id: string): Promise<void>
   filesShow(id: string): Promise<void | { ok: boolean }>
+  filesAll(): Promise<ManagedFile[]>
+  filesDelete(refs: string[]): Promise<{ ok: boolean; deleted: number }>
+  filesReveal(ref: string): Promise<{ ok: boolean }>
   chatFilesAdd(chatId: string, files: File[] | FileList): Promise<{ ok: boolean; files: (import('@/components/chat/attachments').Pending & { from: number })[]; errors: string[] }>
   chatFileRead(chatId: string, id: string): Promise<{ ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string }>
   chatFileRemove(chatId: string, id: string): Promise<void>

@@ -17,7 +17,7 @@ export function group(msgs: Msg[]): Item[] {
 }
 
 // Plain-English labels for the browser steps.
-export const VERBS: Record<string, string> = { navigate: "Opening", new_tab: "Opening a new tab", click: "Clicking", type: "Typing", press_key: "Pressing", scroll: "Scrolling", snapshot: "Reading the page", find: "Looking for", select: "Choosing", back: "Going back", wait: "Waiting", screenshot: "Taking a screenshot", switch_tab: "Switching tab", upload_file: "Attaching a file", document_tools: "Checking the document tools", show_file: "Showing a file", write_file: "Writing a file", edit_file: "Editing a copy of a file", list_tabs: "Checking your tabs" }
+export const VERBS: Record<string, string> = { navigate: "Opening", new_tab: "Opening a new tab", click: "Clicking", type: "Typing", press_key: "Pressing", scroll: "Scrolling", snapshot: "Reading the page", find: "Looking for", select: "Choosing", back: "Going back", wait: "Waiting", screenshot: "Taking a screenshot", switch_tab: "Switching tab", upload_file: "Attaching a file", document_tools: "Checking the document tools", check_file: "Checking the saved file", show_file: "Showing a file", write_file: "Writing a file", edit_file: "Editing a file", edit_mode: "Checking how to edit a file", list_tabs: "Checking your tabs" }
 
 // "navigate(\"https://x\")" -> { name: "Navigate", arg: "https://x" }
 export function parseAction(t: string) {

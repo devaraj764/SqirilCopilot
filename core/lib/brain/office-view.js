@@ -28,8 +28,22 @@ function runsOf(p) {
   return out;
 }
 
+// Alignment a paragraph style gives (Word keeps it in styles.xml, following basedOn), e.g. a "Heading 1" centered for the whole document.
+function styleAlign(xml) {
+  const own = {}, base = {};
+  for (const m of (xml ?? '').matchAll(/<w:style\b[^>]*w:type="paragraph"[^>]*>[\s\S]*?<\/w:style>/g)) {
+    const id = /w:styleId="([^"]+)"/.exec(m[0])?.[1];
+    if (!id) continue;
+    own[id] = /<w:pPr>[\s\S]*?<w:jc w:val="(center|right|both|left|start|end)"/.exec(m[0])?.[1];
+    base[id] = /<w:basedOn w:val="([^"]+)"/.exec(m[0])?.[1];
+  }
+  const get = (id, n = 0) => (id && n < 8 ? own[id] ?? get(base[id], n + 1) : undefined);
+  return get;
+}
+
 function docx(buf) {
-  const z = unzip(buf, (n) => n === 'word/document.xml');
+  const z = unzip(buf, (n) => n === 'word/document.xml' || n === 'word/styles.xml');
+  const sAlign = styleAlign(z['word/styles.xml']?.toString('utf8'));
   const xml = z['word/document.xml']?.toString('utf8');
   const body = xml && /<w:body>([\s\S]*)<\/w:body>/.exec(xml)?.[1];
   if (!body) return null;
@@ -49,8 +63,8 @@ function docx(buf) {
     if (!runs.length) { if (blocks.length && blocks[blocks.length - 1].t !== 'gap') blocks.push({ t: 'gap' }); continue; }
     const list = /<w:numPr>/.test(x) || /list/i.test(style);
     const lvl = Number(/<w:ilvl w:val="(\d)"/.exec(x)?.[1] ?? 0);
-    const jc = /<w:jc w:val="(center|right|both)"/.exec(x)?.[1];
-    blocks.push({ t: level ? 'h' : 'p', ...(level ? { l: level } : {}), ...(list && !level ? { list: true, lvl } : {}), ...(jc && jc !== 'both' ? { al: jc } : {}), runs });
+    const jc = /<w:jc w:val="(center|right|both|left|start|end)"/.exec(x)?.[1] ?? sAlign(style);
+    blocks.push({ t: level ? 'h' : 'p', ...(level ? { l: level } : {}), ...(list && !level ? { list: true, lvl } : {}), ...(jc === 'center' || jc === 'right' || jc === 'end' ? { al: jc === 'end' ? 'right' : jc } : {}), ...(style ? { style } : {}), runs });
   }
   while (blocks.length && blocks[blocks.length - 1].t === 'gap') blocks.pop();
   return blocks.length ? { kind: 'docx', blocks } : null;

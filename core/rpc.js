@@ -245,6 +245,30 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     },
     "files:update": (id, p) => tryIt(() => { myfiles.update(String(id), { label: p?.label, note: p?.note }); }),
     "files:remove": (id) => { myfiles.remove(String(id)); },
+    // The file manager: every file in one list (My files, attached in chats, made by the Copilot), delete in bulk, show in folder
+    "files:all": () => {
+      const titles = new Map(); try { for (const c of chats.list()) titles.set(c.id, c.title || "Untitled chat"); } catch { /* no chats yet */ }
+      const mine = myfiles.list().map((f) => ({ ref: `my:${f.id}`, source: "my", name: f.name, label: f.label, note: f.note, size: f.size, at: f.added || 0, missing: f.missing, inBrain: f.inBrain, chatId: "", chatTitle: "" }));
+      const others = chatfiles.listAll().map((f) => {
+        const made = f.chatId === "made-files";
+        return { ref: `chat:${f.chatId}/${f.id}`, source: made ? "made" : "chat", name: f.name, label: "", note: "", size: f.size, at: f.at, missing: false, inBrain: false, chatId: made ? "" : f.chatId, chatTitle: made ? "" : (titles.get(f.chatId) ?? "A deleted chat") };
+      });
+      return [...mine, ...others];
+    },
+    "files:delete": (refs) => {
+      let n = 0;
+      for (const r of (Array.isArray(refs) ? refs : []).slice(0, 500).map(String)) {
+        const my = /^my:([\w-]+)$/.exec(r), ch = /^chat:([\w-]{8,64})\/([\w-]{36})$/.exec(r);
+        if (my) { myfiles.remove(my[1]); n++; } else if (ch) { chatfiles.remove(ch[1], ch[2]); n++; }
+      }
+      return { ok: true, deleted: n };
+    },
+    "files:reveal": async (ref) => {
+      const sv = await import("./lib/base/service.js");
+      const ch = /^chat:([\w-]{8,64})\//.exec(String(ref));
+      const dir = ch ? chatfiles.folderOf(ch[1]) : myfiles.folder();
+      return { ok: !!dir && sv.showFolder(dir) };
+    },
     "files:read": (id) => myfiles.readFile(id),
     "files:save": (id, text) => myfiles.saveText(String(id), text),
     "files:saveOffice": (id, payload) => myfiles.saveOffice(String(id), payload),

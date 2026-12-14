@@ -160,7 +160,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const [pending, setPending] = useState<Pending[]>([])
   const previews = useRef(new Map<string, string>()) // file id -> a picture to show, for images (only while this panel is open)
   // A file in the chat opens on the control panel's Files page: the side panel is too narrow for a viewer.
-  const setViewing = (f: ChatFile | null) => { if (f) window.sqiril.openApp(`files/chat/${f.chat ?? chatId}/${f.id}`) }
+  const setViewing = (f: ChatFile | null) => { if (f) window.sqiril.openApp(f.chat === "my-files" ? `files/my/${f.id}` : `files/chat/${f.chat ?? chatId}/${f.id}`) }
   const fileInput = useRef<HTMLInputElement>(null)
   const attach = async (list: FileList | File[]) => {
     const picked = [...list]

@@ -23,7 +23,7 @@ function Editable({ id, text, edit, className, children }: { id: string; text: s
 }
 
 type Run = { text: string; b?: boolean; i?: boolean; u?: boolean }
-type Block = { t: "h"; l: number; runs: Run[] } | { t: "p"; runs: Run[]; list?: boolean; lvl?: number; al?: string } | { t: "gap" } | { t: "table"; rows: string[][] }
+type Block = { t: "h"; l: number; runs: Run[]; al?: string } | { t: "p"; runs: Run[]; list?: boolean; lvl?: number; al?: string } | { t: "gap" } | { t: "table"; rows: string[][] }
 export type OfficeDoc =
   | { kind: "docx"; blocks: Block[] }
   | { kind: "xlsx"; styles: CellStyle[]; sheets: Grid[] }
@@ -37,7 +37,7 @@ function Page({ blocks, edit }: { blocks: Block[]; edit?: OfficeEditing }) {
       <article className="mx-auto max-w-[820px] rounded-sm bg-white px-10 py-12 text-[13.5px] leading-relaxed text-neutral-900 shadow-md ring-1 ring-black/5 sm:px-16">
         {blocks.map((b, i) => {
           if (b.t === "gap") return <div key={i} className="h-3" />
-          if (b.t === "h") return <p key={i} className={cn("mt-3 mb-1 font-bold tracking-tight", b.l === 1 ? "text-2xl" : b.l === 2 ? "text-lg" : "text-[15px]")}><Editable id={`b${i}`} text={b.runs.map((x) => x.text).join("")} edit={edit}><Runs runs={b.runs} /></Editable></p>
+          if (b.t === "h") return <p key={i} className={cn("mt-3 mb-1 font-bold tracking-tight", b.al === "center" && "text-center", b.al === "right" && "text-right", b.l === 1 ? "text-2xl" : b.l === 2 ? "text-lg" : "text-[15px]")}><Editable id={`b${i}`} text={b.runs.map((x) => x.text).join("")} edit={edit}><Runs runs={b.runs} /></Editable></p>
           if (b.t === "table") return (
             <div key={i} className="my-3 overflow-x-auto"><table className="w-full border-collapse text-[13px]"><tbody>
               {b.rows.map((r, y) => <tr key={y}>{r.map((c, x) => <td key={x} className="border border-neutral-300 px-2 py-1 align-top whitespace-pre-wrap"><Editable id={`t${i}.${y}.${x}`} text={c} edit={edit}>{c}</Editable></td>)}</tr>)}
@@ -61,7 +61,7 @@ function Sheets({ sheets, styles, edit }: { sheets: Grid[]; styles: CellStyle[];
   const drawn = !!s.rows // a plain-text fallback has no cells to draw
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {drawn && !table ? <SheetGrid key={at} sheet={s} styles={styles} edit={edit} /> : <CsvView key={`${at}t`} text={s.csv} name={`${s.name}.csv`} />}
+      {drawn && !table ? <SheetGrid key={at} sheet={s} styles={styles} edit={edit} all={sheets} /> : <CsvView key={`${at}t`} text={s.csv} name={`${s.name}.csv`} />}
       <div className="flex items-center gap-2 border-t bg-muted/40 px-3 py-1.5">
         <div role="tablist" aria-label="Sheets" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           {sheets.map((x, i) => <button key={x.name + i} type="button" role="tab" aria-selected={i === at} onClick={() => setAt(i)}

@@ -59,7 +59,7 @@ Migrations also create `sites`, `history`, `downloads`, `bookmarks`, `permission
 | `my-files/` | Files the user keeps for uploads, and `index.json` listing them (label, note, stored name, size) | `myfiles.js` |
 | `chat-files/<chat id>/` | Files attached to chat messages with the paperclip, stored as `<id>-<name>`; deleted with the chat. `.original/` keeps the first version of a file edited in the viewer (text through `saveText`/`save`, Word, Excel and PowerPoint through `saveOffice`, which applies `{ changes: [{find, replace}] }` or `{ cells: [{file, ref, value}] }` with `office.apply`) | `chatfiles.js` |
 | `doc-tools/venv/` | The private Python environment for the `document_tools` tool: python-docx, openpyxl, python-pptx, pymupdf<2, installed only after the user agrees | `doctools.js` |
-| `chat-files/made-files/` | Files the Copilot made or changed (`write_file`, `edit_file`): always new copies, always here, never in `/tmp` or beside the original; not deleted with a chat | `madefiles.js`, `office.js` |
+| `chat-files/made-files/` | Files the Copilot made (`write_file`, new copies from `edit_file`): always here, never in `/tmp`; not deleted with a chat. A file the Copilot made is changed in place; for a file the user added (My files or a chat attachment) it asks once per task: edit the original (first version kept in `.original/`) or make a copy | `madefiles.js`, `office.js` |
 | `recordings/` | Saved "show me" recordings | `recorder.js` |
 | `screens/<test>/` | Visual test baselines when no runner supplies them | `webtest.js` |
 | `connectors.json` | Connector keys, mode 0600, written through a temporary file and a rename | `connectors.js` |
@@ -69,6 +69,8 @@ Migrations also create `sites`, `history`, `downloads`, `bookmarks`, `permission
 | `flow-run.json` | The flow that is part-way through, for resume | `flowrun.js` |
 | `problems.json` | The short list of the core's own crashes, cleaned of personal details | `problems.js` |
 | `.health` | A probe file the Setup page uses to check the folder is writable | `health.js` |
+
+The Files page of the control panel (`file-manager.tsx`) lists all three places in one view through `files:all` (`ref`s are `my:<id>` and `chat:<chat>/<id>`; made files are the `made-files` chat). `files:delete` takes a list of refs and removes each file together with its `.original/` first version (`myfiles.remove`, `chatfiles.remove`); `files:reveal` opens the folder. The window always asks before calling it.
 
 Screenshots the agent takes are not in this folder. `shotsDir()` in `tools.js` puts them in `~/Pictures/Sqiril Copilot`.
 

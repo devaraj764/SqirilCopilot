@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ArrowDownAZ, ArrowUpAZ, Check, Copy, Download, ListFilter, Search, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { OfficeEditing } from "@/components/office-view"
-import { calc, CellError, show, Unsupported, type Val } from "@/lib/formula"
+import { calc, CellError, show, Unsupported, type Look, type Val } from "@/lib/formula"
 
 export type CellStyle = { b?: 1; i?: 1; u?: 1; st?: 1; c?: string; bg?: string; sz?: number; h?: string; v?: string; w?: 1; ind?: number; bt?: string; bb?: string; bl?: string; br?: string }
 /** [column, shown text, style number, kind (0 text, 1 number, 2 true/false or error), formula?] */
@@ -40,7 +40,7 @@ function css(s: CellStyle | undefined, kind: number, grid: boolean): React.CSSPr
   return o
 }
 
-export function SheetGrid({ sheet, styles, edit }: { sheet: Grid; styles: CellStyle[]; edit?: OfficeEditing }) {
+export function SheetGrid({ sheet, styles, edit, all }: { sheet: Grid; styles: CellStyle[]; edit?: OfficeEditing; all?: Grid[] }) {
   const [sel, setSel] = useState<Sel | null>(null)
   const [sort, setSort] = useState<{ c: number; desc: boolean } | null>(null)
   const [only, setOnly] = useState(false)
@@ -163,32 +163,47 @@ export function SheetGrid({ sheet, styles, edit }: { sheet: Grid; styles: CellSt
     return cell?.[4] ? `=${cell[4]}` : cell?.[1] ?? ""
   }
   // What each cell reads: the text Excel saved, except where a formula has to be worked out: one just typed, one that reads a cell that was
-  // changed, or one Excel never calculated. Formulas this cannot work out (other sheets, rare functions) keep the saved text.
+  // changed, or one Excel never calculated. Formulas this cannot work out (rare functions) keep the saved text.
   const textOf = useMemo(() => {
-    const mine = sheet.file ? edit?.cells : undefined, changed = !!mine && Object.keys(mine).some((k) => k.startsWith(`${sheet.file}|`))
-    const made = new Map<string, Val>(), busy = new Set<string>()
-    const typed = (r: number, c: number) => mine?.[`${sheet.file}|${letters(c)}${r + 1}`]
+    const mine = edit?.cells, changed = !!mine && Object.keys(mine).length > 0 // any edit, on any sheet: a formula may read it
     const literal = (t: string): Val => { const n = Number(t.replace(/[$,€£\s]/g, "")); return t.trim() === "" ? null : t.trim().endsWith("%") && !Number.isNaN(Number(t.trim().slice(0, -1))) ? Number(t.trim().slice(0, -1)) / 100 : !Number.isNaN(n) ? n : t }
     const saved = (cell: Cell): Val => {
       if (cell[3] === 1) { const t = cell[1].trim(), neg = /^\(.*\)$/.test(t), n = Number(t.replace(/[()$,€£\s%]/g, "")); if (!Number.isNaN(n)) return (neg ? -n : n) / (t.endsWith("%") ? 100 : 1) }
       return cell[1] === "" ? null : cell[3] === 2 && /^(TRUE|FALSE)$/.test(cell[1]) ? cell[1] === "TRUE" : cell[1]
     }
-    const val = (r: number, c: number): Val => {
-      const k = `${r},${c}`
-      if (made.has(k)) return made.get(k)!
-      if (busy.has(k)) throw new CellError("#REF!")
-      busy.add(k)
-      try {
-        const t = typed(r, c), cell = cells.get(k)
-        let v: Val
-        if (t !== undefined) v = t.startsWith("=") && t.length > 1 ? calc(t.slice(1), val) : literal(t)
-        else if (!cell) v = null
-        else if (cell[4] && (changed || cell[1] === "")) { try { v = calc(cell[4], val) } catch (e) { if (!(e instanceof Unsupported)) throw e; v = saved(cell) } }
-        else v = saved(cell)
-        made.set(k, v)
-        return v
-      } finally { busy.delete(k) }
+    // One evaluator per sheet (its worked-out values are kept), so a formula can read "Sheet2!B3" and Sheet2's own formulas are worked out too.
+    const evals = new Map<string, Look>()
+    const other = (name: string): Look | undefined => {
+      const sh = (all ?? [sheet]).find((x) => x.name.toLowerCase() === name.toLowerCase())
+      return sh ? evaluator(sh) : undefined
     }
+    const evaluator = (sh: Grid): Look => {
+      const have = evals.get(sh.name)
+      if (have) return have
+      const grid = sh === sheet ? cells : new Map<string, Cell>()
+      if (sh !== sheet) for (const [r, , row] of sh.rows ?? []) for (const c of row) grid.set(`${r},${c[0]}`, c)
+      const made = new Map<string, Val>(), busy = new Set<string>()
+      const typedIn = (r: number, c: number) => (sh.file ? mine?.[`${sh.file}|${letters(c)}${r + 1}`] : undefined)
+      const val: Look = (r, c) => {
+        const k = `${r},${c}`
+        if (made.has(k)) return made.get(k)!
+        if (busy.has(k)) throw new CellError("#REF!")
+        busy.add(k)
+        try {
+          const t = typedIn(r, c), cell = grid.get(k)
+          let v: Val
+          if (t !== undefined) v = t.startsWith("=") && t.length > 1 ? calc(t.slice(1), val, other) : literal(t)
+          else if (!cell) v = null
+          else if (cell[4] && (changed || cell[1] === "")) { try { v = calc(cell[4], val, other) } catch (e) { if (!(e instanceof Unsupported)) throw e; v = saved(cell) } }
+          else v = saved(cell)
+          made.set(k, v)
+          return v
+        } finally { busy.delete(k) }
+      }
+      evals.set(sh.name, val)
+      return val
+    }
+    const val = evaluator(sheet), typed = (r: number, c: number) => (sheet.file ? mine?.[`${sheet.file}|${letters(c)}${r + 1}`] : undefined)
     // keep the cell's look of number (a % or a currency sign, its decimals) when a formula is worked out again
     const like = (old: string, v: Val) => {
       if (typeof v !== "number" || !old) return show(v)
@@ -207,7 +222,7 @@ export function SheetGrid({ sheet, styles, edit }: { sheet: Grid; styles: CellSt
         throw e
       }
     }
-  }, [cells, edit?.cells, sheet.file])
+  }, [cells, edit?.cells, sheet.file, all])
   const rowsToDraw = Math.min(order.length, shown)
   // Move the selection (or stretch it, with Shift), skipping hidden columns, and keep the new cell in view.
   const moveTo = (i: number, c: number, extend = false) => {

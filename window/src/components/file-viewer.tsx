@@ -3,7 +3,7 @@
 // Anything else (Excel, Word, PowerPoint...) gets a clear "no preview yet" card with a Download button, never a broken page.
 import { ArrowDown, ArrowUp, Braces, Check, Copy, Download, Eye, FileImage, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Redo2, Search, Undo2, WrapText, ZoomIn, ZoomOut } from "lucide-react"
 import { createPortal } from "react-dom"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Rich } from "@/components/chat/rich"
 import { OfficeView, type OfficeDoc, type OfficeEditing } from "@/components/office-view"
 import { Button } from "@/components/ui/button"
@@ -206,6 +206,23 @@ function ImageView({ f }: { f: ViewFile }) {
   )
 }
 
+/** A Word file drawn as Word lays it out (fonts, alignment, headers, tables, pictures) by docx-preview; loaded only when a Word file is opened. */
+function DocxFaithful({ f, onFail }: { f: ViewFile; onFail: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = box.current
+    if (!el || !f.bytes) return
+    let gone = false
+    void import("docx-preview").then(({ renderAsync }) => {
+      if (gone) return
+      el.innerHTML = ""
+      return renderAsync(f.bytes!.slice().buffer, el, undefined, { className: "docx", inWrapper: true, ignoreWidth: false, breakPages: true, renderHeaders: true, renderFooters: true, renderFootnotes: true })
+    }).catch(() => { if (!gone) onFail() })
+    return () => { gone = true; el.innerHTML = "" }
+  }, [f.bytes, onFail])
+  return <div className="min-h-0 flex-1 overflow-auto bg-muted/50 py-6 [&_.docx-wrapper]:!bg-transparent [&_.docx-wrapper]:!p-0 [&_.docx-wrapper>section.docx]:!mb-6 [&_.docx-wrapper>section.docx]:shadow-md"><div ref={box} className="w-max min-w-full" /></div>
+}
+
 function PdfView({ f }: { f: ViewFile }) {
   const url = useBlobUrl(f, "application/pdf", true)
   return <div className="min-h-0 flex-1 bg-muted/40">{url ? <iframe title={f.name} src={url} className="size-full min-h-[60vh] border-0" /> : <Skeleton className="m-4 h-64" />}</div>
@@ -239,6 +256,7 @@ function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: Of
   const [editing, setEditing] = useState(false)
   const [pending, setPending] = useState<Pending>(NONE)
   const [saving, setSaving] = useState(false)
+  const [plain, setPlain] = useState(false) // the faithful Word view failed, so the simple one is shown
   const [msg, setMsg] = useState<{ error?: string; note?: string }>({})
   useEffect(() => { setEditing(false); setPending(NONE); setMsg({}) }, [f.name, f.doc])
   const count = Object.keys(pending.changes).length + Object.keys(pending.cells).length
@@ -280,7 +298,7 @@ function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: Of
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1">A reading view of this {nice ?? "file"}: {f.doc.kind === "xlsx" ? "each sheet drawn with its formats, fills, borders and merged cells; formulas show their saved values" : f.doc.kind === "pptx" ? "the text and notes of each slide" : "headings, bold text, lists and tables"}. Fonts, pictures and exact layout are not shown; download it to see them.</span>
+          <span className="min-w-0 flex-1">{f.doc.kind === "docx" && !editing && f.bytes && !plain ? "This Word document as it is laid out in the file. Switch to Edit to change the text." : null}{!(f.doc.kind === "docx" && !editing && f.bytes && !plain) && <>A reading view of this {nice ?? "file"}: {f.doc.kind === "xlsx" ? "each sheet drawn with its formats, fills, borders and merged cells; formulas show their saved values" : f.doc.kind === "pptx" ? "the text and notes of each slide" : "headings, bold text, lists and tables"}. Fonts, pictures and exact layout are not shown; download it to see them.</>}</span>
         </div>
         {msg.error && <p role="alert" className="border-b bg-destructive/10 px-4 py-1.5 text-xs text-destructive">{msg.error}</p>}
         {msg.note && <p role="status" className="border-b bg-amber-500/10 px-4 py-1.5 text-xs text-amber-700 dark:text-amber-300">{msg.note}</p>}
@@ -299,7 +317,7 @@ function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: Of
           </>
         )}
         </>, slot)}
-        <OfficeView doc={f.doc} edit={edit} />
+        {f.doc.kind === "docx" && !editing && f.bytes && !plain ? <DocxFaithful f={f} onFail={() => setPlain(true)} /> : <OfficeView doc={f.doc} edit={edit} />}
       </div>
     )
   }

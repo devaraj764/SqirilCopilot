@@ -10,6 +10,7 @@ import * as myfiles from './myfiles.js';
 import * as office from './office.js';
 import * as doctools from './doctools.js';
 
+export const MY = 'my-files'; // marks a card whose file is in My files, not in a chat folder
 export const CHAT = 'made-files'; // the "chat" these files belong to, so the viewer reads them like any attached file
 export const dir = () => path.join(root(), CHAT);
 const cleanName = (n) => path.basename(String(n || '').trim()).replace(/[^\w.\- ()]+/g, '_').replace(/^\.+/, '').slice(0, 100);
@@ -65,20 +66,65 @@ export function adopt(p) {
 const shown = (base) => base.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, '');
 
 /**
- * Change the text of an existing file and save the result as a new copy in Sqiril's folder. The source is read from where it is (an
- * attached file, a My files file or any file the user may share with the Copilot) and is never written to.
- * Returns { file, done, missing }; throws a sentence the Copilot can act on.
+ * Where a file the Copilot is asked to change lives. "made": one it made itself (changing it in place is fine, it is the Copilot's own).
+ * "my": a file the user keeps in My files; "chat": one the user attached to a chat. Those two are the user's originals. "other": anything else
+ * (a path on the computer): never written to, a copy is the only option.
  */
-export function edit({ path: from, changes }) {
-  const src = myfiles.findPath(from);
-  if (src.error) throw new Error(src.error);
-  const name = cleanName(shown(path.basename(src.path))) || 'file';
-  if (/\.pdf$/i.test(name)) throw new Error('edit_file cannot change a PDF. For a real edit of the PDF itself call document_tools (it asks the user once to set up PDF tools, then you run a short script). Or read its text and use write_file to make a Word (.docx) version, and tell the user it is a new Word file.');
-  const buf = fs.readFileSync(src.path);
+export function origin(p) {
+  let real;
+  try { real = fs.realpathSync(path.resolve(String(p || ''))); } catch { return { kind: 'other', path: String(p || '') }; }
+  const inside = (base) => { try { const r = path.relative(fs.realpathSync(base), real); return !!r && !r.startsWith('..') && !path.isAbsolute(r) && !r.split(path.sep).includes('.original'); } catch { return false; } };
+  if (inside(dir())) return { kind: 'made', path: real };
+  const mine = myfiles.owns(real);
+  if (mine) return { kind: 'my', path: real, id: mine.id };
+  if (inside(root())) return { kind: 'chat', path: real };
+  return { kind: 'other', path: real };
+}
+
+/** Write new bytes over a stored file (the Copilot's own, a My files file or a chat attachment). The version before the first change is
+ *  kept in .original/ next to it, so the viewer can always show the first version. Returns the card for the chat. */
+export function overwrite(o, buf) {
+  if (o.kind === 'my') { const r = myfiles.overwrite(o.path, buf); return { id: r.id, name: r.name, size: r.size, mime: mimeOf(r.name), path: o.path, chat: MY }; }
+  if (o.kind !== 'made' && o.kind !== 'chat') throw new Error('Only a stored file can be changed in place.');
+  if (buf.length > MAX_BYTES) throw new Error('That file would be larger than 25 MB.');
+  const base = path.basename(o.path), keep = path.join(path.dirname(o.path), '.original');
+  fs.mkdirSync(keep, { recursive: true, mode: 0o700 });
+  if (!fs.existsSync(path.join(keep, base))) fs.copyFileSync(o.path, path.join(keep, base));
+  fs.writeFileSync(o.path, buf, { mode: 0o600 });
+  const m = /^([\w-]{36})-(.+)$/.exec(base);
+  return { id: m ? m[1] : base, name: m ? m[2] : base, size: buf.length, mime: mimeOf(m ? m[2] : base), path: o.path, chat: path.basename(path.dirname(o.path)) };
+}
+
+/** A script's result (a file in the made-files folder) put over the original it was made from, the made file then removed. */
+export function replaceOriginal(madePath, originalPath) {
+  const o = origin(originalPath);
+  if (o.kind !== 'my' && o.kind !== 'chat') throw new Error('Only a file in My files or one attached to a chat can be replaced.');
+  const made = origin(madePath);
+  if (made.kind !== 'made') throw new Error(`The result must be a file inside ${dir()}.`);
+  const card = overwrite(o, fs.readFileSync(made.path));
+  try { fs.rmSync(made.path, { force: true }); } catch { /* left behind, harmless */ }
+  return card;
+}
+
+// The copy made of each source file, so editing it again changes that copy instead of making another one (kept until Sqiril is closed).
+const copies = new Map();
+/** The copy already made of this file, if it still exists. */
+export function copyOf(p) {
+  const c = copies.get(p);
+  if (c && fs.existsSync(c)) return c;
+  copies.delete(p);
+  return '';
+}
+
+/** The new bytes of a file after the changes. Throws a sentence the Copilot can act on. Returns { name, buf, done, missing }. */
+function change(srcPath, changes) {
+  const name = cleanName(shown(path.basename(srcPath))) || 'file';
+  if (/\.pdf$/i.test(name)) throw new Error('edit_file cannot change a PDF. For a real edit of the PDF itself call document_tools (it asks the user once to set up PDF tools, then you run a short script). Or read its text and use write_file to make a Word (.docx) file instead.');
+  const buf = fs.readFileSync(srcPath);
   if (office.editable(name)) {
     const r = office.edit(name, buf, changes);
     if (!r.buf) throw new Error(`None of those texts were found in ${name}. They must match the text exactly as it is in the file (read it first). Missing: ${r.missing.map((m) => JSON.stringify(m.slice(0, 60))).join(', ')}`);
-    return { file: save(name, r.buf), done: r.done, missing: r.missing };
+    return { name, buf: r.buf, done: r.done, missing: r.missing };
   }
   if (!TEXT.test(name) || buf.subarray(0, 4096).includes(0)) throw new Error(`${name} is not a type this tool can change. It works on text files, Word, Excel and PowerPoint.`);
   let text = buf.toString('utf8'); const done = [], missing = [];
@@ -87,5 +133,23 @@ export function edit({ path: from, changes }) {
     if (text.includes(c.find)) { text = text.split(c.find).join(String(c.replace ?? '')); done.push(c.find); } else missing.push(c.find);
   }
   if (!done.length) throw new Error(`None of those texts were found in ${name}. They must match exactly.`);
-  return { file: save(name, Buffer.from(text, 'utf8')), done, missing };
+  return { name, buf: Buffer.from(text, 'utf8'), done, missing };
+}
+
+/**
+ * Change the text of an existing file. mode "copy" saves the result as a new file in Sqiril's folder and leaves the source as it is;
+ * mode "original" writes it over the source, which must be one of the Copilot's own files, a My files file or a chat attachment.
+ * The source is read from where it is (an attached file, a My files file or any file the user may share with the Copilot).
+ * Returns { file, done, missing }; throws a sentence the Copilot can act on.
+ */
+export function edit({ path: from, changes, mode = 'copy' }) {
+  const src = myfiles.findPath(from);
+  if (src.error) throw new Error(src.error);
+  const prior = mode === 'copy' ? copyOf(src.path) : '';
+  const r = change(prior || src.path, changes); // a copy made earlier keeps the earlier edits and is changed again, not copied again
+  if (prior) return { file: overwrite(origin(prior), r.buf), done: r.done, missing: r.missing };
+  if (mode === 'original') return { file: overwrite(origin(src.path), r.buf), done: r.done, missing: r.missing };
+  const file = save(r.name, r.buf);
+  copies.set(src.path, file.path);
+  return { file, done: r.done, missing: r.missing };
 }

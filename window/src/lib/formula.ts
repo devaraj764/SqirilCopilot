@@ -1,6 +1,5 @@
 // A small spreadsheet formula engine, so a sheet shows what a formula adds up to as soon as it is typed (or as soon as a cell it reads changes).
-// Covers the everyday part of Excel: + - * / ^ & % comparisons, cell and range references, and the usual functions. Anything else (other
-// sheets, rarer functions) throws `Unsupported`, and the caller keeps the value Excel saved. Excel recalculates the real file when it opens it.
+// Covers the everyday part of Excel: + - * / ^ & % comparisons, cell and range references, and the usual functions. Anything else (rarer functions) throws `Unsupported`, and the caller keeps the value Excel saved. Excel recalculates the real file when it opens it.
 export type Val = number | string | boolean | null
 export class Unsupported extends Error {}
 export class CellError extends Error {
@@ -8,9 +7,9 @@ export class CellError extends Error {
   constructor(code: string) { super(code); this.code = code }
 }
 
-type Tok = { t: "num" | "str" | "ref" | "name" | "op"; v: string }
+type Tok = { t: "num" | "str" | "ref" | "name" | "op" | "sheet"; v: string }
 type Node =
-  | { k: "lit"; v: Val } | { k: "ref"; r: number; c: number } | { k: "range"; r1: number; c1: number; r2: number; c2: number }
+  | { k: "lit"; v: Val } | { k: "ref"; r: number; c: number; sheet?: string } | { k: "range"; r1: number; c1: number; r2: number; c2: number; sheet?: string }
   | { k: "un"; op: string; a: Node } | { k: "bin"; op: string; a: Node; b: Node } | { k: "pct"; a: Node } | { k: "fn"; name: string; args: Node[] }
 
 const colNum = (s: string) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1
@@ -24,7 +23,7 @@ function lex(src: string): Tok[] {
     if (m[1] !== undefined) out.push({ t: "num", v: m[1] })
     else if (m[2] !== undefined) out.push({ t: "str", v: m[2].replace(/""/g, '"') })
     else if (m[3] !== undefined) out.push({ t: "ref", v: m[3].replace(/\$/g, "").toUpperCase() })
-    else if (m[4] !== undefined) throw new Unsupported("sheet reference")
+    else if (m[4] !== undefined) out.push({ t: "sheet", v: m[4].slice(0, -1).replace(/^'(.*)'$/, "$1").replace(/''/g, "'") })
     else if (m[5] !== undefined) out.push({ t: "name", v: m[5].toUpperCase().replace(/^_XLFN\./, "") })
     else out.push({ t: "op", v: m[6] })
   }
@@ -49,11 +48,14 @@ function parse(src: string): Node {
     if (!t) throw new CellError("#ERROR!")
     if (t.t === "num") { i++; return { k: "lit", v: Number(t.v) } }
     if (t.t === "str") { i++; return { k: "lit", v: t.v } }
-    if (t.t === "ref") {
+    if (t.t === "sheet" || t.t === "ref") {
+      const sheet = t.t === "sheet" ? t.v : undefined
+      if (sheet !== undefined) { i++; if (peek()?.t !== "ref") throw new CellError("#REF!") }
+      const t2 = toks[i]
       i++
-      const [a, b] = t.v.split(":"), pa = /^([A-Z]+)(\d+)$/.exec(a)!, pb = b ? /^([A-Z]+)(\d+)$/.exec(b)! : null
+      const [a, b] = t2.v.split(":"), pa = /^([A-Z]+)(\d+)$/.exec(a)!, pb = b ? /^([A-Z]+)(\d+)$/.exec(b)! : null
       const r = Number(pa[2]) - 1, c = colNum(pa[1])
-      return pb ? { k: "range", r1: Math.min(r, Number(pb[2]) - 1), c1: Math.min(c, colNum(pb[1])), r2: Math.max(r, Number(pb[2]) - 1), c2: Math.max(c, colNum(pb[1])) } : { k: "ref", r, c }
+      return pb ? { k: "range", sheet, r1: Math.min(r, Number(pb[2]) - 1), c1: Math.min(c, colNum(pb[1])), r2: Math.max(r, Number(pb[2]) - 1), c2: Math.max(c, colNum(pb[1])) } : { k: "ref", sheet, r, c }
     }
     if (t.t === "name") {
       i++
@@ -105,14 +107,17 @@ function matcher(crit: Val): (v: Val) => boolean {
 }
 
 /** `look(r, c)` gives the value of a cell (already worked out, or the one Excel saved), so formulas that read other formulas just work. */
-export function calc(formula: string, look: (r: number, c: number) => Val): Val {
+export type Look = (r: number, c: number) => Val
+export function calc(formula: string, look: Look, other?: (sheet: string) => Look | undefined): Val {
   const ast = parse(formula.replace(/^=/, ""))
-  const flat = (n: Node): Val[] => (n.k === "range" ? Array.from({ length: n.r2 - n.r1 + 1 }, (_, y) => Array.from({ length: n.c2 - n.c1 + 1 }, (_, x) => look(n.r1 + y, n.c1 + x))).flat() : [run(n)])
+  // a reference to another sheet ("Sheet2!B3", "'Q1 totals'!A1:A9") reads that sheet's cells; an unknown sheet is #REF!
+  const at = (sheet?: string): Look => (sheet === undefined ? look : other?.(sheet) ?? (() => { throw new CellError("#REF!") }))
+  const flat = (n: Node): Val[] => (n.k === "range" ? Array.from({ length: n.r2 - n.r1 + 1 }, (_, y) => Array.from({ length: n.c2 - n.c1 + 1 }, (_, x) => at(n.sheet)(n.r1 + y, n.c1 + x))).flat() : [run(n)])
   const nums = (args: Node[]) => args.flatMap((a) => (a.k === "range" ? flat(a).filter((v): v is number => typeof v === "number") : [num(run(a))]))
   const run = (n: Node): Val => {
     switch (n.k) {
       case "lit": return n.v
-      case "ref": return look(n.r, n.c)
+      case "ref": return at(n.sheet)(n.r, n.c)
       case "range": throw new CellError("#VALUE!")
       case "un": return n.op === "-" ? -num(run(n.a)) : num(run(n.a))
       case "pct": return num(run(n.a)) / 100
@@ -135,7 +140,7 @@ export function calc(formula: string, look: (r: number, c: number) => Val): Val 
     }
   }
   const rng = (n: Node | undefined): Extract<Node, { k: "range" }> => { if (!n || n.k !== "range") throw new CellError("#VALUE!"); return n }
-  const rows = (n: Extract<Node, { k: "range" }>): Val[][] => Array.from({ length: n.r2 - n.r1 + 1 }, (_, y) => Array.from({ length: n.c2 - n.c1 + 1 }, (_, x) => look(n.r1 + y, n.c1 + x)))
+  const rows = (n: Extract<Node, { k: "range" }>): Val[][] => Array.from({ length: n.r2 - n.r1 + 1 }, (_, y) => Array.from({ length: n.c2 - n.c1 + 1 }, (_, x) => at(n.sheet)(n.r1 + y, n.c1 + x)))
   const same = (a: Val, b: Val) => (typeof a === "number" && typeof b === "number" ? a === b : text(a).toLowerCase() === text(b).toLowerCase())
   const cmpv = (a: Val, b: Val) => (typeof a === "number" && typeof b === "number" ? a - b : text(a).toLowerCase() < text(b).toLowerCase() ? -1 : text(a).toLowerCase() > text(b).toLowerCase() ? 1 : 0)
   /** Which positions of the first range pass every (range, condition) pair of SUMIFS / COUNTIFS / AVERAGEIFS. */
@@ -184,7 +189,7 @@ export function calc(formula: string, look: (r: number, c: number) => Val): Val 
         need(2, name === "SUMIF" ? 3 : 2)
         if (a[0].k !== "range") throw new CellError("#VALUE!")
         const test = matcher(run(a[1])), cells = flat(a[0])
-        const sums = name === "SUMIF" && a[2] ? (a[2].k === "range" ? flat({ k: "range", r1: a[2].r1, c1: a[2].c1, r2: a[2].r1 + a[0].r2 - a[0].r1, c2: a[2].c1 + a[0].c2 - a[0].c1 }) : (() => { throw new CellError("#VALUE!") })()) : cells
+        const sums = name === "SUMIF" && a[2] ? (a[2].k === "range" ? flat({ k: "range", sheet: a[2].sheet, r1: a[2].r1, c1: a[2].c1, r2: a[2].r1 + a[0].r2 - a[0].r1, c2: a[2].c1 + a[0].c2 - a[0].c1 }) : (() => { throw new CellError("#VALUE!") })()) : cells
         return cells.reduce<number>((s, v, i) => (test(v) ? s + (typeof sums[i] === "number" ? (sums[i] as number) : 0) : s), 0) * (name === "COUNTIF" ? 0 : 1) + (name === "COUNTIF" ? cells.filter(test).length : 0)
       }
       case "SUMIFS": { need(3, 255); const sum = flat(rng(a[0])), ok = passing(a.slice(1)); return ok.reduce((t, i) => t + (typeof sum[i] === "number" ? (sum[i] as number) : 0), 0) }

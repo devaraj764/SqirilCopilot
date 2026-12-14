@@ -20,8 +20,7 @@ import * as activity from '../base/activity.js';
 import * as input from '../browser/input.js';
 import * as recorder from '../browser/recorder.js';
 import * as myfiles from '../brain/myfiles.js';
-import * as madefiles from '../brain/madefiles.js';
-import * as doctools from '../brain/doctools.js';
+import { FILE_TOOLS, runFileTool, resetFiles } from './file-tools.js';
 import { uploadFile } from '../browser/upload.js';
 import { killTree } from '../base/bin.js';
 import { riskOf, secretField, defang } from '../safety/action-guard.js';
@@ -59,10 +58,7 @@ export const TOOLS = [
   { name: 'save_page', description: "Save the text of the active page to the user's knowledge base. Use when the user asks you to save/keep/remember a page or its content.", input_schema: { type: 'object', properties: {} } },
   { name: 'save_data', description: "Save information you extracted or researched (a profile, a list of projects, prices, contact details, a comparison table, key findings) to the user's knowledge base as tidy markdown, so it is searchable later. Use after reading pages whenever the user asks you to check, collect, extract or remember information from them. Organise it with headings and bullets and include the source URL. Saving the same title again replaces the old version.", input_schema: { type: 'object', properties: { title: { type: 'string', description: 'e.g. "DevaRaju Maddhu: portfolio details"' }, content: { type: 'string', description: 'Markdown with the extracted information' }, source_url: { type: 'string', description: 'Where it came from (optional)' } }, required: ['title', 'content'] } },
   { name: 'save_document', description: "Save a text file or document you created (a report, summary, notes, CSV, markdown, code...) to the user's knowledge base so they can find, view and download it later. Use whenever you produce something the user may want to keep.", input_schema: { type: 'object', properties: { filename: { type: 'string', description: 'e.g. flight-options.md' }, content: { type: 'string', description: 'The full text of the file' } }, required: ['filename', 'content'] } },
-  { name: 'write_file', description: "Make a new file for the user from text, saved in Sqiril's own folder and shown in the chat as a card they can open. Use it for anything you write for them: a rewritten resume or report (.docx, from markdown: # headings, - bullets, **bold**), a spreadsheet (.xlsx, from CSV; several sheets with a '--- Sheet: Name ---' line before each), or a text file (.md, .txt, .csv, .json, .html). It never changes an existing file. For a changed copy of an attached document use edit_file instead. PDF and PowerPoint files cannot be made: write a .docx.", input_schema: { type: 'object', properties: { filename: { type: 'string', description: 'With its extension, e.g. resume-updated.docx' }, content: { type: 'string', description: 'The full text of the file' } }, required: ['filename', 'content'] } },
-  { name: 'edit_file', description: "Change text inside an existing file (an attached or My files document: .docx, .xlsx, .pptx or a text file) and save the result as a NEW copy in Sqiril's own folder, shown in the chat as a card. The original is never changed. Give the path of the file (from the message or list_my_files) and changes: a list of { find, replace }, where find is text exactly as it appears in the file (read the file first). Formatting, pictures and formulas stay as they are. A PDF cannot be edited: read it, then write_file a .docx.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file' }, changes: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' } }, required: ['find', 'replace'] } } }, required: ['path', 'changes'] } },
-  { name: 'document_tools', description: "Get the tools for real edits of PDF, Word, Excel and PowerPoint files: a private Python with python-docx, openpyxl, python-pptx and PyMuPDF, kept in Sqiril's own folder. Call it when edit_file and write_file are not enough: editing text inside a PDF itself, changes that need formatting, tables, formulas, charts or new slides. If the tools are not set up it ASKS THE USER first (and says plainly what it will download) and sets them up only if they agree; if Python is missing or too old it tells you what the user must install. It returns the Python program to run scripts with (use run_command with it, and write every result into the folder named in <made_files_folder>), and you finish with show_file.", input_schema: { type: 'object', properties: {} } },
-  { name: 'show_file', description: "Show a file your script wrote as a card in the chat, so the user can open it. The file must be inside the folder named in <made_files_folder>. Call it after every script that makes or changes a document, then tell the user it is a new copy.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file in that folder' } }, required: ['path'] } },
+  ...FILE_TOOLS,
   { name: 'screenshot', description: "Take a screenshot (PNG) and save it to the user's Pictures/Sqiril Copilot folder. Returns the file path. With no target it captures the visible page. To capture just one part, give ONE target: id (an element number from the snapshot), selector (a CSS selector), text (the part of the page containing this text, e.g. a heading or a paragraph), or rect (x, y, width, height in pixels of the visible area). Use it when the user asks for screenshots, or as evidence in a test report or article. In a saved markdown document, reference the image as ![description](file-url) using the file URL the tool returns.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Short file name hint, e.g. "pricing-table"' }, id: { type: 'integer' }, selector: { type: 'string' }, text: { type: 'string' }, rect: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['x', 'y', 'width', 'height'] }, padding: { type: 'integer', description: 'Extra pixels around an element (default 8)' } } } },
   { name: 'read_flow', description: "Read a step-by-step flow from what Sqiril knows about this site (listed in <site_knowledge>). Call it before doing a task a flow describes.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Flow name from the list' } }, required: ['name'] } },
   { name: 'read_tabs', description: "Read the text of every open tab at once (about 2,500 characters each, up to 12 tabs; private, Sqiril and sleeping tabs are skipped). Use it when the user asks about several tabs, wants a comparison across tabs, or says 'my tabs' / 'all tabs'. For one page, use snapshot instead.", input_schema: { type: 'object', properties: {} } },
@@ -124,7 +120,7 @@ const notes = [];
 export const pushNote = (t) => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push(x); };
 let apiLooks = 0;
 const trail = []; // the last few calls, for the loop guard below
-export const clearNotes = () => { notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; stopped = false; paused = false; }; // also the start of a run
+export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; stopped = false; paused = false; }; // also the start of a run
 // Stop was pressed: the agent is being shut down, but a tool it already started (a batch of steps) must not carry on clicking.
 let stopped = false;
 // Pause: the next tool call waits (a step already under way finishes) until the user resumes or presses Stop.
@@ -140,7 +136,7 @@ export const resumeTools = () => { stopped = false; setPaused(false); };
 // Slack or Stripe. Before any web page has been read, the user's own words are all there is, so reads run without asking.
 let sawWeb = false;
 const apiAllowed = new Set();
-const NOT_WEB = new Set(['manage_permissions', 'find_api', 'list_connectors', 'connector_guide', 'connect_service', 'api_request', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'write_file', 'edit_file', 'document_tools', 'show_file', 'list_recordings', 'flow_progress', 'flow_report', 'wait']);
+const NOT_WEB = new Set(['manage_permissions', 'find_api', 'list_connectors', 'connector_guide', 'connect_service', 'api_request', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'write_file', 'edit_file', 'edit_mode', 'document_tools', 'check_file', 'show_file', 'list_recordings', 'flow_progress', 'flow_report', 'wait']);
 const BATCHABLE = new Set(['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'scroll', 'back', 'wait']);
 // Loop guard. A site that is hard to work with (a canvas app, a page that ignores the clicks, a layout that keeps shifting) makes the
 // AI repeat itself for minutes. After the same action fails or changes nothing twice it is told to stop and ask the user; a third
@@ -308,32 +304,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       const { width, height } = img.getSize();
       return `Screenshot saved (${width}x${height}): ${file}.${note}\nEmbed it in a document with ![description](${pathToFileURL(file).href})`;
     }
-    case 'document_tools': {
-      let st = doctools.status();
-      if (st.ready) return doctools.describe(st);
-      if (st.problem) return `Document tools cannot be set up yet: ${st.problem} ${st.fix} Tell the user plainly what to install; until then use edit_file / write_file for what they can do, and say what cannot be done.`;
-      const ok = await confirm(`To edit PDF, Word, Excel and PowerPoint files properly I need to set up "Document tools": a private Python environment inside Sqiril's own folder with python-docx, openpyxl, python-pptx and PyMuPDF (about 110 MB, downloaded from pypi.org). Nothing outside Sqiril's folder is changed, and your Python ${st.system} is only used to make it. Set it up now?`);
-      if (!ok) return 'denied: the user did not want Document tools set up. Do the part that edit_file and write_file can do, say what could not be done and why, and do not ask again in this task.';
-      emit?.('status', 'Setting up Document tools');
-      const r = await doctools.install({ onStep: (t) => emit?.('status', t) });
-      if (!r.ok) return `Setting up Document tools failed: ${r.error} Tell the user; do not retry.`;
-      return doctools.describe({ ready: true, python: r.python, libs: r.libs });
-    }
-    case 'show_file': {
-      const f = madefiles.adopt(i.path);
-      emit?.('file', JSON.stringify(f));
-      return `Showed "${f.name}" in the chat as a card the user can open.`;
-    }
-    case 'write_file': {
-      const f = madefiles.make({ filename: i.filename, content: i.content });
-      emit?.('file', JSON.stringify(f));
-      return `Saved "${f.name}" in Sqiril's folder and showed it in the chat as a card the user can open. Tell the user it is a new file; nothing else was changed.`;
-    }
-    case 'edit_file': {
-      const r = madefiles.edit({ path: i.path, changes: i.changes });
-      emit?.('file', JSON.stringify(r.file));
-      return `Made an edited copy "${r.file.name}" in Sqiril's folder (the original is unchanged) and showed it in the chat as a card. Changed: ${r.done.length} of ${r.done.length + r.missing.length} edits.${r.missing.length ? ` Not found: ${r.missing.map((m) => JSON.stringify(m.slice(0, 60))).join(', ')}.` : ''}`;
-    }
+    case 'document_tools': case 'check_file': case 'show_file': case 'write_file': case 'edit_file': case 'edit_mode': return runFileTool(name, i, { confirm, emit });
     case 'save_document': {
       if (page.isPrivate) return 'Not saved: this is a private tab, so nothing is kept.';
       const name = String(i.filename || '').split(/[\\/]/).pop().replace(/[^\w .()-]+/g, '_').trim().slice(0, 100) || 'document.md';

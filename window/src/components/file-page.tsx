@@ -1,15 +1,15 @@
 // The Files page of the control panel: the list (My files and recent files from chats) and, one level down, a page that shows one file.
-//   /files                      the list
+//   /files                      the file manager
 //   /files/my/<id>              a file from My files
 //   /files/chat/<chat>/<id>     a file attached in a chat, or one the Copilot made (chat is "made-files")
 // A file in the chat opens here (the chat is a narrow side panel), and so does one clicked in the list.
-import { ArrowLeft, FolderOpen } from "lucide-react"
+import { ArrowLeft, FolderOpen, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FileViewer, type ViewFile } from "@/components/file-viewer"
-import { MyFilesSection, RecentFiles } from "@/components/my-files-page"
+import { ConfirmDelete, FileManager } from "@/components/file-manager"
 import { PageShell } from "@/components/page-shell"
 import { navigate, segs } from "@/lib/route"
 
@@ -63,9 +63,22 @@ function FilePage({ target }: { target: Target }) {
     const n = r.missing?.length ?? 0
     return n ? { note: `Saved, but ${n} change${n === 1 ? " was" : "s were"} not found in the file and left out${r.missing && r.missing.length <= 3 ? `: ${r.missing.join(", ")}` : ""}.` } : {}
   }
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const ref = target.kind === "my" ? `my:${target.id}` : `chat:${target.chat}/${target.id}`
+  const remove = async () => {
+    setBusy(true)
+    await window.sqiril.filesDelete([ref]).catch(() => {})
+    navigate("/files")
+  }
   return (
     <div className="rise flex h-full min-h-0 flex-col gap-3 px-8 py-6">
-      <div><Button variant="ghost" size="sm" onClick={() => navigate("/files")}><ArrowLeft />Files</Button></div>
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="sm" onClick={() => navigate("/files")}><ArrowLeft />Files</Button>
+        <span className="flex-1" />
+        {file && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setAsking(true)}><Trash2 />Delete</Button>}
+      </div>
+      {asking && file && <ConfirmDelete names={[file.name]} mine={target.kind === "my" ? 1 : 0} busy={busy} onCancel={() => setAsking(false)} onConfirm={() => { void remove() }} />}
       {file ? <FileViewer file={file} className="rounded-xl border bg-card shadow-sm" onSave={save} onSaveDoc={saveDoc} />
         : err ? <p role="alert" className="m-auto text-sm text-destructive">{err}</p>
         : <div className="grid gap-3"><Skeleton className="h-12 w-1/2" /><Skeleton className="h-80 w-full" /></div>}
@@ -79,8 +92,8 @@ export function FilesRoute() {
   useEffect(() => { const f = () => setTarget(targetOf()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
   if (target) return <FilePage key={fileHref(target)} target={target} />
   return (
-    <PageShell icon={FolderOpen} title="Files" description="Your files, and the ones from your chats. Click one to open it.">
-      <Card><CardContent className="grid gap-6"><MyFilesSection /><RecentFiles /></CardContent></Card>
+    <PageShell icon={FolderOpen} title="Files" wide description="Every file Sqiril holds: yours, the ones attached in chats and the ones the Copilot made. Click one to open it.">
+      <Card><CardContent><FileManager /></CardContent></Card>
     </PageShell>
   )
 }

@@ -69,7 +69,28 @@ export function read(chatId, id) {
 /** Take back a file that was attached but not sent. */
 export function remove(chatId, id) {
   if (!okChat(chatId) || !/^[\w-]{36}$/.test(String(id))) return;
-  try { for (const n of fs.readdirSync(dirOf(chatId))) if (n.startsWith(id + '-')) fs.rmSync(path.join(dirOf(chatId), n), { force: true }); } catch { /* already gone */ }
+  for (const d of [dirOf(chatId), path.join(dirOf(chatId), '.original')]) { // the file, and the first version kept when it was edited
+    try { for (const n of fs.readdirSync(d)) if (n.startsWith(id + '-')) fs.rmSync(path.join(d, n), { force: true }); } catch { /* already gone */ }
+  }
+}
+
+/** The folder a chat's files are in (made-files for the ones the Copilot made), for "show in folder". */
+export const folderOf = (chatId) => (okChat(chatId) ? dirOf(chatId) : '');
+
+/** Every stored chat file, attached or made, newest first: [{ chatId, id, name, size, at }]. */
+export function listAll() {
+  const found = [];
+  try {
+    for (const c of fs.readdirSync(root(), { withFileTypes: true })) {
+      if (!c.isDirectory() || !okChat(c.name)) continue;
+      for (const n of fs.readdirSync(path.join(root(), c.name))) {
+        const m = /^([\w-]{36})-(.+)$/.exec(n);
+        if (!m) continue;
+        try { const st = fs.statSync(path.join(root(), c.name, n)); if (st.isFile()) found.push({ chatId: c.name, id: m[1], name: m[2], size: st.size, at: st.mtimeMs }); } catch { /* removed meanwhile */ }
+      }
+    }
+  } catch { /* no attachments yet */ }
+  return found.sort((a, b) => b.at - a.at);
 }
 
 /** When a chat is deleted, so are its attachments. */

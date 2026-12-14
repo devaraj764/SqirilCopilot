@@ -33,7 +33,6 @@ test('the everyday functions over ranges', () => {
 test('errors say what Excel would, and unknown things are left to the saved value', () => {
   assert.throws(() => run('1/0'), (e) => e instanceof CellError && e.code === '#DIV/0!');
   assert.throws(() => run('FOO(1)'), Unsupported);
-  assert.throws(() => run("'Other'!A1"), Unsupported);
 });
 
 test('lookups, multi-condition sums and dates', () => {
@@ -55,4 +54,16 @@ test('lookups, multi-condition sums and dates', () => {
   assert.equal(run('DAY(DATE(2024,3,15))'), 15);
   assert.throws(() => run('VLOOKUP("zz",B1:B3,1,FALSE)'), (e) => e instanceof CellError && e.code === '#N/A');
   assert.equal(run('IFERROR(VLOOKUP("zz",B1:B3,1,FALSE),"missing")'), 'missing');
+});
+
+test('formulas read other sheets, by name or quoted name; an unknown sheet is #REF!', () => {
+  const sheets = { Costs: { '0,0': 10, '1,0': 20, '0,1': 'x' }, 'Q1 totals': { '0,0': 5 } };
+  const other = (name) => (sheets[name] ? (r, c) => sheets[name][`${r},${c}`] ?? null : undefined);
+  const x = (f) => calc(f, look, other);
+  assert.equal(x('Costs!A1+A1'), 11);
+  assert.equal(x('SUM(Costs!A1:A2)'), 30);
+  assert.equal(x("'Q1 totals'!A1*2"), 10);
+  assert.equal(x('SUMIF(Costs!B1:B2,"x",Costs!A1:A2)'), 10);
+  assert.throws(() => x('Nope!A1'), (e) => e instanceof CellError && e.code === '#REF!');
+  assert.throws(() => calc('Costs!A1', look), (e) => e instanceof CellError && e.code === '#REF!');
 });

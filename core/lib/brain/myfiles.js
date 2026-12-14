@@ -87,6 +87,34 @@ export function saveOffice(id, payload) {
   } catch (e) { return { ok: false, error: e?.message || 'Could not save the file.' }; }
 }
 
+/** The My files entry whose stored copy is this exact path (a real path), or null. */
+export function owns(real) {
+  try {
+    const base = fs.realpathSync(dir());
+    if (path.dirname(real) !== base) return null;
+    const f = read().find((x) => x.stored === path.basename(real));
+    return f ? { id: f.id, name: f.name } : null;
+  } catch { return null; }
+}
+
+/** Replace the stored copy of a My files file with new bytes (the Copilot editing the original the user chose to change). The first
+ *  version is kept in .original/; a text file is re-indexed in the Brain like a save from the viewer. */
+export function overwrite(real, buf) {
+  const f = owns(real);
+  if (!f) throw new Error('That is not a file in My files.');
+  if (buf.length > MAX_BYTES) throw new Error('That would be larger than 25 MB.');
+  const keep = path.join(dir(), '.original');
+  fs.mkdirSync(keep, { recursive: true, mode: 0o700 });
+  if (!fs.existsSync(path.join(keep, path.basename(real)))) fs.copyFileSync(real, path.join(keep, path.basename(real)));
+  fs.writeFileSync(real, buf, { mode: 0o600 });
+  const all = read(), e = all.find((x) => x.id === f.id);
+  e.size = buf.length;
+  if (e.kbId) { try { kb.remove(e.kbId); } catch { /* already gone */ } e.kbId = 0; }
+  if (TEXT_EXT.test(e.name) && buf.length <= MAX_TEXT) { try { e.kbId = kb.add({ kind: 'doc', title: e.name, content: buf.toString('utf8'), source: 'file' }); } catch { /* stays a file only */ } }
+  write(all);
+  return { id: f.id, name: f.name, size: buf.length };
+}
+
 /** Copy a file in. The label defaults to the file name without its extension. */
 export function add(src, { label, note } = {}) {
   const st = fs.statSync(src);
@@ -120,7 +148,7 @@ export function update(id, { label, note }) {
 export function remove(id) {
   const all = read(), f = all.find((x) => x.id === id);
   if (!f) return;
-  try { fs.rmSync(path.join(dir(), f.stored), { force: true }); } catch { /* already gone */ }
+  for (const p of [path.join(dir(), f.stored), path.join(dir(), '.original', f.stored)]) { try { fs.rmSync(p, { force: true }); } catch { /* already gone */ } }
   if (f.kbId) { try { kb.remove(f.kbId); } catch { /* the document is already gone */ } }
   write(all.filter((x) => x.id !== id));
 }
