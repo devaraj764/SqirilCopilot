@@ -232,24 +232,3 @@ export function showFolder(dir) {
   const [cmd, a] = process.platform === "darwin" ? ["open", [dir]] : process.platform === "win32" ? ["explorer", [dir]] : ["xdg-open", [dir]];
   try { spawn(cmd, a, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); return true; } catch { return false; }
 }
-
-/**
- * Opens an address in Chrome itself. A web page cannot open chrome:// addresses, and the extension that could is not installed yet
- * when this is needed (adding it is the point), so the core starts Chrome with the address; a running Chrome opens it in a new tab.
- */
-export async function openInChrome(url) {
-  const tries = process.platform === "darwin" ? [["open", ["-a", "Google Chrome", url]], ["open", ["-a", "Chromium", url]]]
-    : process.platform === "win32" ? [["cmd", ["/c", "start", "", "chrome", url]]]
-    : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"].map((c) => [c, [url]]);
-  for (const [cmd, args] of tries) {
-    const ok = await new Promise((resolve) => {
-      try {
-        const c = spawn(cmd, args, { stdio: "ignore", detached: true });
-        c.once("error", () => resolve(false));
-        c.once("spawn", () => { c.unref(); resolve(true); });
-      } catch { resolve(false); }
-    });
-    if (ok) return true;
-  }
-  return false;
-}

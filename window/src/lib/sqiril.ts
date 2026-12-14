@@ -52,6 +52,16 @@ export const sqiril = {
   filesUpdate: (id, p) => invoke('files:update', id, p),
   filesRemove: (id) => invoke('files:remove', id),
   filesShow: (id) => invoke('files:show', id),
+  filesRead: (id) => invoke('files:read', id),
+  chatFilesAdd: async (chatId, files) => invoke('chatfiles:add', { chatId, files: await Promise.all([...files].map(async (f) => ({ name: f.name, data: await toB64(f) }))) }),
+  chatFileRead: (chatId, id) => invoke('chatfiles:read', chatId, id),
+  chatFileRemove: (chatId, id) => invoke('chatfiles:remove', chatId, id),
+  chatFileSave: (chatId, id, text) => invoke('chatfiles:save', chatId, id, text),
+  chatFileSaveOffice: (chatId, id, payload) => invoke('chatfiles:saveOffice', chatId, id, payload),
+  chatFilesRecent: () => invoke('chatfiles:recent'),
+  chatFilesAttach: (chatId, refs) => invoke('chatfiles:attach', chatId, refs),
+  filesSave: (id, text) => invoke('files:save', id, text),
+  filesSaveOffice: (id, payload) => invoke('files:saveOffice', id, payload),
   kbList: () => invoke('kb:list'),
   brainSemantic: () => invoke('brain:semantic'),
   brainSemanticRemove: () => invoke('brain:semanticRemove'),
@@ -267,10 +277,12 @@ export const sqiril = {
 // Things that were native windows or dialogs in SqirilBrowser. In Copilot the page opens in Chrome, the control panel is a web page.
 const PAGES = { welcome: "overview", overview: "overview", settings: "settings", ai: "ai", models: "ai", memory: "memory", reminders: "reminders", knowledge: "brain", brain: "brain", packs: "packs", usage: "usage", files: "files", chats: "overview", activity: "health?tab=activity", connectors: "connectors", webtest: "webtest", mcp: "mcp", updates: "updates", setup: "setup", health: "health" }
 const openControl = (name) => {
-  const page = PAGES[String(name).split("#")[0]] ?? "overview"
+  const [head, ...rest] = String(name).split("/") // "files/chat/<chat>/<id>" opens one file on the Files page
+  const page = PAGES[head.split("#")[0]] ?? "overview"
+  const sub = page === "files" && rest.length ? "/" + rest.join("/") : ""
   if (location.protocol === "chrome-extension:") {
     // The control panel only opens for a browser the core let in: the paired token buys a one-time code, which signs this tab in.
-    const path = page === "overview" ? "/" : "/" + page
+    const path = (page === "overview" ? "/" : "/" + page) + sub
     void (async () => {
       const { token, port } = (await chrome.storage.local.get(["token", "port"])) as { token?: string; port?: number }
       const base = `http://127.0.0.1:${Number.isInteger(port) && (port as number) > 1023 ? port : 17871}`
@@ -280,7 +292,7 @@ const openControl = (name) => {
     })()
     return
   }
-  history.pushState(null, "", page === "overview" ? "/" : "/" + page); window.dispatchEvent(new PopStateEvent("popstate"))
+  history.pushState(null, "", (page === "overview" ? "/" : "/" + page) + sub); window.dispatchEvent(new PopStateEvent("popstate"))
 }
 // A file the control panel hands to the browser's downloads, and a file the user picks (the core never opens file dialogs).
 const saveFile = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000) }

@@ -8,6 +8,11 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { app } from '../base/app-shim.js';
 import * as kb from './knowledge.js';
+import { root as chatFilesRoot } from './chatfiles.js';
+import { mimeOf } from './mime.js';
+import { extract, readable } from './extract.js';
+import { structure } from './office-view.js';
+import { apply, editable } from './office.js';
 
 // Text files are also kept as Brain documents (searchable, readable by the Copilot). Other files (PDF, Word, images) stay files only.
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|html?|xml|ya?ml|log|rtf)$/i;
@@ -29,6 +34,58 @@ const exists = (f) => fs.existsSync(path.join(dir(), f.stored));
 const view = (f) => ({ id: f.id, inBrain: !!f.kbId, label: f.label, note: f.note || '', name: f.name, size: f.size, added: f.added, missing: !exists(f) });
 
 export const list = () => read().map(view);
+
+/** The bytes of one stored file, for the viewer in the control panel. The id must be one of the stored files: no path comes from outside. */
+export function readFile(id) {
+  const f = read().find((x) => x.id === String(id));
+  if (!f) return { ok: false, error: 'No such file.' };
+  const p = path.join(dir(), f.stored);
+  try {
+    const buf = fs.readFileSync(p);
+    const out = { ok: true, name: f.name, size: buf.length, mime: mimeOf(f.name), data: buf.toString('base64') };
+    if (readable(f.name) && !/\.pdf$/i.test(f.name)) { const x = extract(f.name, p); if (x?.text) out.preview = x.text; const d = structure(f.name, p); if (d) out.doc = d; }
+    return out;
+  } catch { return { ok: false, error: 'The stored file is missing. Remove it and add it again.' }; }
+}
+
+/** Save text the user edited in the viewer, into the stored copy (inside Sqiril's folder). The first version is kept in .original/. */
+export function saveText(id, text) {
+  const f = read().find((x) => x.id === String(id));
+  if (!f) return { ok: false, error: 'No such file.' };
+  if (!TEXT_EXT.test(f.name)) return { ok: false, error: 'Only text files can be edited here.' };
+  const buf = Buffer.from(String(text ?? ''), 'utf8');
+  if (buf.length > MAX_BYTES) return { ok: false, error: 'That is too large to save.' };
+  try {
+    const p = path.join(dir(), f.stored), keep = path.join(dir(), '.original');
+    fs.mkdirSync(keep, { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(path.join(keep, f.stored)) && fs.existsSync(p)) fs.copyFileSync(p, path.join(keep, f.stored));
+    fs.writeFileSync(p, buf, { mode: 0o600 });
+    const all = read(), e = all.find((x) => x.id === f.id);
+    e.size = buf.length;
+    if (e.kbId) { try { kb.remove(e.kbId); } catch { /* already gone */ } e.kbId = 0; }
+    if (buf.length <= MAX_TEXT) { try { e.kbId = kb.add({ kind: 'doc', title: f.name, content: text, source: 'file' }); } catch { /* stays a file only */ } }
+    write(all);
+    return { ok: true, size: buf.length };
+  } catch { return { ok: false, error: 'Could not save the file.' }; }
+}
+
+/** Save an edited Word, Excel or PowerPoint file (see office.apply for `payload`) over the stored copy; the first version is kept in .original/. */
+export function saveOffice(id, payload) {
+  const f = read().find((x) => x.id === String(id));
+  if (!f) return { ok: false, error: 'No such file.' };
+  if (!editable(f.name)) return { ok: false, error: 'Only Word, Excel and PowerPoint files can be edited here.' };
+  try {
+    const p = path.join(dir(), f.stored), keep = path.join(dir(), '.original');
+    const r = apply(f.name, fs.readFileSync(p), payload);
+    if (!r.buf) return { ok: false, error: 'None of the changes could be applied: the file no longer has that text.' };
+    if (r.buf.length > MAX_BYTES) return { ok: false, error: 'That is too large to save.' };
+    fs.mkdirSync(keep, { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(path.join(keep, f.stored))) fs.copyFileSync(p, path.join(keep, f.stored));
+    fs.writeFileSync(p, r.buf, { mode: 0o600 });
+    const all = read(); all.find((x) => x.id === f.id).size = r.buf.length; write(all);
+    return { ok: true, size: r.buf.length, missing: r.missing ?? [] };
+  } catch (e) { return { ok: false, error: e?.message || 'Could not save the file.' }; }
+}
 
 /** Copy a file in. The label defaults to the file name without its extension. */
 export function add(src, { label, note } = {}) {
@@ -84,7 +141,8 @@ export function findPath(p) {
   if (st.size > MAX_BYTES) return { error: `${path.basename(real)} is larger than ${MAX_BYTES / 1024 / 1024} MB.` };
   const parts = real.split(/[\\/]/).filter(Boolean);
   const mine = path.join(os.homedir(), '.sqiril-copilot');
-  if (real.startsWith(mine) || parts.slice(0, -1).some((x) => x.startsWith('.')) || BLOCKED_DIRS.test(real) || BLOCKED_NAMES.test(path.basename(real))) return { error: 'Sqiril does not attach files from that location (hidden or system folders, keys and passwords). Ask the user to add the file to My files if it is really meant.' };
+  const attached = chatFilesRoot() + path.sep; // files the user attached in the chat sit in a hidden folder but are theirs to upload
+  if (!real.startsWith(attached) && (real.startsWith(mine) || parts.slice(0, -1).some((x) => x.startsWith('.'))) || BLOCKED_DIRS.test(real) || BLOCKED_NAMES.test(path.basename(real))) return { error: 'Sqiril does not attach files from that location (hidden or system folders, keys and passwords). Ask the user to add the file to My files if it is really meant.' };
   return { label: path.basename(real), name: path.basename(real), path: real, size: st.size };
 }
 

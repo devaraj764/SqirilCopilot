@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
-import { Activity, ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, ExternalLink, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
+import { Activity, ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
 import { PageShell } from "@/components/page-shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import { navigate, param, segs } from "@/lib/route"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ActivityView } from "@/components/activity-page"
 import { cn } from "@/lib/utils"
+import { ExtensionsPageArt, FolderPickerArt, PinArt, guessOS, type OS } from "@/components/setup-visuals"
 
 type Check = { id: string; group: string; label: string; status: "ok" | "warn" | "fail"; detail?: string; fix?: string; muted?: boolean }
 type Health = { checks: Check[]; ok: number; warn: number; fail: number; extensionDir: string; at: number }
@@ -235,42 +236,58 @@ function RunningStage() {
   )
 }
 
+const OS_NAME: Record<OS, string> = { windows: "Windows", mac: "macOS", linux: "Linux" }
+
 function ExtensionStage({ dir }: { dir: string }) {
   const { ext, paired } = usePairState()
-  const [copied, setCopied] = useState(false)
-  const [opened, setOpened] = useState<"" | "ok" | "fail">("")
   const [shown, setShown] = useState<"" | "ok" | "fail">("")
-  const mac = /Mac/i.test(navigator.platform)
-  const openExtensions = async () => {
-    const r = (await core.rpc("service:openExtensions", [], true).catch(() => ({ ok: false }))) as { ok: boolean }
-    if (r.ok) { setOpened("ok"); return }
-    // Chrome could not be started from here: copy the address and open a blank tab to paste it in.
-    setOpened("fail")
-    try { await navigator.clipboard.writeText("chrome://extensions"); setCopied(true) } catch { /* the address is shown below to copy by hand */ }
-    window.open("about:blank", "_blank")
-  }
+  const [os, setOs] = useState<OS>(guessOS)
   return (
     <Stage n={2} title="Add the extension to Chrome" done={paired} summary={paired ? "Loaded and paired" : ext ? "Loaded, not paired yet" : "About a minute"}>
       <Sub n="a" title="Open Chrome's extensions page">
-        <p>This opens it in Chrome for you. Web pages can't do that themselves, so Sqiril Copilot starts Chrome with the address.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={openExtensions}><ExternalLink />Open chrome://extensions</Button>
-          {opened === "ok" && <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"><Check className="size-3.5" />Opened in Chrome</span>}
-          {opened === "fail" && <span className="text-xs">Couldn't start Chrome from here. {copied ? <>The address <code className={code}>chrome://extensions</code> is copied: paste it into the new tab and press Enter.</> : <>Type <code className={code}>chrome://extensions</code> into Chrome's address bar.</>}</span>}
-        </div>
+        <p>Web pages can't open <code className={code}>chrome://</code> addresses, so do it yourself: open a new tab (<kbd className={code}>{os === "mac" ? "⌘ T" : "Ctrl T"}</kbd>), copy the address below, paste it into the address bar and press Enter.</p>
+        <CopyBox text="chrome://extensions" label="Extensions page address" />
       </Sub>
-      <Sub n="b" title="Turn on Developer mode"><p>The switch at the top right of the extensions page.</p></Sub>
+      <Sub n="b" title="Turn on Developer mode">
+        <p>Use the switch at the top right of the extensions page. A row of buttons appears under the title.</p>
+        <ExtensionsPageArt focus="toggle" />
+      </Sub>
       <Sub n="c" title="Press Load unpacked and pick this folder">
+        <ExtensionsPageArt focus="load" />
         <CopyBox text={dir} label="Extension folder" />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={async () => { const r = (await core.rpc("service:showExtension", [], true).catch(() => ({ ok: false }))) as { ok: boolean }; setShown(r.ok ? "ok" : "fail") }}><FolderOpen />Show the folder</Button>
           {shown === "ok" && <span className="text-xs">Opened in your file manager.</span>}
           {shown === "fail" && <span className="text-xs">Could not open it; copy the path instead.</span>}
         </div>
-        <p className="text-xs">Quicker: in Chrome's folder picker press {mac ? <kbd className={code}>⌘ ⇧ G</kbd> : <kbd className={code}>Ctrl L</kbd>}, paste the path, and press Enter.{!mac && <> Hidden folders: <kbd className={code}>Ctrl H</kbd>.</>}</p>
+        <div className="flex items-center gap-1 rounded-lg bg-muted p-1 text-xs" role="tablist" aria-label="Your system">
+          {(Object.keys(OS_NAME) as OS[]).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={os === k} onClick={() => setOs(k)} className={cn("flex-1 rounded-md px-3 py-1.5 font-medium transition-colors", os === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{OS_NAME[k]}</button>
+          ))}
+        </div>
+        <FolderPickerArt os={os} />
+        <ol className="grid list-decimal gap-1 pl-5 text-xs">
+          {os === "windows" && <>
+            <li>In the picker, click the address bar at the top (or press <kbd className={code}>Ctrl L</kbd>), paste the path and press Enter.</li>
+            <li>You should now be inside the <code className={code}>extension</code> folder, with <code className={code}>manifest.json</code> in the list. Press <b className="text-foreground">Select Folder</b>.</li>
+            <li>To browse instead of pasting, open your user folder (<code className={code}>C:\\Users\\you</code>) and go into <code className={code}>.sqiril-copilot</code>, then <code className={code}>extension</code>.</li>
+          </>}
+          {os === "mac" && <>
+            <li>In the picker press <kbd className={code}>⌘ ⇧ G</kbd>, paste the path and press Enter (or Go).</li>
+            <li>Folders starting with a dot are hidden on a Mac. Pasting the path works anyway. To browse to it instead, press <kbd className={code}>⌘ ⇧ .</kbd> to show hidden folders.</li>
+            <li>With the <code className={code}>extension</code> folder open, press <b className="text-foreground">Open</b>.</li>
+          </>}
+          {os === "linux" && <>
+            <li>In the picker press <kbd className={code}>Ctrl L</kbd>, paste the path and press Enter.</li>
+            <li>Folders starting with a dot are hidden. Pasting the path works anyway; to browse there, press <kbd className={code}>Ctrl H</kbd> to show hidden folders.</li>
+            <li>With the <code className={code}>extension</code> folder open, press <b className="text-foreground">Open</b> (some systems say Select).</li>
+          </>}
+        </ol>
+        <p className="text-xs">Chrome should now list <b className="text-foreground">Sqiril Copilot</b>. If it shows an error about the manifest, you picked a folder above or below <code className={code}>extension</code>.</p>
       </Sub>
       <Sub n="d" title="Pin it, and pair">
-        <p>Click the puzzle icon in Chrome's toolbar and pin <b className="text-foreground">Sqiril Copilot</b>. Pairing happens by itself:</p>
+        <p>Click the puzzle piece in Chrome's toolbar and pin <b className="text-foreground">Sqiril Copilot</b>. Pairing happens by itself:</p>
+        <PinArt />
         <PairStatus />
       </Sub>
       <Sub n="e" title="Reload tabs you already had open"><p>Press F5 on them: the selection bar is added to a page when it loads.</p></Sub>

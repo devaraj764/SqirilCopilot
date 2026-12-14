@@ -8,6 +8,7 @@ import { shotsDir } from "./lib/agent/tools.js";
 import * as settings from "./lib/base/settings.js";
 import * as chats from "./lib/base/chats.js";
 import * as myfiles from "./lib/brain/myfiles.js";
+import * as chatfiles from "./lib/brain/chatfiles.js";
 import * as connectors from "./lib/sites/connectors.js";
 import * as activity from "./lib/base/activity.js";
 import * as schedule from "./lib/sites/schedule.js";
@@ -150,7 +151,6 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       catch (e) { return { ok: false, error: String(e.message || e), autostart: sv.autostartState() }; }
     },
     "service:showExtension": async () => { const sv = await import("./lib/base/service.js"); return { ok: sv.showFolder(process.env.SQIRIL_EXTENSION_DIR || sv.HOME + "/extension") }; },
-    "service:openExtensions": async () => { const sv = await import("./lib/base/service.js"); return { ok: await sv.openInChrome("chrome://extensions") }; },
     // memory graph (Brain)
     "mem:entities": () => mem.entities(),
     "mem:entity": (id) => mem.entityDetail(id),
@@ -245,7 +245,10 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     },
     "files:update": (id, p) => tryIt(() => { myfiles.update(String(id), { label: p?.label, note: p?.note }); }),
     "files:remove": (id) => { myfiles.remove(String(id)); },
-    "files:show": () => {},
+    "files:read": (id) => myfiles.readFile(id),
+    "files:save": (id, text) => myfiles.saveText(String(id), text),
+    "files:saveOffice": (id, payload) => myfiles.saveOffice(String(id), payload),
+    "files:show": async () => { const sv = await import("./lib/base/service.js"); return { ok: sv.showFolder(myfiles.folder()) }; },
     // Site knowledge
     "packs:list": () => { try { siteKnowledge.refreshProjects(); } catch { /* listed as they are */ } return siteKnowledge.list(); },
     "packs:siteGuides": () => siteOwner.list(),
@@ -346,7 +349,16 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "chats:search": (q) => (String(q || "").trim() ? chats.search(String(q).trim().slice(0, 200)) : chats.list()),
     "chats:get": (id) => chats.get(id),
     "chats:save": (c) => { chats.save(c); },
-    "chats:delete": (id) => { chats.remove(id); },
+    "chats:delete": (id) => { chats.remove(id); chatfiles.removeChat(id); },
+    "chatfiles:add": (o) => chatfiles.add(o?.chatId, o?.files),
+    "chatfiles:read": (chatId, id) => chatfiles.read(chatId, id),
+    "chatfiles:remove": (chatId, id) => { chatfiles.remove(chatId, id); },
+    "doctools:status": async () => { const d = await import("./lib/brain/doctools.js"); return d.status(); },
+    "doctools:install": async () => { const d = await import("./lib/brain/doctools.js"); return d.install(); },
+    "chatfiles:save": (chatId, id, text) => chatfiles.save(chatId, id, text),
+    "chatfiles:saveOffice": (chatId, id, payload) => chatfiles.saveOffice(chatId, id, payload),
+    "chatfiles:recent": () => chatfiles.recent(myfiles.list()),
+    "chatfiles:attach": (chatId, refs) => chatfiles.attach(chatId, refs, (id) => myfiles.readFile(id)),
     "chats:folders": () => chats.folders(),
     "chats:folderCreate": (name) => chats.createFolder(name),
     "chats:folderRename": (o) => chats.renameFolder(o?.id, o?.name),

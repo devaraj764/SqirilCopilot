@@ -46,7 +46,7 @@ From `package.json`, `vite.config.ts`, `components.json` and `tsconfig.json`:
 | Site packs (`/packs`) | `site-packs-page.tsx` | Site knowledge, with `pack-icon.tsx` |
 | Connectors (`/connectors`) | `connectors-page.tsx` | Connect services by API key |
 | Web testing (`/webtest`) | `web-testing-page.tsx` | Local web projects and their tests |
-| My files (`/files`) | `my-files-page.tsx` | `MyFilesSection`, files for uploads |
+| Files (`/files`, `/files/my/<id>`, `/files/chat/<chat>/<id>`) | `file-page.tsx`, `my-files-page.tsx` | the list (`MyFilesSection`, `RecentFiles`) and one file on its own page; the chat opens files with `openApp("files/chat/<chat>/<id>")` |
 | Get started (`/setup`) | `setup-page.tsx` (`SetupPage`) | First-run onboarding: running and start-at-login (`service:*` RPCs), extension and pairing, coding agent, Brain, connectors and MCP |
 | Health & activity (`/health`) | `setup-page.tsx` (`HealthPage`, with an Activity tab) | Health checks from `core/health.js`, refreshed every 15 s |
 | Connect MCP (`/mcp`) | `AgentsTab` from `setup-page.tsx` | Copy-paste commands for outside agents. Uses `connect-agents.tsx` |

@@ -1,5 +1,5 @@
 import { ControlBar } from "@/components/chat/control-bar"
-import { LayoutDashboard, ArrowDown, ArrowUp, Paperclip, Brain, Check, ChevronRight, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
+import { LayoutDashboard, ArrowDown, ArrowUp, AtSign, Paperclip, Brain, Check, ChevronRight, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
 import { fmtCost, fmtTokens } from "@/lib/usage"
@@ -13,6 +13,9 @@ import { parseApproval, wrap } from "./chat/types"
 import { group, Work } from "./chat/work"
 import { Reply } from "./chat/reply"
 import { ChatHistory, type PastChat } from "./chat/history"
+import { AttachChip, MessageFiles } from "./chat/attach"
+import { FilePicker, type SavedFile } from "./chat/file-picker"
+import { historyLine, taskWith, type ChatFile, type Pending } from "./chat/attachments"
 import { AGENT_LIST, PROVIDERS, ModelPick, SubModelPick } from "./chat/pickers"
 
 
@@ -68,11 +71,11 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   useEffect(() => {
     const first = msgs.find((m) => m.kind === "user")
     if (!first) return
-    const t = setTimeout(() => { window.sqiril.chatsSave({ id: chatId, title: first.text.replace(/\s+/g, " ").trim(), messages: msgs, folder: startFolder.current }) }, 400)
+    const t = setTimeout(() => { window.sqiril.chatsSave({ id: chatId, title: (first.text || first.files?.[0]?.name || "Attached files").replace(/\s+/g, " ").trim(), messages: msgs, folder: startFolder.current }) }, 400)
     return () => clearTimeout(t)
   }, [msgs, chatId])
 
-  const newChat = (folder = "") => { if (running) return; startFolder.current = folder; setRateable(false); setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
+  const newChat = (folder = "") => { if (running) return; dropPending(); startFolder.current = folder; setRateable(false); setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
   const openHistory = async () => {
     if (!showHistory) {
       try { setPast(await window.sqiril.chatsList()) }
@@ -82,6 +85,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   }
   const openChat = async (id: string) => {
     startFolder.current = ""
+    if (id !== chatId) dropPending()
     const m = await window.sqiril.chatsGet(id)
     if (m) { setRateable(false); setMsgs((m as Msg[]).map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision: "expired" }) } : x }));  setChatId(id); setShowHistory(false) }
   }
@@ -110,6 +114,10 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       if (e.kind === "paused") { setPaused(e.text === "1"); return }
       if (e.kind === "done") { setRunning(false); setPaused(false); return }
       if (e.kind === "rateable") { setRateable(true); return }
+      if (e.kind === "file") { // a file the Copilot made or changed: a card in the chat that opens in the viewer
+        try { const f = JSON.parse(e.text) as ChatFile; setMsgs((m) => [...m, { kind: "assistant", text: "", files: [f] }]) } catch { /* not a file */ }
+        return
+      }
       if (e.kind === "usage") {
         try { const u = JSON.parse(e.text); setUsage((t) => ({ tokens: t.tokens + u.input + u.output + u.cacheRead + u.cacheWrite, sent: t.sent + u.input + u.cacheRead + u.cacheWrite, out: t.out + u.output, cost: t.cost + (u.cost ?? 0), unpriced: t.unpriced || u.cost == null })) } catch { /* ignore */ }
         return
@@ -130,7 +138,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const items = useMemo(() => group(msgs), [msgs])
   const lastReply = items.reduce((n, it, i) => (it.type === "msg" && it.kind === "assistant" ? i : n), -1)
 
-  const historyOf = () => msgs.flatMap((m) => (m.kind === "user" || m.kind === "assistant") && m !== INTRO ? [{ role: m.kind, text: m.text }] : [])
+  const historyOf = () => msgs.flatMap((m) => (m.kind === "user" || m.kind === "assistant") && m !== INTRO ? [{ role: m.kind, text: historyLine(m.text, m.files, m.kind) }] : [])
   const answerApproval = (id: string, decision: "once" | "always" | "session" | "deny") => {
     window.sqiril.answerApproval(id, decision)
     setMsgs((m) => m.map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && a.id === id && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision }) } : x }))
@@ -148,8 +156,38 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     if (r.added.length) say(`Added to My files: ${r.added.join(", ")}. Open Brain > Documents to give each a note about what it is for, so I pick the right one.`)
     if (r.errors.length) say(r.errors.join(" "), "error")
   }
-  const start = (shown: string, task: string, history: { role: "user" | "assistant"; text: string }[], as?: string) => {
-    setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown ? m : [...m, { kind: "user", text: shown }] }) // a command already echoed its own line
+  // Files attached with the paperclip belong to this message (not to My files): they wait in the box, then show in the bubble.
+  const [pending, setPending] = useState<Pending[]>([])
+  const previews = useRef(new Map<string, string>()) // file id -> a picture to show, for images (only while this panel is open)
+  // A file in the chat opens on the control panel's Files page: the side panel is too narrow for a viewer.
+  const setViewing = (f: ChatFile | null) => { if (f) window.sqiril.openApp(`files/chat/${f.chat ?? chatId}/${f.id}`) }
+  const fileInput = useRef<HTMLInputElement>(null)
+  const attach = async (list: FileList | File[]) => {
+    const picked = [...list]
+    if (!picked.length) return
+    const r = await window.sqiril.chatFilesAdd(chatId, picked).catch((e) => ({ ok: false, files: [] as (Pending & { from: number })[], errors: [String(e?.message ?? e)] }))
+    for (const f of r.files) if (/^image\//.test(f.mime ?? "")) previews.current.set(f.id, URL.createObjectURL(picked[f.from]))
+    if (r.files.length) setPending((p) => [...p, ...r.files])
+    if (r.errors.length) say(r.errors.join(" "), "error")
+  }
+  const unattach = (f: Pending) => { void window.sqiril.chatFileRemove(chatId, f.id); setPending((p) => p.filter((x) => x.id !== f.id)) }
+  // "@" in the message box: attach a file that is already in Sqiril (My files, an earlier chat, a file the Copilot made).
+  const atTok = /(?:^|\s)@([^\s@]*)$/.exec(goal)
+  const [saved, setSaved] = useState<SavedFile[] | null>(null)
+  const [atPick, setAtPick] = useState(0)
+  useEffect(() => { if (atTok && saved === null) void window.sqiril.chatFilesRecent().then(setSaved).catch(() => setSaved([])); if (!atTok && saved !== null) setSaved(null) }, [!!atTok]) // eslint-disable-line react-hooks/exhaustive-deps -- load when "@" opens, forget when it closes
+  const atItems = atTok && saved ? saved.filter((f) => `${f.name} ${f.from}`.toLowerCase().includes(atTok[1].toLowerCase())).slice(0, 8) : []
+  useEffect(() => setAtPick(0), [goal])
+  const attachSaved = async (f: SavedFile) => {
+    setGoal((g) => g.replace(/(^|\s)@[^\s@]*$/, (_m, pre: string) => `${pre}${f.name} `)) // the name stays in the sentence, so "edit the @res" does not become "edit the"
+    const r = await window.sqiril.chatFilesAttach(chatId, [f.ref]).catch((e) => ({ ok: false, files: [] as Pending[], errors: [String(e?.message ?? e)] }))
+    if (r.files.length) setPending((p) => [...p, ...r.files])
+    if (r.errors.length) say(r.errors.join(" "), "error")
+    taRef.current?.focus()
+  }
+  const dropPending = () => { for (const f of pending) void window.sqiril.chatFileRemove(chatId, f.id); setPending([]) } // not sent: do not leave them behind
+  const start = (shown: string, task: string, history: { role: "user" | "assistant"; text: string }[], as?: string, files?: ChatFile[]) => {
+    setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m : [...m, { kind: "user", text: shown, ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
     setGoal(""); setRunning(true)
     setRateable(false)
     window.sqiril.run(task, history, as ?? agent)
@@ -351,16 +389,22 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
 
   const submit = () => {
     const g = goal.trim()
-    if (running) { if (!g) return window.sqiril.stop(); window.sqiril.note(g); setMsgs((m) => [...m, { kind: "user", text: g }]); setGoal(""); return }
-    if (!g || busyCmd) return
+    const stored = (): ChatFile[] => pending.map(({ id, name, size, mime, path }) => ({ id, name, size, mime, path })) // the contents are for the Copilot, not kept in the chat
+    if (running) {
+      if (!g) return window.sqiril.stop()
+      window.sqiril.note(taskWith(g, pending)); setMsgs((m) => [...m, { kind: "user", text: g, ...(pending.length ? { files: stored() } : {}) }]); setPending([]); setGoal(""); return
+    }
+    if ((!g && !pending.length) || busyCmd) return
     const m = /^\/([\w-]+)\s*([\s\S]*)$/.exec(g)
-    if (m) {
+    if (m && !pending.length) {
       const c = commands.find((x) => x.name === m[1].toLowerCase())
       if (c) { setGoal(""); if (!["new", "clear"].includes(c.name)) echo(g); void c.run(m[2].trim()); return }
       say(`Unknown command /${m[1]}. Type /help to see them.`, "error"); setGoal(""); return
     }
     lastGoal.current = g
-    start(g, g, historyOf())
+    const files = pending
+    setPending([])
+    start(g, taskWith(g, files), historyOf(), undefined, files.length ? stored() : undefined)
   }
 
   return (
@@ -481,7 +525,16 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
                     <button type="button" onClick={() => { setGoal(lastGoal.current); taRef.current?.focus() }} className="w-fit rounded-full border border-destructive/40 px-2.5 py-0.5 text-xs font-medium hover:bg-destructive/10">Put my last request back to try again</button>
                   )}
                 </div>
-              ) : it.kind === "assistant" ? <Reply text={it.text} onRateDown={rateable && !running && i === lastReply ? () => window.sqiril.rateDown() : undefined} /> : it.text}
+              ) : it.kind === "assistant" ? (
+                <>
+                  {it.files?.length ? <MessageFiles tone="assistant" files={it.files} previews={previews.current} onOpen={setViewing} /> : null}
+                  {it.text || !it.files?.length ? <Reply text={it.text} onRateDown={rateable && !running && i === lastReply ? () => window.sqiril.rateDown() : undefined} /> : null}
+                </>
+              ) : (
+                <>
+                  {it.kind === "user" && it.files?.length ? <MessageFiles files={it.files} previews={previews.current} onOpen={setViewing} /> : null}
+                  {it.text}
+                </>)}
             </div>
           ))}
         {!isFresh && running && items[items.length - 1]?.type !== "work" && <Work item={{ type: "work", steps: [] }} live onAnswer={answerApproval} onReply={replyQuestion} />}
@@ -499,7 +552,8 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       <form className="relative p-3" onSubmit={(e) => { e.preventDefault(); submit() }}
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={() => setDragging(false)}
-        onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); void window.sqiril.filesAddDropped(e.dataTransfer.files).then(addFiles) }}>
+        onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); void attach(e.dataTransfer.files) }}>
+        {atTok && !matches.length && <FilePicker items={atItems} loaded={saved !== null} pick={atPick} onPick={(f) => void attachSaved(f)} onHover={setAtPick} />}
         {matches.length > 0 && (
           <div role="listbox" className="animate-in fade-in slide-in-from-bottom-2 absolute right-3 bottom-[calc(100%-0.5rem)] left-3 z-20 origin-bottom rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg duration-150">
             {matches.map((c, i) => i >= winStart && i < winStart + VIS && (
@@ -524,6 +578,11 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
           </div>
         )}
         <div className={cn("rounded-lg border bg-background shadow-sm transition-all focus-within:border-primary/50 focus-within:shadow-md focus-within:ring-4 focus-within:ring-primary/10", dragging && "border-primary ring-4 ring-primary/20")}>
+          {pending.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-2 pt-2.5">
+              {pending.map((f) => <AttachChip key={f.id} f={f} preview={previews.current.get(f.id)} onRemove={() => unattach(f)} />)}
+            </div>
+          )}
           <textarea
             ref={taRef}
             value={goal}
@@ -531,12 +590,18 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
             placeholder={busyCmd ? "Compacting…" : running ? "Add or change something while I work…" : "What should I do?  (/ for commands)"}
             className="max-h-40 min-h-[2.75rem] w-full resize-none bg-transparent px-2.5 pt-2 pb-1 text-[13px] outline-none field-sizing-content placeholder:text-muted-foreground"
             onChange={(e) => setGoal(e.target.value)}
+            onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files) } }}
             onKeyDown={(e) => {
               if (matches.length) {
                 if (e.key === "ArrowDown") { e.preventDefault(); setPick((p) => (p + 1) % matches.length); return }
                 if (e.key === "ArrowUp") { e.preventDefault(); setPick((p) => (p - 1 + matches.length) % matches.length); return }
                 if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && matches[pick].name !== typed?.[1])) { e.preventDefault(); setGoal(`/${matches[pick].name}${matches[pick].hint.startsWith("/") ? " " : ""}`); return }
                 if (e.key === "Escape") { setGoal(""); return }
+              }
+              if (atTok) {
+                if (atItems.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setAtPick((p) => (p + (e.key === "ArrowDown" ? 1 : atItems.length - 1)) % atItems.length); return }
+                if (atItems.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); void attachSaved(atItems[atPick]); return }
+                if (e.key === "Escape") { e.preventDefault(); setGoal((g) => g.replace(/(^|\s)@[^\s@]*$/, "$1")); return }
               }
               if (e.key === "Escape" && running && !goal.trim()) { e.preventDefault(); window.sqiril.stop(); return }
               if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit() }
@@ -551,9 +616,12 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
               </span>
             )}
             <div className="ml-auto flex items-center gap-1">
-              <Tip label="Add a file (resume, ID...) for the Copilot to attach when a page asks"><button type="button" aria-label="Add a file" onClick={() => { void window.sqiril.filesAdd().then(addFiles) }}
+              <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void attach(e.target.files ?? []); e.target.value = "" }} />
+              <Tip label="Add a file already in Sqiril (or type @)"><button type="button" aria-label="Add a saved file" onClick={() => { setGoal((g) => (/@[^\s@]*$/.test(g) ? g : `${g}${g && !/\s$/.test(g) ? " " : ""}@`)); taRef.current?.focus() }}
+                className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-all hover:bg-accent hover:text-foreground active:scale-95"><AtSign className="size-4" /></button></Tip>
+              <Tip label="Attach files to your message"><button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()}
                 className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-all hover:bg-accent hover:text-foreground active:scale-95"><Paperclip className="size-4" /></button></Tip>
-              <Tip label={running ? (goal.trim() ? "Send now (Sqiril sees it at its next step)" : "Stop") : "Send"}><button type="submit" aria-label={running && !goal.trim() ? "Stop" : "Send"} disabled={!running && !goal.trim()}
+              <Tip label={running ? (goal.trim() ? "Send now (Sqiril sees it at its next step)" : "Stop") : "Send"}><button type="submit" aria-label={running && !goal.trim() ? "Stop" : "Send"} disabled={!running && !goal.trim() && !pending.length}
               className={cn("grid size-8 shrink-0 place-items-center rounded-md transition-all active:scale-95 disabled:opacity-30",
                 running ? "bg-foreground text-background" : "bg-primary text-primary-foreground hover:opacity-90")}>
               {running && !goal.trim() ? <Square className="size-3.5 fill-current" /> : <ArrowUp className="size-4" />}

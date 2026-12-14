@@ -1,6 +1,6 @@
 import { Copy, Download, ExternalLink, Globe, Pencil, Trash2 } from "lucide-react"
 import { useState } from "react"
-import { Rich } from "@/components/chat/rich"
+import { FileViewer } from "@/components/file-viewer"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { MemEntity } from "@/env"
@@ -16,9 +16,8 @@ export function Card({ r, onDelete, onMsg, onChanged }: { r: Row; onDelete: (id:
   const I = m.icon
   const isDoc = r.kind === "doc" || r.kind === "data" || r.kind === "page"
   const [open, setOpen] = useState<string | null>(null)
-  const [md, setMd] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
-  const toggle = async () => { if (!isDoc) return; if (open !== null) setOpen(null); else { const g = await window.sqiril.kbGet(r.id); setMd(r.kind !== "page" && !/\.(csv|tsv|json|ya?ml|xml|html?|log|js|ts|py|sh)$/i.test(r.title)); setOpen(g?.content ?? "") } }
+  const toggle = async () => { if (!isDoc) return; if (open !== null) setOpen(null); else { const g = await window.sqiril.kbGet(r.id); setOpen(g?.content ?? "") } }
   const save = async () => { const x = await window.sqiril.kbExport(r.id); if (x.ok) onMsg(`Saved to ${x.path}`); else if (x.error) onMsg(x.error) }
   const saveEdit = async () => { if (editing === null) return; const x = await window.sqiril.kbEdit(r.id, editing); if (x.ok) { setEditing(null); onChanged?.() } else onMsg(x.error ?? "Could not save") }
   const plain = r.kind === "skill" || r.kind === "episode"
@@ -56,14 +55,8 @@ export function Card({ r, onDelete, onMsg, onChanged }: { r: Row; onDelete: (id:
           <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
         </div>
       )}
-      {open !== null && isDoc && r.kind !== "page" && (
-        <div className="mt-3 flex gap-1 text-xs">
-          <button type="button" onClick={() => setMd(true)} className={`rounded-full px-2.5 py-0.5 ${md ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}>Preview</button>
-          <button type="button" onClick={() => setMd(false)} className={`rounded-full px-2.5 py-0.5 ${!md ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}>Raw text</button>
-        </div>
-      )}
-      {open !== null && (md
-        ? <div className="mt-3 max-h-[28rem] overflow-auto rounded-lg bg-muted/60 p-4 text-sm"><Rich text={open} /></div>
+      {open !== null && (isDoc && r.kind !== "page"
+        ? <div className="mt-3"><FileViewer embedded fallback="markdown" file={{ name: r.title || "document", text: open }} /></div>
         : <pre className="mt-3 max-h-80 overflow-auto rounded-lg bg-muted p-3 text-xs break-words whitespace-pre-wrap">{open}</pre>)}
     </div>
     </Ctx>

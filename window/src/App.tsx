@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { ArrowUpCircle, CalendarClock, Database, HeartPulse, Rocket, Plug, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelRight } from "lucide-react"
+import { ArrowUpCircle, CalendarClock, Database, HeartPulse, Rocket, Plug, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
 import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
@@ -18,7 +18,7 @@ const KnowledgePanel = lazyPage(() => import("@/components/knowledge-panel"), "K
 const SiteKnowledgePage = lazyPage(() => import("@/components/site-packs-page"), "SiteKnowledgePage")
 const ConnectorsPage = lazyPage(() => import("@/components/connectors-page"), "ConnectorsPage")
 const WebTestingPage = lazyPage(() => import("@/components/web-testing-page"), "WebTestingPage")
-const MyFilesSection = lazyPage(() => import("@/components/my-files-page"), "MyFilesSection")
+const FilesRoute = lazyPage(() => import("@/components/file-page"), "FilesRoute")
 const SettingsPanel = lazyPage(() => import("@/components/settings-panel"), "SettingsPanel")
 const MemoryPage = lazyPage(() => import("@/components/memory-page"), "MemoryPage")
 const RemindersPage = lazyPage(() => import("@/components/reminders-page"), "RemindersPage")
@@ -42,7 +42,7 @@ const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIco
     { id: "packs", label: "Site packs", icon: Package },
     { id: "connectors", label: "Connectors", icon: KeyRound },
     { id: "webtest", label: "Web testing", icon: FlaskConical },
-    { id: "files", label: "My files", icon: FolderOpen },
+    { id: "files", label: "Files", icon: FolderOpen },
   ] },
   { label: "System", items: [
     { id: "ai", label: "Models & agents", icon: Bot },
@@ -65,27 +65,38 @@ function Dot({ on }: { on: boolean }) {
 export default function App() {
   const [page, setPage] = useState<Page>(fromUrl)
   const [conn, setConn] = useState({ core: core.connected, ext: core.extension })
+  // The side menu can fold down to a strip of icons; the choice is remembered. Ctrl/⌘ B does the same.
+  const [slim, setSlim] = useState(() => localStorage.getItem("sqiril.sidebar") === "slim")
+  const toggle = () => setSlim((v) => { localStorage.setItem("sqiril.sidebar", v ? "wide" : "slim"); return !v })
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey) { e.preventDefault(); toggle() } }
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k)
+  }, [])
   const go = (p: Page) => { setPage(p); history.pushState(null, "", p === "overview" ? "/" : `/${p}`) }
   useEffect(() => { const f = () => setPage(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
   useEffect(() => core.on(() => setConn({ core: core.connected, ext: core.extension })), [])
 
   return (
     <div className="flex h-screen bg-background text-sm text-foreground">
-      <aside className="flex w-60 shrink-0 flex-col border-r bg-muted/30">
-        <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
-          <Logo className="size-7" />
-          <div className="grid gap-1 leading-tight"><Wordmark className="h-[17px] w-auto self-start" /><span className="text-[11px] text-muted-foreground">Control panel</span></div>
+      <aside className={cn("flex shrink-0 flex-col border-r bg-muted/30 transition-[width] duration-200", slim ? "w-14" : "w-60")}>
+        <div className={cn("flex items-center pt-5 pb-4", slim ? "flex-col gap-3 px-0" : "gap-2.5 px-5")}>
+          <Logo className="size-7 shrink-0" />
+          {!slim && <div className="grid min-w-0 flex-1 gap-1 leading-tight"><Wordmark className="h-[17px] w-auto self-start" /><span className="text-[11px] text-muted-foreground">Control panel</span></div>}
+          <button type="button" onClick={toggle} aria-label={slim ? "Expand the menu" : "Collapse the menu"} aria-expanded={!slim} title={`${slim ? "Expand" : "Collapse"} the menu (Ctrl B)`}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground">
+            {slim ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          </button>
         </div>
-        <nav className="flex-1 overflow-auto px-3 pb-3">
+        <nav className={cn("flex-1 overflow-x-hidden overflow-y-auto pb-3", slim ? "px-2" : "px-3")}>
           {GROUPS.map((g, gi) => (
-            <div key={g.label || gi} className={cn("grid gap-0.5", gi > 0 && "mt-4")}>
-              {g.label && <div className="px-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{g.label}</div>}
+            <div key={g.label || gi} className={cn("grid gap-0.5", gi > 0 && (slim ? "mt-3 border-t pt-3" : "mt-4"))}>
+              {g.label && !slim && <div className="px-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{g.label}</div>}
               {g.items.map((p) => {
                 const on = page === p.id
                 return (
-                  <button key={p.id} type="button" onClick={() => go(p.id)} aria-current={on ? "page" : undefined}
-                    className={cn("group flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors", on ? "bg-background font-medium shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
-                    <p.icon className={cn("size-4 transition-colors", on && "text-primary")} />{p.label}
+                  <button key={p.id} type="button" onClick={() => go(p.id)} aria-current={on ? "page" : undefined} title={slim ? p.label : undefined} aria-label={p.label}
+                    className={cn("group flex items-center rounded-lg py-2 text-left transition-colors", slim ? "justify-center px-0" : "gap-3 px-3", on ? "bg-background font-medium shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
+                    <p.icon className={cn("size-4 shrink-0 transition-colors", on && "text-primary")} />{!slim && p.label}
                   </button>
                 )
               })}
@@ -93,11 +104,18 @@ export default function App() {
           ))}
         </nav>
         <Separator />
-        <div className="grid gap-2 p-4 text-xs">
-          <div className="flex items-center justify-between"><span className="flex items-center gap-2"><Dot on={conn.core} />Core</span><Badge variant={conn.core ? "secondary" : "outline"}>{conn.core ? "running" : "offline"}</Badge></div>
-          <div className="flex items-center justify-between"><span className="flex items-center gap-2"><Dot on={conn.ext} />Chrome</span><Badge variant={conn.ext ? "secondary" : "outline"}>{conn.ext ? "connected" : "not paired"}</Badge></div>
-          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><PanelRight className="size-3" />Chat is in Chrome's side panel</p>
-        </div>
+        {slim ? (
+          <div className="grid justify-items-center gap-3 py-4" aria-label="Status">
+            <span title={conn.core ? "Core running" : "Core offline"}><Dot on={conn.core} /></span>
+            <span title={conn.ext ? "Chrome connected" : "Chrome not paired"}><Dot on={conn.ext} /></span>
+          </div>
+        ) : (
+          <div className="grid gap-2 p-4 text-xs">
+            <div className="flex items-center justify-between"><span className="flex items-center gap-2"><Dot on={conn.core} />Core</span><Badge variant={conn.core ? "secondary" : "outline"}>{conn.core ? "running" : "offline"}</Badge></div>
+            <div className="flex items-center justify-between"><span className="flex items-center gap-2"><Dot on={conn.ext} />Chrome</span><Badge variant={conn.ext ? "secondary" : "outline"}>{conn.ext ? "connected" : "not paired"}</Badge></div>
+            <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><PanelRight className="size-3" />Chat is in Chrome's side panel</p>
+          </div>
+        )}
       </aside>
 
       <main className="aurora min-w-0 flex-1 overflow-auto">
@@ -107,7 +125,7 @@ export default function App() {
         {page === "packs" && <SiteKnowledgePage />}
         {page === "connectors" && <ConnectorsPage />}
         {page === "webtest" && <WebTestingPage />}
-        {page === "files" && <PageShell icon={FolderOpen} title="My files" description="Files the copilot can attach when a page asks for one."><Card><CardContent><MyFilesSection /></CardContent></Card></PageShell>}
+        {page === "files" && <FilesRoute />}
         {page === "setup" && <SetupPage />}
         {page === "health" && <HealthPage />}
         {page === "mcp" && <PageShell icon={Plug} title="Connect MCP" description="Let outside coding agents use your Chrome through Sqiril Copilot."><AgentsTab /></PageShell>}

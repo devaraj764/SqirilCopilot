@@ -57,6 +57,9 @@ Migrations also create `sites`, `history`, `downloads`, `bookmarks`, `permission
 | `site-packs/.published/<host>.json` | What a site published about itself at `/.well-known/sqiril.json`, fetched at most once a day | `site-owner.js` |
 | `favicons/<host>.json` | A site's favicon as a data URL. A miss is remembered for a week | `favicons.js` |
 | `my-files/` | Files the user keeps for uploads, and `index.json` listing them (label, note, stored name, size) | `myfiles.js` |
+| `chat-files/<chat id>/` | Files attached to chat messages with the paperclip, stored as `<id>-<name>`; deleted with the chat. `.original/` keeps the first version of a file edited in the viewer (text through `saveText`/`save`, Word, Excel and PowerPoint through `saveOffice`, which applies `{ changes: [{find, replace}] }` or `{ cells: [{file, ref, value}] }` with `office.apply`) | `chatfiles.js` |
+| `doc-tools/venv/` | The private Python environment for the `document_tools` tool: python-docx, openpyxl, python-pptx, pymupdf<2, installed only after the user agrees | `doctools.js` |
+| `chat-files/made-files/` | Files the Copilot made or changed (`write_file`, `edit_file`): always new copies, always here, never in `/tmp` or beside the original; not deleted with a chat | `madefiles.js`, `office.js` |
 | `recordings/` | Saved "show me" recordings | `recorder.js` |
 | `screens/<test>/` | Visual test baselines when no runner supplies them | `webtest.js` |
 | `connectors.json` | Connector keys, mode 0600, written through a temporary file and a rename | `connectors.js` |

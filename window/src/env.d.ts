@@ -1,6 +1,6 @@
 export interface TabInfo { id: number; title: string; url: string; active: boolean; private?: boolean; pinned?: boolean; muted?: boolean; audible?: boolean; group?: string; asleep?: boolean; split?: boolean; working?: boolean; loading?: boolean }
 export interface NavInfo { url: string; loading: boolean; canBack?: boolean; canForward?: boolean; starred?: boolean; zoom?: number; store?: { id: string; name: string; installed: boolean } | null; pack?: { name: string; flows: number; list?: { command: string; flow: string; description: string; asks: string[] }[]; commands?: { command: string; flow: string; description: string; asks: string[] }[] } | null }
-export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'rateable' | 'paused'; text: string }
+export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'rateable' | 'paused' | 'file'; text: string }
 export interface UsageTotals { input: number; output: number; cached: number; total: number; cost: number; partial: boolean }
 export interface UsageSummary { today: UsageTotals; week: UsageTotals; month: UsageTotals; models: { provider: string; model: string; tokens: number; cost: number }[] }
 export interface ChromeProfile { dir: string; name: string; email: string; hasData: boolean }
@@ -167,7 +167,7 @@ export interface SqirilApi {
   setDark(dark: boolean): void
   onOverlaySnap(cb: (dataUrl: string | null) => void): () => void
   askSqiril(text: string): void
-  openApp(name: 'settings' | 'ai' | 'memory' | 'reminders' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
+  openApp(name: `files/${string}` | 'settings' | 'ai' | 'memory' | 'reminders' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
   shotData(name: string): Promise<string | null>
   docOpen(id: number): void
   closeSelf(): void
@@ -207,7 +207,17 @@ export interface SqirilApi {
   filesAddDropped(files: File[] | FileList): Promise<{ ok: boolean; added: string[]; errors: string[] }>
   filesUpdate(id: string, p: { label?: string; note?: string }): Promise<{ ok: boolean; error?: string }>
   filesRemove(id: string): Promise<void>
-  filesShow(id: string): Promise<void>
+  filesShow(id: string): Promise<void | { ok: boolean }>
+  chatFilesAdd(chatId: string, files: File[] | FileList): Promise<{ ok: boolean; files: (import('@/components/chat/attachments').Pending & { from: number })[]; errors: string[] }>
+  chatFileRead(chatId: string, id: string): Promise<{ ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string }>
+  chatFileRemove(chatId: string, id: string): Promise<void>
+  chatFileSave(chatId: string, id: string, text: string): Promise<{ ok: boolean; error?: string; size?: number }>
+  chatFileSaveOffice(chatId: string, id: string, payload: OfficeEdits): Promise<{ ok: boolean; error?: string; size?: number; missing?: string[] }>
+  chatFilesRecent(): Promise<{ ref: string; name: string; size: number; at: number; from: string; note: string }[]>
+  chatFilesAttach(chatId: string, refs: string[]): Promise<{ ok: boolean; files: import('@/components/chat/attachments').Pending[]; errors: string[] }>
+  filesSave(id: string, text: string): Promise<{ ok: boolean; error?: string; size?: number }>
+  filesSaveOffice(id: string, payload: OfficeEdits): Promise<{ ok: boolean; error?: string; size?: number; missing?: string[] }>
+  filesRead(id: string): Promise<{ ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string }>
   downloadsOpen(id: number): void
   downloadsShow(id: number): void
   downloadsCancel(id: number): void
@@ -313,6 +323,8 @@ export interface SqirilApi {
   onFocusUrl(cb: () => void): () => void
 }
 declare global {
+  /** The changes the viewer sends when an edited Word, Excel or PowerPoint file is saved. */
+  type OfficeEdits = { changes?: { find: string; replace: string }[]; cells?: { file: string; ref: string; value: string }[] }
   interface Window { sqiril: SqirilApi }
 }
 
