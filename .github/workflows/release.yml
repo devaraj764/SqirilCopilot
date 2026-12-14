@@ -1,0 +1,30 @@
+# Publishes a release when a version tag is pushed (git tag v0.2.0 && git push origin v0.2.0).
+# The installers and the app's update check read the latest release, so no npm account or login is involved.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The tag must match package.json
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build and pack
+        run: |
+          npm pack
+          mv sqiril-copilot-*.tgz sqiril-copilot.tgz
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" sqiril-copilot.tgz --title "Sqiril Copilot ${GITHUB_REF_NAME#v}" --generate-notes

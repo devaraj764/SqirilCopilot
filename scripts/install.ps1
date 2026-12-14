@@ -5,12 +5,13 @@
 # 1. Looks for Node.js 24 or newer. If it is missing or too old, it downloads the official
 #    Node.js build from nodejs.org, checks its SHA-256 checksum, and keeps it in
 #    %LOCALAPPDATA%\Sqiril\node. Nothing is installed system-wide and no administrator rights are needed.
-# 2. Installs @sqiril/copilot with npm.
+# 2. Downloads the latest release from GitHub (about 1 MB) and installs it. If GitHub cannot be reached, it uses npm instead.
 # 3. Puts the `sqiril-copilot` command on your PATH (for new windows).
 # 4. Starts it (unless $env:SQIRIL_NO_START = '1').
 #
 # Run it again at any time to update.
-#   $env:SQIRIL_TAG = 'beta'         npm tag or version to install (default: beta)
+#   $env:SQIRIL_TAG = 'beta'         install from npm instead of GitHub, using this npm tag or version
+#   $env:SQIRIL_SOURCE = '<url|file>' install from this address or .tgz file instead of the latest GitHub release
 #   $env:SQIRIL_NO_START = '1'       install only, do not start it
 #   $env:SQIRIL_PRIVATE_NODE = '1'   always use the private Node.js
 
@@ -20,7 +21,8 @@ function Install-SqirilCopilot {
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
   $Pkg = '@sqiril/copilot'
-  $Tag = if ($env:SQIRIL_TAG) { $env:SQIRIL_TAG } else { 'beta' }
+  $Tag = if ($env:SQIRIL_TAG) { $env:SQIRIL_TAG } else { '' }
+  $Source = if ($env:SQIRIL_SOURCE) { $env:SQIRIL_SOURCE } else { 'https://github.com/devaraj764/SqirilCopilot/releases/latest/download/sqiril-copilot.tgz' }
   $NodeMajor = 24
   $Root = Join-Path $env:LOCALAPPDATA 'Sqiril'
   $NodeDir = Join-Path $Root 'node'
@@ -89,7 +91,7 @@ function Install-SqirilCopilot {
     Say "Installed Node.js $(& node -v) in $NodeDir"
   }
 
-  Step "Installing $Pkg@$Tag"
+  Step "Installing Sqiril Copilot"
   # npm needs its global folder to be one we can write to; with the private Node.js it is its own folder
   if (-not $usePrivate) {
     $prefix = (& npm prefix -g 2>$null)
@@ -103,8 +105,15 @@ function Install-SqirilCopilot {
   } else {
     $prefix = $NodeDir
   }
-  & npm install -g --no-fund --no-audit --loglevel=error --prefix $prefix "$Pkg@$Tag"
-  if ($LASTEXITCODE -ne 0) { Fail "npm could not install $Pkg@$Tag. Scroll up for npm's message. A common cause is no internet connection." }
+  $spec = if ($Tag) { "$Pkg@$Tag" } else { $Source }
+  & npm install -g --no-fund --no-audit --loglevel=error --prefix $prefix $spec
+  if ($LASTEXITCODE -ne 0) {
+    if (-not $Tag -and -not $env:SQIRIL_SOURCE) {
+      Say 'The GitHub download did not work. Trying npm instead.'
+      & npm install -g --no-fund --no-audit --loglevel=error --prefix $prefix "$Pkg@beta"
+      if ($LASTEXITCODE -ne 0) { Fail "Could not install Sqiril Copilot, from GitHub or from npm. Scroll up for the message. A common cause is no internet connection." }
+    } else { Fail "Could not install $spec. Scroll up for npm's message. A common cause is no internet connection." }
+  }
 
   Step 'Setting up the sqiril-copilot command'
   $cmdPath = Join-Path $prefix 'sqiril-copilot.cmd'
