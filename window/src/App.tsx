@@ -75,6 +75,20 @@ export default function App() {
   const go = (p: Page) => { setPage(p); history.pushState(null, "", p === "overview" ? "/" : `/${p}`) }
   useEffect(() => { const f = () => setPage(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
   useEffect(() => core.on(() => setConn({ core: core.connected, ext: core.extension })), [])
+  // Tell people when a newer version is out: ask npm once when the panel opens (and again every 12 hours it stays open). Only the version number is fetched.
+  const [newVer, setNewVer] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    const look = async () => {
+      try {
+        let u = await window.sqiril.updateGet()
+        if (u && (!u.checked || Date.now() - u.checked > 12 * 3600_000)) u = await window.sqiril.updateCheck()
+        if (live) setNewVer(u && u.status === "available" ? u.latest?.version ?? "new" : null)
+      } catch { /* offline or core not ready: no badge */ }
+    }
+    look(); const t = setInterval(look, 12 * 3600_000)
+    return () => { live = false; clearInterval(t) }
+  }, [conn.core])
 
   return (
     <div className="flex h-screen bg-background text-sm text-foreground">
@@ -95,8 +109,9 @@ export default function App() {
                 const on = page === p.id
                 return (
                   <button key={p.id} type="button" onClick={() => go(p.id)} aria-current={on ? "page" : undefined} title={slim ? p.label : undefined} aria-label={p.label}
-                    className={cn("group flex items-center rounded-lg py-2 text-left transition-colors", slim ? "justify-center px-0" : "gap-3 px-3", on ? "bg-background font-medium shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
+                    className={cn("group relative flex items-center rounded-lg py-2 text-left transition-colors", slim ? "justify-center px-0" : "gap-3 px-3", on ? "bg-background font-medium shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
                     <p.icon className={cn("size-4 shrink-0 transition-colors", on && "text-primary")} />{!slim && p.label}
+                    {p.id === "updates" && newVer && (slim ? <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" /> : <Badge className="ml-auto" title={`Version ${newVer} is available`}>New</Badge>)}
                   </button>
                 )
               })}

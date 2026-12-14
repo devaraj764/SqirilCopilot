@@ -1,6 +1,7 @@
 // Is there a newer Sqiril Copilot on npm? The core only tells; the user runs the command (a running program does not replace itself).
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const PKG = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'package.json'), 'utf8'));
@@ -17,7 +18,19 @@ export function compareVersions(a, b) {
 
 // A beta build follows the "beta" tag, a normal build the "latest" tag.
 const TAG = /-/.test(PKG.version) ? 'beta' : 'latest';
-const state = { status: 'idle', current: PKG.version, latest: null, received: 0, total: 0, error: '', checked: 0, kind: 'npm', canInstall: false, command: `npm install -g ${PKG.name}@${TAG}` };
+// Installed with the one-line installer? Then Node.js is its own private copy and there may be no npm on the user's PATH, so the
+// update command is the installer again. Installed by hand with npm, it is the npm command.
+const SITE = 'https://devaraj764.github.io/sqiril-copilot-site';
+export function updateCommand(execPath = process.execPath, platform = process.platform) {
+  const win = platform === 'win32';
+  const mine = win ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Sqiril', 'node') : path.join(os.homedir(), '.sqiril-copilot', 'node');
+  const norm = (p) => path.resolve(p).toLowerCase();
+  const own = norm(execPath).startsWith(norm(mine) + path.sep);
+  if (!own) return `npm install -g ${PKG.name}@${TAG}`;
+  return win ? `irm ${SITE}/install.ps1 | iex` : `curl -fsSL ${SITE}/install.sh | sh`;
+}
+
+const state = { status: 'idle', current: PKG.version, latest: null, received: 0, total: 0, error: '', checked: 0, kind: 'npm', canInstall: false, command: updateCommand() };
 export const get = () => ({ ...state });
 
 export async function check() {
