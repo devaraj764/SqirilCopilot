@@ -120,7 +120,7 @@ const notes = [];
 export const pushNote = (t) => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push(x); };
 let apiLooks = 0;
 const trail = []; // the last few calls, for the loop guard below
-export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; stopped = false; paused = false; }; // also the start of a run
+export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; approvedSite = { host: '', until: 0 }; stopped = false; paused = false; }; // also the start of a run
 // Stop was pressed: the agent is being shut down, but a tool it already started (a batch of steps) must not carry on clicking.
 let stopped = false;
 // Pause: the next tool call waits (a step already under way finishes) until the user resumes or presses Stop.
@@ -197,13 +197,18 @@ async function runToolOuter(name, i, ctx) {
 // user first, even if a page talked the model out of calling confirm_with_user. When the model did ask and the user approved,
 // the next such action in the following two minutes goes through without a second card.
 let approvedUntil = 0;
+// Also, one approval of the Copilot's own question covers the rest of that site for a few minutes (never spending), so slow steps or a
+// second action do not bring a second card for the same thing.
+const SITE_WINDOW_MS = 5 * 60 * 1000;
+let approvedSite = { host: '', until: 0 };
 async function guardAction(name, i, page, confirm) {
   const ask = async (info, how) => {
     const r = riskOf(info, how);
     if (!r) return '';
-    if (Date.now() < approvedUntil) { approvedUntil = 0; return ''; }
     let host = ''; try { host = new URL(page.wc.getURL()).host; } catch { /* no page */ }
     const kind = permissions.kindOfWhat(r.what);
+    if (!permissions.isStrict(kind) && host && approvedSite.host === permissions.scopeOf('confirm', host) && Date.now() < approvedSite.until) return '';
+    if (Date.now() < approvedUntil) { approvedUntil = 0; return ''; }
     if (!permissions.allowedHow(kind, host)) await page.focusTab?.(); // a saved permission answers without interrupting the user
     const ok = await confirm(`This looks like it will ${r.what}: "${r.label}" on ${host || 'this page'}. Allow it?`, { perm: { kind, scope: host } });
     return ok ? '' : `denied: the user did not approve "${r.label}". Do not do it another way; tell the user it was not done.`;
@@ -458,7 +463,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       break;
     }
     case 'run_command': return runShell(i, { page, confirm });
-    case 'confirm_with_user': { let h = ''; try { h = new URL(page.wc.getURL()).hostname; } catch { /* no page */ } if (i.show_tab) await page.focusTab?.(); const ok = await confirm(i.action, h ? { perm: { kind: 'confirm', scope: h } } : {}); if (ok) approvedUntil = Date.now() + 120000; return ok ? 'approved' : 'denied'; }
+    case 'confirm_with_user': { let h = ''; try { h = new URL(page.wc.getURL()).hostname; } catch { /* no page */ } if (i.show_tab) await page.focusTab?.(); const ok = await confirm(i.action, h ? { perm: { kind: 'confirm', scope: h } } : {}); if (ok) { approvedUntil = Date.now() + 120000; if (h) approvedSite = { host: permissions.scopeOf('confirm', h), until: Date.now() + SITE_WINDOW_MS }; } return ok ? 'approved' : 'denied'; }
     default: throw new Error(`Unknown tool ${name}`);
   }
   return noSnap ? String(out) : `${out}\n\n${await page.snapshot()}`;

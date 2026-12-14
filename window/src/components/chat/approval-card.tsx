@@ -46,8 +46,8 @@ export function ApprovalCard({ a, onAnswer, onReply }: { a: Approval; onAnswer: 
           <button type="button" className={cn(btn, "border-primary bg-primary text-primary-foreground hover:opacity-90")} onClick={() => onAnswer(a.id, "once")}><Check className="mr-1 inline size-3" />Allow once</button>
           {a.canRemember && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "always")}>Always allow <code className="font-mono">{a.key}</code></button>}
           {a.canAll && a.command && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "session")}>Allow all this session</button>}
-          {a.perm && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "session")} title="Until Sqiril is closed">Allow for this session{a.perm.scope !== "*" ? ` on ${a.perm.scope}` : ""}</button>}
-          {a.perm && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "always")} title="Change it any time in Site packs, under Permissions, or ask the Copilot">Always allow{a.perm.scope !== "*" ? ` on ${a.perm.scope}` : ""}</button>}
+          {a.perm && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "session")} title={a.perm.kind === "confirm" ? "Until Sqiril is closed. Also covers sending, posting and deleting on this site (never spending)." : "Until Sqiril is closed"}>Allow for this session{a.perm.scope !== "*" ? ` on ${a.perm.scope}` : ""}</button>}
+          {a.perm && <button type="button" className={cn(btn, "hover:bg-muted")} onClick={() => onAnswer(a.id, "always")} title={(a.perm.kind === "confirm" ? "Also covers sending, posting and deleting on this site (never spending). " : "") + "Change it any time in Site packs, under Permissions, or ask the Copilot"}>Always allow{a.perm.scope !== "*" ? ` on ${a.perm.scope}` : ""}</button>}
           <button type="button" className={cn(btn, "hover:bg-destructive/10 hover:text-destructive")} onClick={() => onAnswer(a.id, "deny")}><X className="mr-1 inline size-3" />Deny</button>
         </div>
       )}

@@ -57,7 +57,12 @@ export async function ask(send, action, opts = {}) {
 export async function answer(id, decision) {
   const e = pending.get(id);
   if (!e) return;
-  if (e.perm && (decision === 'always' || decision === 'session')) await permissions.grant(e.perm.kind, e.perm.scope, decision);
+  if (e.perm && (decision === 'always' || decision === 'session')) {
+    await permissions.grant(e.perm.kind, e.perm.scope, decision);
+    // Approving the Copilot's own "may I do this?" on a site also covers the safety check's questions there (send, post, delete),
+    // so the same action does not ask twice. Spending is never included. Shown and revocable in Site packs > Permissions.
+    if (e.perm.kind === 'confirm') for (const k of ['send', 'post', 'delete']) await permissions.grant(k, e.perm.scope, decision);
+  }
   else if (decision === 'always' && e.key && !isRisky(e.command)) {
     const next = [...new Set([...rules(), e.key])].slice(-200);
     await settings.save({ commandRules: next });

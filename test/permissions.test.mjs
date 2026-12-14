@@ -74,3 +74,16 @@ test('a plain card answered "session" does not switch on terminal allow-all', as
   await approvals.answer(cards[1].id, 'deny');
   assert.equal(await p2, false);
 });
+
+test('approving the Copilot\'s own question on a site also covers send, post and delete there, but never spending or other sites', async () => {
+  const cards = [];
+  const send = (m) => { if (m.kind === 'approval') cards.push(JSON.parse(m.text)); };
+  const p = approvals.ask(send, 'send the message', { perm: { kind: 'confirm', scope: 'web.whatsapp.com' } });
+  await approvals.answer(cards[0].id, 'session');
+  assert.equal(await p, true);
+  for (const k of ['confirm', 'send', 'post', 'delete']) assert.equal(permissions.allowedHow(k, 'web.whatsapp.com'), 'session', k);
+  assert.equal(permissions.allowedHow('spend', 'web.whatsapp.com'), '');
+  assert.equal(permissions.allowedHow('send', 'mail.google.com'), '');
+  assert.equal(permissions.allowedHow('upload', 'web.whatsapp.com'), '', 'other kinds are not included');
+  permissions.resetSession();
+});
