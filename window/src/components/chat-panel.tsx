@@ -1,5 +1,5 @@
 import { ControlBar } from "@/components/chat/control-bar"
-import { LayoutDashboard, ArrowDown, ArrowUp, Paperclip, Brain, Check, ChevronRight, History, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
+import { LayoutDashboard, ArrowDown, ArrowUp, Paperclip, Brain, Check, ChevronRight, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
 import { fmtCost, fmtTokens } from "@/lib/usage"
@@ -8,11 +8,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { cn } from "@/lib/utils"
 import { core } from "@/lib/core"
 import { Tip } from "@/components/ui/tooltip"
-import { Ctx } from "@/components/ui/context-menu"
 import type { Msg } from "./chat/types"
 import { parseApproval, wrap } from "./chat/types"
 import { group, Work } from "./chat/work"
 import { Reply } from "./chat/reply"
+import { ChatHistory, type PastChat } from "./chat/history"
 import { AGENT_LIST, PROVIDERS, ModelPick, SubModelPick } from "./chat/pickers"
 
 
@@ -22,7 +22,7 @@ const INTRO: Msg = {
   text: "Tell me what you want done in the browser, e.g. “find the top 3 Hacker News stories and summarize them”.",
 }
 
-const CMD_ICON: Record<string, typeof Sparkles> = { summarize: Sparkles, "explain-sitemap": MapIcon, compact: Sparkles, solo: Zap, save: Brain, brain: Brain, history: History, settings: Workflow, new: Plus, clear: Trash2, help: MessageSquare }
+const CMD_ICON: Record<string, typeof Sparkles> = { summarize: Sparkles, "explain-sitemap": MapIcon, compact: Sparkles, solo: Zap, save: Brain, brain: Brain, history: MessageSquare, settings: Workflow, new: Plus, clear: Trash2, help: MessageSquare }
 
 
 const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | "connectors" | "packs" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "webtest" | "overview"; name: string }[] = [
@@ -30,6 +30,7 @@ const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | 
   { id: "files", name: "My files" }, { id: "usage", name: "Usage" }, { id: "health", name: "Health & activity" },
   { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Get started" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
 ]
+const LAST_CHAT = "sqiril.chat.last" // the chat to reopen when the side panel is opened again
 const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings", "agent", "status"]) // a flow command may not take these names
 export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
@@ -58,19 +59,20 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const [showJump, setShowJump] = useState(false)
   const [chatId, setChatId] = useState<string>(() => crypto.randomUUID())
   const [showHistory, setShowHistory] = useState(false)
+  const startFolder = useRef("") // a chat started from a folder's + button is saved into that folder
   const [histQ, setHistQ] = useState("")
   useEffect(() => { if (!showHistory) return; const t = setTimeout(() => window.sqiril.chatsSearch(histQ).then(setPast).catch(() => {}), 150); return () => clearTimeout(t) }, [histQ, showHistory])
-  const [past, setPast] = useState<{ id: string; title: string; updated: number }[]>([])
+  const [past, setPast] = useState<PastChat[]>([])
 
   // Save the chat as it grows (once it has a question in it).
   useEffect(() => {
     const first = msgs.find((m) => m.kind === "user")
     if (!first) return
-    const t = setTimeout(() => { window.sqiril.chatsSave({ id: chatId, title: first.text.replace(/\s+/g, " ").trim(), messages: msgs }) }, 400)
+    const t = setTimeout(() => { window.sqiril.chatsSave({ id: chatId, title: first.text.replace(/\s+/g, " ").trim(), messages: msgs, folder: startFolder.current }) }, 400)
     return () => clearTimeout(t)
   }, [msgs, chatId])
 
-  const newChat = () => { if (running) return; setRateable(false); setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
+  const newChat = (folder = "") => { if (running) return; startFolder.current = folder; setRateable(false); setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
   const openHistory = async () => {
     if (!showHistory) {
       try { setPast(await window.sqiril.chatsList()) }
@@ -79,6 +81,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     setShowHistory(!showHistory)
   }
   const openChat = async (id: string) => {
+    startFolder.current = ""
     const m = await window.sqiril.chatsGet(id)
     if (m) { setRateable(false); setMsgs((m as Msg[]).map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision: "expired" }) } : x }));  setChatId(id); setShowHistory(false) }
   }
@@ -89,10 +92,12 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const msgsRef = useRef(msgs)
   msgsRef.current = msgs
   useEffect(() => window.sqiril.onChatOpen((id) => { if (!runningRef.current) openChat(id) }), []) // "Continue" on the new-tab page
-  useEffect(() => { // open the last chat by default, unless something was already started
-    let live = true
-    window.sqiril.chatsList().then((l) => { if (live && l[0] && !runningRef.current && msgsRef.current.length <= 1) openChat(l[0].id) }).catch(() => {})
-    return () => { live = false }
+  // Come back to where you left off: the chat that was open when the panel closed, or a new chat if that is where you were.
+  const restoreId = useRef((() => { try { return localStorage.getItem(LAST_CHAT) || "" } catch { return "" } })()) // read before the first render writes over it
+  useEffect(() => { try { localStorage.setItem(LAST_CHAT, chatId) } catch { /* storage unavailable */ } }, [chatId])
+  useEffect(() => {
+    const id = restoreId.current
+    if (id && !runningRef.current && msgsRef.current.length <= 1) openChat(id) // a new chat that was never sent is not saved, so it opens as a fresh one
   }, [])
   const removeChat = async (id: string) => {
     await window.sqiril.chatsDelete(id)
@@ -382,13 +387,13 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Tip label="New chat"><button type="button" aria-label="New chat" disabled={running} onClick={newChat}
+        <Tip label="New chat"><button type="button" aria-label="New chat" disabled={running} onClick={() => newChat()}
           className="ml-auto grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40">
           <Plus className="size-4" />
         </button></Tip>
-        <Tip label="Chat history"><button type="button" aria-label="Chat history" aria-pressed={showHistory} onClick={openHistory}
+        <Tip label="Chats"><button type="button" aria-label="Chats" aria-pressed={showHistory} onClick={openHistory}
           className={cn("grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", showHistory && "bg-muted text-foreground")}>
-          <History className="size-4" />
+          <MessageSquare className="size-4" />
         </button></Tip>
         {location.protocol === "chrome-extension:" && <Tip label="Open the control panel"><button type="button" aria-label="Open the control panel" onClick={() => window.sqiril.openApp("welcome")}
           className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -413,24 +418,8 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       )}
 
       {showHistory ? (
-        <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
-          <input value={histQ} onChange={(e) => setHistQ(e.target.value)} placeholder="Search past chats" spellCheck={false} className="mb-1 h-8 w-full rounded-lg border bg-background px-3 text-xs outline-none focus:border-primary" />
-          {past.length === 0 && <p className="p-3 text-xs text-muted-foreground">{histQ ? `No chat mentions “${histQ}”.` : "No saved chats yet. Ask Sqiril Copilot something and it will appear here."}</p>}
-          {past.map((c) => (
-            <Ctx key={c.id} items={[{ label: "Open chat", icon: MessageSquare, onSelect: () => openChat(c.id) }, "separator", { label: "Delete chat", icon: Trash2, destructive: true, onSelect: () => removeChat(c.id) }]}>
-            <div className={cn("group flex items-center gap-1 rounded-lg hover:bg-muted", c.id === chatId && "bg-muted")}>
-              <button type="button" onClick={() => openChat(c.id)} className="min-w-0 flex-1 px-3 py-2 text-left">
-                <div className="truncate text-[13px] font-medium">{c.title}</div>
-                <div className="text-[11px] text-muted-foreground">{new Date(c.updated).toLocaleString()}</div>
-              </button>
-              <Tip label="Delete chat"><button type="button" aria-label="Delete chat" onClick={() => removeChat(c.id)}
-                className="mr-1 grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground opacity-0 hover:text-destructive focus:opacity-100 group-hover:opacity-100">
-                <Trash2 className="size-3.5" />
-              </button></Tip>
-            </div>
-            </Ctx>
-          ))}
-        </div>
+        <ChatHistory past={past} query={histQ} onQuery={setHistQ} currentId={chatId} onOpen={openChat} onDelete={removeChat} onNewChat={(folder) => newChat(folder)}
+          onChanged={() => window.sqiril.chatsSearch(histQ).then(setPast).catch(() => {})} />
       ) : (
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; nearEnd.current = near; setShowJump(!near) }}

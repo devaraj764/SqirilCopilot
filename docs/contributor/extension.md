@@ -25,7 +25,7 @@ From `manifest.json`:
 | `scripting` | `chrome.scripting.executeScript` for `page.read`, `page.click`, `page.type` and background reads |
 | `storage` | `chrome.storage.local` holds the pairing `token` and an optional `port`. `chrome.storage.session` holds the allowed tabs, the connection state and a pending question for the side panel |
 | `sidePanel` | The chat side panel, opened from the toolbar icon (`setPanelBehavior({ openPanelOnActionClick: true })`) |
-| `tabGroups` | Puts the tabs Sqiril controls into an orange "Sqiril" tab group, so you can see which ones they are |
+| `tabGroups` | Puts a tab into an orange "Sqiril" tab group only while a task is working in it, and back where it was when the task ends |
 | `alarms` | A `reconnect` alarm every 0.5 minutes, because Chrome puts a service worker to sleep |
 | `debugger` | The Chrome DevTools Protocol, for scripts, real mouse and keys, screenshots, file uploads, console and network logs |
 | `contextMenus` | The right-click menu (Ask, Explain, Summarize, Translate, Fact-check, Save to Brain, link and image items) |

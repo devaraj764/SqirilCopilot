@@ -128,10 +128,15 @@ export interface SqirilApi {
   searchEngines(): Promise<SearchEngine[]>
   onStats(cb: (s: { cpu: number; mem: number; parts: { label: string; mb: number }[] }) => void): () => void
   chatVisible(open: boolean, width?: number): void
-  chatsList(): Promise<{ id: string; title: string; updated: number }[]>
-  chatsSearch(q: string): Promise<{ id: string; title: string; updated: number }[]>
+  chatsList(): Promise<{ id: string; title: string; updated: number; folder: string }[]>
+  chatsSearch(q: string): Promise<{ id: string; title: string; updated: number; folder: string }[]>
+  chatFolders(): Promise<{ id: string; name: string; n: number }[]>
+  chatFolderCreate(name: string): Promise<{ ok: boolean; id?: string; error?: string }>
+  chatFolderRename(id: string, name: string): Promise<{ ok: boolean; error?: string }>
+  chatFolderDelete(id: string): Promise<{ ok: boolean }>
+  chatMove(id: string, folder: string): Promise<{ ok: boolean; error?: string }>
   chatsGet(id: string): Promise<{ kind: string; text: string }[] | null>
-  chatsSave(c: { id: string; title: string; messages: unknown[] }): Promise<void>
+  chatsSave(c: { id: string; title: string; messages: unknown[]; folder?: string }): Promise<void>
   chatsDelete(id: string): Promise<void>
   chromeStatus(): Promise<{ cookies: number; sites: number; google: boolean; top: { site: string; n: number }[] }>
   chromeSignOut(): Promise<{ ok: boolean; error?: string }>

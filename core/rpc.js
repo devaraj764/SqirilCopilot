@@ -150,6 +150,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       catch (e) { return { ok: false, error: String(e.message || e), autostart: sv.autostartState() }; }
     },
     "service:showExtension": async () => { const sv = await import("./lib/base/service.js"); return { ok: sv.showFolder(process.env.SQIRIL_EXTENSION_DIR || sv.HOME + "/extension") }; },
+    "service:openExtensions": async () => { const sv = await import("./lib/base/service.js"); return { ok: await sv.openInChrome("chrome://extensions") }; },
     // memory graph (Brain)
     "mem:entities": () => mem.entities(),
     "mem:entity": (id) => mem.entityDetail(id),
@@ -346,6 +347,11 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "chats:get": (id) => chats.get(id),
     "chats:save": (c) => { chats.save(c); },
     "chats:delete": (id) => { chats.remove(id); },
+    "chats:folders": () => chats.folders(),
+    "chats:folderCreate": (name) => chats.createFolder(name),
+    "chats:folderRename": (o) => chats.renameFolder(o?.id, o?.name),
+    "chats:folderDelete": (id) => chats.deleteFolder(id),
+    "chats:move": (o) => chats.move(o?.id, o?.folder),
     // files, activity, reminders, flows
     "connectors:list": () => connectors.list(),
     "connectors:connect": async (id) => { try { const t = connectors.connectTask(String(id || "")); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },

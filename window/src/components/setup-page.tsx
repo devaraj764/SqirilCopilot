@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { Activity, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, ExternalLink, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { Activity, ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, ExternalLink, Eye, EyeOff, FolderOpen, HeartPulse, KeyRound, Plug, RefreshCw, Rocket, Sparkles, Terminal } from "lucide-react"
 import { PageShell } from "@/components/page-shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -127,14 +127,19 @@ function PairStatus() {
 
 const code = "rounded bg-muted px-1 font-mono text-[0.85em]"
 
-// One onboarding stage: a numbered card that turns green when done, and folds its body away once done unless opened again.
-function Stage({ n, title, done, optional, summary, startOpen, children }: { n: number; title: string; done?: boolean; optional?: boolean; summary?: React.ReactNode; startOpen?: boolean; children: React.ReactNode }) {
-  const [open, setOpen] = useState<boolean | null>(startOpen ? true : null)
-  useEffect(() => { if (startOpen) setOpen((o) => o ?? true) }, [startOpen]) // e.g. once it is known that start at login is off
-  const shown = open ?? !done
+// The setup is a short list of steps, one open at a time. A step reports whether it is done; the steps bar shows where you are, and each
+// step ends with Back and Continue. Any step can be opened from the bar or its header, so nothing is locked.
+const STEPS = ["Running", "Chrome", "Agent", "Brain", "More"]
+type Steps = { current: number; go: (n: number) => void; report: (n: number, done: boolean) => void; done: Record<number, boolean> }
+const StepsCtx = createContext<Steps>({ current: 1, go: () => {}, report: () => {}, done: {} })
+
+function Stage({ n, title, done, optional, summary, children }: { n: number; title: string; done?: boolean; optional?: boolean; summary?: React.ReactNode; children: React.ReactNode }) {
+  const { current, go, report } = useContext(StepsCtx)
+  useEffect(() => { report(n, !!done) }, [n, done, report])
+  const shown = current === n
   return (
-    <Card className={cn("gap-0 py-0", done && "border-emerald-500/30")}><CardContent className="grid gap-3 py-4">
-      <button type="button" className="flex items-center gap-3 text-left" onClick={() => setOpen(!shown)}>
+    <Card className={cn("gap-0 py-0", shown && "border-primary/40 shadow-sm", !shown && done && "border-emerald-500/30")}><CardContent className="grid gap-3 py-4">
+      <button type="button" className="flex items-center gap-3 text-left" aria-expanded={shown} onClick={() => go(shown ? 0 : n)}>
         <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1", done ? "bg-emerald-500/15 text-emerald-600 ring-emerald-500/30 dark:text-emerald-400" : "bg-primary/10 text-primary ring-primary/15")}>
           {done ? <Check className="size-3.5" /> : n}
         </span>
@@ -144,8 +149,44 @@ function Stage({ n, title, done, optional, summary, startOpen, children }: { n: 
         </span>
         <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", shown && "rotate-180")} />
       </button>
-      {shown && <div className="grid gap-3 pl-10 text-sm text-muted-foreground">{children}</div>}
+      {shown && (
+        <div className="grid gap-3 pl-10 text-sm text-muted-foreground">
+          {children}
+          <div className="flex items-center gap-2 border-t pt-3">
+            {n > 1 && <Button size="sm" variant="ghost" onClick={() => go(n - 1)}><ArrowLeft />Back</Button>}
+            <span className="flex-1" />
+            {n < STEPS.length
+              ? <Button size="sm" variant={done || optional ? "default" : "outline"} onClick={() => go(n + 1)}>{done || optional ? "Continue" : "Skip for now"}<ArrowRight /></Button>
+              : <Button size="sm" onClick={() => go(0)}><Check />Finish</Button>}
+          </div>
+        </div>
+      )}
     </CardContent></Card>
+  )
+}
+
+/** The steps bar: where you are, and what is done. */
+function StepsBar() {
+  const { current, go, done } = useContext(StepsCtx)
+  const finished = STEPS.slice(0, 4).filter((_, i) => done[i + 1]).length
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span>{current ? <>Step <b className="text-foreground">{current}</b> of {STEPS.length}: {STEPS[current - 1]}</> : finished === 4 ? "Everything is set up" : "Pick a step to continue"}</span>
+        <span>{finished} of 4 done</span>
+      </div>
+      <ol className="grid grid-cols-5 gap-1.5">
+        {STEPS.map((t, i) => {
+          const n = i + 1, d = !!done[n], on = current === n
+          return (
+            <li key={t}><button type="button" onClick={() => go(n)} aria-current={on ? "step" : undefined} className="group grid w-full gap-1 text-left">
+              <span className={cn("h-1.5 rounded-full transition-colors", d ? "bg-emerald-500" : on ? "bg-primary" : "bg-muted group-hover:bg-muted-foreground/30")} />
+              <span className={cn("truncate text-[11px]", on ? "font-medium text-foreground" : "text-muted-foreground")}>{n}. {t}</span>
+            </button></li>
+          )
+        })}
+      </ol>
+    </div>
   )
 }
 
@@ -171,7 +212,7 @@ function RunningStage() {
     setNote(r.ok ? r.note ?? "" : r.error ?? "Could not change it"); setBusy(false)
   }
   return (
-    <Stage n={1} title="Sqiril Copilot is running" done startOpen={!!svc && !on} summary={on ? "Starts by itself when you log in" : svc?.background ? "Running in the background" : "Running in a terminal: closing it stops Sqiril"}>
+    <Stage n={1} title="Sqiril Copilot is running" done summary={on ? "Starts by itself when you log in" : svc?.background ? "Running in the background" : "Running in a terminal: closing it stops Sqiril"}>
       <p>Installing is done: this page comes from the app running on your computer. The chat in Chrome works while it runs.</p>
       <label className="flex items-center gap-4 rounded-xl border p-3">
         <span className="grid flex-1 gap-0.5">
@@ -197,19 +238,25 @@ function RunningStage() {
 function ExtensionStage({ dir }: { dir: string }) {
   const { ext, paired } = usePairState()
   const [copied, setCopied] = useState(false)
+  const [opened, setOpened] = useState<"" | "ok" | "fail">("")
   const [shown, setShown] = useState<"" | "ok" | "fail">("")
   const mac = /Mac/i.test(navigator.platform)
   const openExtensions = async () => {
+    const r = (await core.rpc("service:openExtensions", [], true).catch(() => ({ ok: false }))) as { ok: boolean }
+    if (r.ok) { setOpened("ok"); return }
+    // Chrome could not be started from here: copy the address and open a blank tab to paste it in.
+    setOpened("fail")
     try { await navigator.clipboard.writeText("chrome://extensions"); setCopied(true) } catch { /* the address is shown below to copy by hand */ }
     window.open("about:blank", "_blank")
   }
   return (
     <Stage n={2} title="Add the extension to Chrome" done={paired} summary={paired ? "Loaded and paired" : ext ? "Loaded, not paired yet" : "About a minute"}>
       <Sub n="a" title="Open Chrome's extensions page">
-        <p>Web pages can't open <code className={code}>chrome://</code> addresses, so this copies it and opens a new tab: paste it into the address bar and press Enter.</p>
+        <p>This opens it in Chrome for you. Web pages can't do that themselves, so Sqiril Copilot starts Chrome with the address.</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={openExtensions}><ExternalLink />Copy address and open a new tab</Button>
-          {copied && <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"><Check className="size-3.5" />Copied <code className={code}>chrome://extensions</code></span>}
+          <Button size="sm" onClick={openExtensions}><ExternalLink />Open chrome://extensions</Button>
+          {opened === "ok" && <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"><Check className="size-3.5" />Opened in Chrome</span>}
+          {opened === "fail" && <span className="text-xs">Couldn't start Chrome from here. {copied ? <>The address <code className={code}>chrome://extensions</code> is copied: paste it into the new tab and press Enter.</> : <>Type <code className={code}>chrome://extensions</code> into Chrome's address bar.</>}</span>}
         </div>
       </Sub>
       <Sub n="b" title="Turn on Developer mode"><p>The switch at the top right of the extensions page.</p></Sub>
@@ -273,7 +320,7 @@ function BrainStage() {
   useEffect(() => { window.sqiril.getSettings().then(setS).catch(() => {}) }, [])
   const set = async (p: Partial<PublicSettings>) => { const r = await window.sqiril.setSettings(p); if (r.ok && r.settings) setS(r.settings) }
   return (
-    <Stage n={4} title="The Brain: what it remembers" startOpen summary={s ? (s.learnFromChats !== false ? "Learns from tasks" : "Does not learn from tasks") + (s.semanticSearch ? " · Hybrid Brain on" : "") : undefined}>
+    <Stage n={4} title="The Brain: what it remembers" done summary={s ? (s.learnFromChats !== false ? "Learns from tasks" : "Does not learn from tasks") + (s.semanticSearch ? " · Hybrid Brain on" : "") : undefined}>
       <p>The Brain is a private file on this computer: facts you tell it, how websites work, and flows it can repeat. Nothing is uploaded. You can see and edit everything in <a className="underline underline-offset-4" href="/brain" onClick={(e) => { e.preventDefault(); navigate("/brain") }}>Brain</a>.</p>
       <label className="flex items-center gap-4 rounded-xl border p-3">
         <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium text-foreground">Learn from tasks</span>
@@ -308,8 +355,20 @@ function ExtrasStage() {
 
 function GuideTab({ h }: { h: Health | null }) {
   const dir = h?.extensionDir ?? "~/.sqiril-copilot/extension"
+  const [current, setCurrent] = useState(-1) // -1: not chosen yet, so open the first step that is not done once they report
+  const [done, setDone] = useState<Record<number, boolean>>({})
+  const report = useCallback((n: number, d: boolean) => setDone((x) => (x[n] === d ? x : { ...x, [n]: d })), [])
+  const go = useCallback((n: number) => setCurrent(n), [])
+  useEffect(() => { // wait until the checks (paired? agent installed?) have settled, so it does not open the wrong step first
+    if (current !== -1 || Object.keys(done).length < STEPS.length) return
+    const t = setTimeout(() => setCurrent((c) => (c !== -1 ? c : [1, 2, 3, 4].find((n) => !done[n]) ?? 5)), 800)
+    return () => clearTimeout(t)
+  }, [current, done])
+  const steps = useMemo(() => ({ current: Math.max(current, 0), go, report, done }), [current, go, report, done])
   return (
+    <StepsCtx.Provider value={steps}>
     <div className="grid gap-3">
+      <StepsBar />
       <RunningStage />
       <ExtensionStage dir={dir} />
       <AgentStage />
@@ -335,6 +394,7 @@ function GuideTab({ h }: { h: Health | null }) {
         </div>
       </details>
     </div>
+    </StepsCtx.Provider>
   )
 }
 
@@ -353,7 +413,7 @@ function useHealth(every = 0) {
 export function SetupPage() {
   const { h } = useHealth()
   return (
-    <PageShell icon={Rocket} title="Get started" description="Set up Sqiril Copilot in a few steps. Each one turns green when it is done.">
+    <PageShell icon={Rocket} title="Get started" description="Five short steps. Each one turns green when it is done, and you can come back to any of them.">
       <GuideTab h={h} />
     </PageShell>
   )

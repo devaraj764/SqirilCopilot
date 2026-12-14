@@ -151,6 +151,9 @@ const MIGRATIONS = [
    CREATE TABLE knowledge_chunk (kid INTEGER NOT NULL, seq INTEGER NOT NULL, model TEXT NOT NULL, start INTEGER NOT NULL, len INTEGER NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (kid, seq));`,
   // Relation vectors (memory.js): one per relation sentence, so "who does my taxes" finds "Ravi is your accountant". txt is what was embedded, to spot edits.
   `CREATE TABLE relation_vec (rid INTEGER PRIMARY KEY, model TEXT NOT NULL, txt TEXT NOT NULL, vec BLOB NOT NULL);`,
+  // Chat folders: a name per folder, and which folder a chat is in ('' = not in one). Deleting a folder moves its chats back out.
+  `CREATE TABLE chat_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+   ALTER TABLE chats ADD COLUMN folder TEXT NOT NULL DEFAULT '';`,
 ];
 
 export function getDb() {

@@ -9,11 +9,21 @@ async function allowed() {
   const { allowedTabs = [] } = await chrome.storage.session.get("allowedTabs");
   return new Set(allowedTabs);
 }
-// Tabs Sqiril may control sit in an orange "Sqiril" tab group, so you can see them. Best effort: the group is only a marker.
+// A tab sits in the orange "Sqiril" tab group only while a task is working in it, so the group means "the Copilot is on this tab right now".
+// When the task ends the tab goes back to where it was (its own group, or none). Best effort: the group is only a marker.
+const wasIn = new Map(); // tab id -> the group it was in before, if any
 async function mark(tabId, on) {
   try {
-    if (!on) { await chrome.tabs.ungroup(tabId); return; }
+    if (!on) {
+      const t = await chrome.tabs.get(tabId);
+      const [g] = await chrome.tabGroups.query({ title: "Sqiril", windowId: t.windowId });
+      if (!g || t.groupId !== g.id) return; // not ours: leave a group the user made alone
+      const back = wasIn.get(tabId); wasIn.delete(tabId);
+      if (back && back > 0) { try { await chrome.tabs.group({ tabIds: [tabId], groupId: back }); return; } catch { /* that group is gone */ } }
+      await chrome.tabs.ungroup(tabId); return;
+    }
     const t = await chrome.tabs.get(tabId);
+    if (t.groupId > 0) { const [g0] = await chrome.tabGroups.query({ title: "Sqiril", windowId: t.windowId }); if (!g0 || g0.id !== t.groupId) wasIn.set(tabId, t.groupId); }
     const [g] = await chrome.tabGroups.query({ title: "Sqiril", windowId: t.windowId });
     if (g) { if (t.groupId !== g.id) await chrome.tabs.group({ tabIds: [tabId], groupId: g.id }); return; }
     const id = await chrome.tabs.group({ tabIds: [tabId] });
@@ -24,7 +34,6 @@ async function allow(id) {
   const s = await allowed();
   s.add(id);
   await chrome.storage.session.set({ allowedTabs: [...s] });
-  mark(id, true);
 }
 async function requireAllowed(tabId) {
   if (!(await allowed()).has(tabId)) {
@@ -113,7 +122,7 @@ const usedInRun = new Set();
 const overlay = (tabId, state, extra = {}) => chrome.tabs.sendMessage(tabId, { type: "overlay", op: "control", state, text: runText, ...extra }).catch(() => {});
 async function cdp(tabId, method, params, sessionId) {
   await requireAllowed(tabId);
-  if (runActive && !usedInRun.has(tabId)) { usedInRun.add(tabId); overlay(tabId, runState); }
+  if (runActive && !usedInRun.has(tabId)) { usedInRun.add(tabId); overlay(tabId, runState); mark(tabId, true); }
   lastUse.set(tabId, Date.now());
   setTimeout(() => { if (attached.has(tabId) && Date.now() - (lastUse.get(tabId) || 0) >= 14000) release(tabId); }, 15000);
   if (!attached.has(tabId)) {
@@ -177,7 +186,7 @@ const methods = {
   async "overlay.run"({ on, outcome }) {
     runActive = !!on;
     runState = "working"; runText = "";
-    if (!on) { for (const id of usedInRun) overlay(id, "done", { outcome: outcome || "done", text: "" }); usedInRun.clear(); }
+    if (!on) { for (const id of usedInRun) { overlay(id, "done", { outcome: outcome || "done", text: "" }); mark(id, false); } usedInRun.clear(); }
     return { ok: true };
   },
   async "overlay.state"({ state, text }) {
@@ -307,6 +316,17 @@ async function connect() {
 chrome.alarms.create("reconnect", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
+// Older versions left tabs in the "Sqiril" group for good. When the extension starts or is reloaded, no task is running, so empty the group.
+const clearMarks = async () => {
+  try {
+    for (const g of await chrome.tabGroups.query({ title: "Sqiril" })) {
+      const tabs = await chrome.tabs.query({ groupId: g.id });
+      if (tabs.length) await chrome.tabs.ungroup(tabs.map((t) => t.id));
+    }
+  } catch { /* a window without groups */ }
+};
+chrome.runtime.onStartup.addListener(clearMarks);
+chrome.runtime.onInstalled.addListener(clearMarks);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.storage.onChanged.addListener((c, area) => {
   if (area === "local" && (c.token || c.port)) { ws?.close(); connect(); }
