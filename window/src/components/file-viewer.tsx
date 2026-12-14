@@ -61,8 +61,8 @@ export function FileTile({ name, mime, className }: { name: string; mime?: strin
 const size = (n?: number) => (n === undefined ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 const decode = (b: Uint8Array) => new TextDecoder("utf-8").decode(b)
 const blobOf = (f: ViewFile, type?: string) => new Blob([(f.bytes ?? new TextEncoder().encode(f.text ?? "")) as BlobPart], { type: type || f.mime || "application/octet-stream" })
-export type ConvertTo = "docx" | "md" | "txt" | "html"
-const CONVERT_TO: [ConvertTo, string][] = [["docx", "Word document"], ["md", "Markdown"], ["txt", "Plain text"], ["html", "Web page"]]
+export type ConvertTo = "docx" | "pdf" | "md" | "txt" | "html"
+const CONVERT_TO: [ConvertTo, string][] = [["docx", "Word document"], ["pdf", "PDF"], ["md", "Markdown"], ["txt", "Plain text"], ["html", "Web page"]]
 const CONVERTIBLE = /\.(pdf|docx|md|markdown|txt)$/i // what the core can read and turn into the formats above
 function download(f: ViewFile) {
   const url = URL.createObjectURL(blobOf(f)); const a = document.createElement("a")

@@ -2,7 +2,7 @@
 // picks one; its text is added to the system prompt for that run. Pure data, so tests and the renderer's list stay in step.
 // `deny` lists the tools an agent can NOT use. It is enforced in the tool server (mcp-server.js): the AI is not even shown them, and a call
 // to one is refused. Everything not listed stays available, so a new tool reaches every agent until it is denied here.
-const NO_SHELL_FILES = ['run_command', 'upload_file', 'list_my_files', 'write_file', 'edit_file', 'edit_mode', 'document_tools', 'check_file', 'show_file'];
+const NO_SHELL_FILES = ['run_command', 'upload_file', 'list_my_files', 'write_file', 'edit_file', 'edit_mode', 'document_tools', 'convert_file', 'check_file', 'show_file'];
 const NO_REPEATS = ['schedule_task', 'watch_page'];
 const NO_CANVAS = ['click_at', 'press_key', 'type_keys', 'read_sheet', 'copy_selection'];
 const NO_RECORDING = ['ask_user_to_record', 'replay_recording', 'list_recordings'];

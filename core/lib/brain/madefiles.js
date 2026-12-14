@@ -26,8 +26,9 @@ function save(name, buf) {
 }
 
 /** Create a file from text. Plain text types are written as they are; .docx is built from markdown and .xlsx from CSV. Returns the file record. */
-export function make({ filename, content }) {
+export function make({ filename, content, buffer }) {
   const name = cleanName(filename);
+  if (buffer) { if (!/\.pdf$/i.test(name ?? '')) throw new Error('Only a PDF can be saved from bytes.'); return save(name, Buffer.from(buffer)); }
   if (!name) throw new Error('Give a file name with its extension, for example report.docx or list.csv.');
   const text = String(content ?? '');
   if (!text.trim()) throw new Error('The content is empty.');

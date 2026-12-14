@@ -4,8 +4,9 @@
 // bigger text becomes a heading, a bullet or number starts a list item, and lines that follow closely are joined into one paragraph.
 // Tables, columns and pictures are not rebuilt, and a scanned PDF (only pictures of pages) has no text to take out.
 import { docx as readDocx } from './office-view.js';
+import { markdownToPdf } from './pdf-out.js';
 
-export const TARGETS = { docx: 'Word', md: 'Markdown', txt: 'Plain text', html: 'Web page' };
+export const TARGETS = { docx: 'Word', pdf: 'PDF', md: 'Markdown', txt: 'Plain text', html: 'Web page' };
 export const SOURCES = /\.(pdf|docx|md|markdown|txt)$/i;
 const MAX_PAGES = 300;
 
@@ -167,6 +168,7 @@ export async function convert(name, buf, to) {
   if (!TARGETS[to]) throw new Error(`Cannot convert to ${to}. Choose one of: ${Object.keys(TARGETS).join(', ')}.`);
   const md = await toMarkdown(name, buf);
   const stem = name.replace(/\.[^.]+$/, '') || 'document';
+  if (to === 'pdf') return { filename: `${stem}.pdf`, buffer: markdownToPdf(md, stem) };
   const content = to === 'html' ? markdownToHtml(md, stem) : to === 'txt' ? markdownToText(md) : md;
   return { filename: `${stem}.${to}`, content };
 }
