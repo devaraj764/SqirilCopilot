@@ -1,12 +1,11 @@
 {
   "name": "sqiril-copilot",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "type": "module",
   "description": "Sqiril Copilot without a built-in browser: a local core, a full UI window, and a Chrome extension for chat and automation.",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "axe-core": "^4.14.1",
-    "docx-preview": "^0.4.1",
     "pdfjs-dist": "^6.5.438",
     "ws": "^8.23.1"
   },
@@ -33,6 +32,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "docx-preview": "^0.4.1",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
