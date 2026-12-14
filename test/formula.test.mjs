@@ -35,3 +35,24 @@ test('errors say what Excel would, and unknown things are left to the saved valu
   assert.throws(() => run('FOO(1)'), Unsupported);
   assert.throws(() => run("'Other'!A1"), Unsupported);
 });
+
+test('lookups, multi-condition sums and dates', () => {
+  assert.equal(run('SUMIFS(A1:A3,B1:B3,"a",A1:A3,">1")'), 3);
+  assert.equal(run('COUNTIFS(B1:B3,"a",A1:A3,"<3")'), 1);
+  assert.equal(run('AVERAGEIFS(A1:A3,B1:B3,"a")'), 2);
+  assert.equal(run('AVERAGEIF(B1:B3,"a",A1:A3)'), 2);
+  assert.equal(run('MEDIAN(A1:A3,10)'), 2.5);
+  assert.equal(run('VLOOKUP("b",B1:B3,1,FALSE)'), 'b');
+  assert.equal(run('VLOOKUP(2,A1:B3,2,FALSE)'), 'b');
+  assert.equal(run('VLOOKUP(2,A1:B3,2)'), 'b');
+  assert.equal(run('MATCH("b",B1:B3,0)'), 2);
+  assert.equal(run('INDEX(A1:B3,3,1)'), 3);
+  assert.equal(run('XLOOKUP("b",B1:B3,A1:A3)'), 2);
+  assert.equal(run('XLOOKUP("z",B1:B3,A1:A3,"none")'), 'none');
+  assert.equal(run('IFS(A1>5,"big",A1>0,"small")'), 'small');
+  assert.equal(run('SUBSTITUTE("a-b","-","+")'), 'a+b');
+  assert.equal(run('YEAR(DATE(2024,3,15))*100+MONTH(DATE(2024,3,15))'), 202403);
+  assert.equal(run('DAY(DATE(2024,3,15))'), 15);
+  assert.throws(() => run('VLOOKUP("zz",B1:B3,1,FALSE)'), (e) => e instanceof CellError && e.code === '#N/A');
+  assert.equal(run('IFERROR(VLOOKUP("zz",B1:B3,1,FALSE),"missing")'), 'missing');
+});

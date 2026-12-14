@@ -8,6 +8,7 @@ import path from 'node:path';
 import { startMcpServer } from './mcp-server.js';
 import { runApi } from './api-agent.js';
 import { SYSTEM, historyBlock, recallFor } from './agent.js';
+import { dbg } from '../base/debug.js';
 
 // The agents Sqiril can run, and the command each one is started with.
 export const PROVIDERS = {
@@ -62,7 +63,7 @@ function openCodeHasPure() {
 
 export async function runCli({ provider, model, goal, history = [], page, emit, confirm, signal, persona = '', deny = [] }) {
   const SYS = persona ? `${SYSTEM}\n\n${persona}` : SYSTEM; // the chosen agent's focus (Research, Work, Teach) goes after the base prompt
-  const T = Date.now(); let lap = T; const stage = (n) => { const now = Date.now(); console.log(`[timing] before the agent: ${n} ${now - lap} ms (total ${now - T} ms)`); lap = now; };
+  const T = Date.now(); let lap = T; const stage = (n) => { const now = Date.now(); dbg(`[timing] before the agent: ${n} ${now - lap} ms (total ${now - T} ms)`); lap = now; };
   await pathReady(); // right after start-up the terminal's PATH may still be being read (shell-path.js)
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-'));
   stage('path+temp');
@@ -100,8 +101,8 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
       flow = `\n\nThis saved flow fits the request, already read for you (no need to call read_flow; ${!flowHere ? `the site is ${best.host}: switch to its tab if one is open, otherwise navigate there` : 'it is for this site'}):\n${siteKnowledge.readFlow(at, best.name)}`;
       flowMeta = { name: best.name, host: best.host || host, keys: (Array.isArray(best.inputs) ? best.inputs : String(best.inputs || '').split(/[,\s]+/)).map((k) => String(k).replace(/[^\w-]/g, '')).filter(Boolean) };
     }
-  } catch (e) { console.log(`[flow] lookup failed: ${e.message}`); }
-  console.log(flowMeta ? `[flow] using "${flowMeta.name}" on ${flowMeta.host}` : flow ? '' : '[flow] no saved flow fits this request');
+  } catch (e) { dbg(`[flow] lookup failed: ${e.message}`); }
+  dbg(flowMeta ? `[flow] using "${flowMeta.name}" on ${flowMeta.host}` : flow ? '' : '[flow] no saved flow fits this request');
   // A connected API for this site is worth knowing before the first click. Local lookups only: no network, no delay.
   let apiNote = '';
   try {
@@ -232,7 +233,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
 
       lines(child.stdout, (line) => {
         let ev; try { ev = JSON.parse(line); } catch { return; }
-        if (!firstOut) { firstOut = Date.now(); console.log(`[timing] ${cmd} started in ${firstOut - t0} ms`); }
+        if (!firstOut) { firstOut = Date.now(); dbg(`[timing] ${cmd} started in ${firstOut - t0} ms`); }
         if (provider === 'claude-code' && ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
           const blocks = ev.message.content, acting = blocks.some((b) => b.type === 'tool_use');
           for (const b of blocks) {
@@ -244,7 +245,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
         } else if (provider === 'claude-code' && ev.type === 'result') {
           sawFinal = true;
           const u = ev.usage || {};
-          console.log(`[timing] ${cmd} done in ${Date.now() - t0} ms: ${ev.num_turns ?? '?'} model turns, ${ev.duration_api_ms ?? '?'} ms waiting for the model`);
+          dbg(`[timing] ${cmd} done in ${Date.now() - t0} ms: ${ev.num_turns ?? '?'} model turns, ${ev.duration_api_ms ?? '?'} ms waiting for the model`);
           emit('usage', JSON.stringify({ input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, cost: ev.total_cost_usd }));
           ev.is_error ? emit('error', String(ev.result || 'Claude Code reported an error')) : emit('final', String(ev.result || ''));
         } else if (provider === 'codex' && ev.type === 'item.completed' && ev.item?.type === 'agent_message') {

@@ -13,6 +13,7 @@ import * as settings from "./lib/base/settings.js";
 import { cleanHistory } from "./lib/agent/agent.js";
 import { record, clean } from "./lib/base/usage.js";
 import { pushNote, clearNotes, stopTools, resumeTools, setPaused } from "./lib/agent/tools.js";
+import { dbg } from "./lib/base/debug.js";
 
 /** The page tools, with the allowed-tabs list and tab address refreshed before each read (Chrome answers asynchronously). */
 class CopilotPage extends PageTools {
@@ -119,7 +120,7 @@ export function createRunner({ callExt, broadcast }) {
         const t = await callExt("tabs.useActive");
         if (t?.tabId != null) { await browser.sync(); browser.current = t.tabId; }
       } catch { /* no usable tab, or Chrome is not connected: the tools say so */ }
-      console.log(`[timing] before the agent: attach to the active tab ${Date.now() - tA} ms`);
+      dbg(`[timing] before the agent: attach to the active tab ${Date.now() - tA} ms`);
       let ok = false;
       const emit = (kind, text) => {
         if (kind === "usage") {

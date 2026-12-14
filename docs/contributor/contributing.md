@@ -39,6 +39,8 @@ All in `package.json`:
 
 ### A separate data folder
 
+`SQIRIL_DEBUG=1` turns on the `[timing]` and `[flow]` lines the agent run prints (how long each step before the agent took, which saved flow it picked); they are silent otherwise.
+
 `SQIRIL_DATA=/some/folder` moves the database and most data (everything that goes through `app-shim.js`). Not everything moves: `server.js` and `bin/sqiril-copilot.js` use `~/.sqiril-copilot` directly for the pairing token, the extension copy and the `.onboarded` marker, and `bin/sqiril-test.mjs` reads the token from there. So a second core on another port shares the token and extension copy with your normal one. `scripts/eval-search.mjs` uses `SQIRIL_DATA` safely because it never starts the server.
 
 ### Load the extension
