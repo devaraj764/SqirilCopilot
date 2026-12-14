@@ -68,6 +68,9 @@ jobs:
         shell: [powershell, pwsh]
         node: ['runner-default', '24']
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -78,14 +81,12 @@ jobs:
         with:
           node-version: 24
       - name: Install (the way users run it)
-        shell: ${{ matrix.shell }}
         env:
           SQIRIL_NO_START: '1'
         run: |
           $env:SQIRIL_SOURCE = (Resolve-Path sqiril-copilot.tgz).Path
           Get-Content -Raw scripts/install.ps1 | Invoke-Expression
       - name: The command runs and the core starts
-        shell: ${{ matrix.shell }}
         run: |
           $user = [Environment]::GetEnvironmentVariable('Path', 'User')
           $env:Path = "$user;$env:Path"
