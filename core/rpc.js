@@ -375,7 +375,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       const base = e.title.replace(/[^\w .()-]+/g, "_").trim().slice(0, 100) || "note";
       return { ok: true, name: e.kind === "doc" || /\.\w{1,5}$/.test(base) ? base : base + ".md", content: e.kind === "page" ? `# ${e.title}\n\n${e.url}\n\n${e.content}` : e.content };
     },
-    // updates (npm) and problem reports (kept here, sent nowhere)
+    // updates (GitHub releases) and problem reports (kept here, sent nowhere)
     "update:get": () => update.get(),
     "update:check": () => update.check(),
     "problems:get": () => problems.view(),

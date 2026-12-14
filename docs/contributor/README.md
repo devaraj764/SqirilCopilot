@@ -31,6 +31,6 @@ This guide describes the code as it is today. Every claim names the file it come
 | UI | React 19, TypeScript, Tailwind CSS 4, shadcn components on Base UI, built with Vite |
 | Accessibility checks in tests | `axe-core` |
 
-These come from `package.json`. The repository is private and the npm package is not published yet.
+These come from `package.json`. Releases are published on GitHub (see [Releasing](releasing.md)).
 
 > **Note:** Some files in `core/lib/` were copied from the older Sqiril Browser (an Electron app) and still carry comments or strings that mention it. The [architecture page](architecture.md) explains the shim that lets them run.

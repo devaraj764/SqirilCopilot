@@ -67,5 +67,5 @@ Legend: [x] done and tested, [~] built but not fully tested, [ ] not started.
 - [x] Page watchers: the extension reads the page in a background tab; a Chrome notification when the condition becomes true. Reminders notify the same way
 - [x] Test runner: `test_run` and friends over MCP, `sqiril-copilot test [path] --report --junit --publish`, site tests (`packs:test`)
 - [x] Outside agents: MCP endpoint on port 17872 (off until turned on), one-click install for Claude Code, Codex, Antigravity and OpenCode, plus the testing skill (Setup, Connect agents)
-- [x] Move data by file, update check (npm), problem reports (Setup, Updates and data)
+- [x] Move data by file, update check (GitHub releases), problem reports (Setup, Updates and data)
 - [ ] Not ported on purpose: tabs, bookmarks, history, downloads, passwords, autofill, profiles, zoom (Chrome does these)

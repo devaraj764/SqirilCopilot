@@ -15,7 +15,7 @@ If the runtime is not installed, the setting is off, or the worker fails, `embed
 
 `embed.js` runs the model in a **child process**, started with `child_process.fork`, so the core's memory stays flat and the model can leave memory when idle.
 
-- The runtime (`@huggingface/transformers`, version `^4`) is installed on demand into `<data folder>/ml` with `npm install`. This keeps the npm package small. `install()` then calls `prune()` to delete `onnxruntime-node` binaries for other systems and architectures, CUDA and TensorRT libraries, and `onnxruntime-web`. The header comment says the runtime is about 40 MB after pruning.
+- The runtime (`@huggingface/transformers`, version `^4`) is installed on demand into `<data folder>/ml` with `npm install`. This keeps the download small. `install()` then calls `prune()` to delete `onnxruntime-node` binaries for other systems and architectures, CUDA and TensorRT libraries, and `onnxruntime-web`. The header comment says the runtime is about 40 MB after pruning.
 - `embed-worker.js` is copied to `ml/embed-worker.mjs`, next to `node_modules`, so its bare import of `@huggingface/transformers` resolves.
 - The worker receives `{ id, texts, prefix, pooling }` and replies `{ id, vecs }` or `{ id, error }`. It loads the model with `pipeline('feature-extraction', model, { dtype: 'q8' })` (8-bit weights) and embeds in batches of 8 texts. Output is normalised.
 - Environment given to the worker: `SQIRIL_MODEL_DIR` (the model cache, `ml/models`) and `SQIRIL_EMBED_MODEL`. The worker sets `env.allowLocalModels = false`, so the model comes from the cache or from a one-time download.

@@ -20,14 +20,21 @@ It runs on a coding agent you already have signed in (Claude Code, Codex, Gemini
 
 ## Install
 
-You need Chrome or Chromium, Node.js 24 or newer, and one of the coding agents above, signed in. Windows, macOS and Linux (64-bit) are supported.
+You need Chrome or Chromium and one of the coding agents above, signed in. Windows, macOS and Linux (64-bit) are supported. You do not need to install Node.js: the installer adds its own copy if your computer has none.
+
+macOS and Linux:
 
 ```sh
-npm install -g @sqiril/copilot@beta
-sqiril-copilot start
+curl -fsSL https://devaraj764.github.io/sqiril-copilot-site/install.sh | sh
 ```
 
-Or run it once without installing: `npx @sqiril/copilot@beta`.
+Windows (PowerShell):
+
+```powershell
+irm https://devaraj764.github.io/sqiril-copilot-site/install.ps1 | iex
+```
+
+It downloads the latest release from GitHub (about 1 MB), sets up the `sqiril-copilot` command and starts it.
 
 The first start opens the control panel on a **Get started** guide and copies the Chrome extension to `~/.sqiril-copilot/extension`.
 
@@ -49,7 +56,7 @@ The first start opens the control panel on a **Get started** guide and copies th
 | `sqiril-copilot extension` | Prints the extension folder |
 | `sqiril-copilot` | Runs it in this terminal; Ctrl+C stops it |
 
-To update: `npm install -g @sqiril/copilot@beta`, then `sqiril-copilot restart`.
+To update, run the install command again, then `sqiril-copilot restart`.
 
 ## Privacy and safety
 

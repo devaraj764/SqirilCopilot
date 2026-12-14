@@ -1,6 +1,6 @@
 # Contributing
 
-The repository is private and the npm package is not published, so you work from a checkout. This page covers setup, the scripts that exist, the conventions the code follows, and the three most common additions: a tool, a connector guide and a database migration.
+The project works from a checkout of the repository. This page covers setup, the scripts that exist, the conventions the code follows, and the three most common additions: a tool, a connector guide and a database migration.
 
 ## Set up a checkout
 

@@ -7,14 +7,13 @@
 #   1. Looks for Node.js 24 or newer. If it is missing or too old, it downloads the official
 #      Node.js build from nodejs.org, checks its SHA-256 checksum, and keeps it in
 #      ~/.sqiril-copilot/node. Nothing is installed system-wide and no sudo is needed.
-#   2. Downloads the latest release from GitHub (about 1 MB) and installs it. If GitHub cannot be reached, it uses npm instead.
+#   2. Downloads the latest release from GitHub (about 1 MB) and installs it.
 #   3. Makes sure the `sqiril-copilot` command works in new terminals.
 #   4. Starts it (unless you set SQIRIL_NO_START=1).
 #
 # Run it again at any time to update. `sh install.sh --uninstall` removes it (your data stays).
 #
 # Settings (environment variables):
-#   SQIRIL_TAG=beta            install from npm instead of GitHub, using this npm tag or version
 #   SQIRIL_SOURCE=<url|file>   install from this address or .tgz file instead of the latest GitHub release
 #   SQIRIL_NO_START=1          install only, do not start it
 #   SQIRIL_PRIVATE_NODE=1      always use the private Node.js, even if a good one is installed
@@ -24,7 +23,6 @@ main() {
   set -eu
 
   PKG="@sqiril/copilot"
-  TAG="${SQIRIL_TAG:-}"
   SOURCE="${SQIRIL_SOURCE:-https://github.com/devaraj764/SqirilCopilot/releases/latest/download/sqiril-copilot.tgz}"
   NODE_MAJOR=24
   HOME_DIR="${HOME:-}"
@@ -144,20 +142,12 @@ main() {
     GP="$(npm prefix -g 2>/dev/null || true)"
     # a global folder you cannot write to (for example /usr/local) would need sudo, so use ~/.local instead
     if [ -z "$GP" ] || { [ -d "$GP/lib" ] && [ ! -w "$GP/lib" ]; } || { [ ! -d "$GP/lib" ] && [ ! -w "$GP" ]; }; then
-      say "npm's global folder needs administrator rights, so installing into $HOME_DIR/.local instead."
+      say "The global install folder needs administrator rights, so installing into $HOME_DIR/.local instead."
       PREFIX_ARG="--prefix $HOME_DIR/.local"
     fi
   fi
   # shellcheck disable=SC2086
-  if [ -n "$TAG" ]; then SPEC="$PKG@$TAG"; else SPEC="$SOURCE"; fi
-  if ! npm install -g $NPM_FLAGS $PREFIX_ARG "$SPEC"; then
-    if [ -z "$TAG" ] && [ -z "${SQIRIL_SOURCE:-}" ]; then
-      say "The GitHub download did not work. Trying npm instead."
-      npm install -g $NPM_FLAGS $PREFIX_ARG "$PKG@beta" || die "Could not install Sqiril Copilot, from GitHub or from npm. Scroll up for the message. A common cause is no internet connection."
-    else
-      die "Could not install $SPEC. Scroll up for npm's message. A common cause is no internet connection."
-    fi
-  fi
+  npm install -g $NPM_FLAGS $PREFIX_ARG "$SOURCE" || die "Could not download and install Sqiril Copilot from $SOURCE. Scroll up for the message. A common cause is no internet connection, or GitHub being unreachable."
 
   # ---- find the command and make it work in new terminals --------------------------------
   step "Setting up the sqiril-copilot command"

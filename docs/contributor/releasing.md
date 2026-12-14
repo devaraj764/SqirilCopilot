@@ -1,76 +1,59 @@
 # Releasing
 
-> **Warning:** The package is not published yet. There is no release script and no CI pipeline in the repository (there is no `.github` folder). This page describes what exists today and marks anything beyond that as a suggestion.
+Releases are published on GitHub. There is no package registry account, login or token involved: a workflow builds the release file and attaches it to a GitHub Release, and both the installers and the app's update check read that.
 
-## What a release would contain
+## How to release
 
-Everything comes from `package.json`:
+1. Set `version` in `package.json` (for example `0.1.0-beta.2`) and commit.
+2. Push a tag that matches it, with a leading `v`:
+   ```sh
+   git tag v0.1.0-beta.2
+   git push origin main v0.1.0-beta.2
+   ```
+3. The `release` workflow (`.github/workflows/release.yml`) runs. It checks the tag equals `package.json`'s version, runs the typecheck and the tests, builds both UIs, packs `sqiril-copilot.tgz` (about 1 MB) and creates the Release with that file attached.
 
-| Field | Value |
-|---|---|
-| `name` | `sqiril-copilot` |
-| `version` | `0.1.0` |
-| `bin` | `sqiril-copilot` points to `bin/sqiril-copilot.js` |
-| `engines` | `node >=24` |
-| `license` | `UNLICENSED` |
-| `files` | `bin`, `core`, `window/dist`, `extension`, `README.md` |
+The release file always has the same name, so `https://github.com/devaraj764/SqirilCopilot/releases/latest/download/sqiril-copilot.tgz` always points at the newest release. Publish it as a normal release, not a pre-release: GitHub's "latest" link skips pre-releases.
 
-`files` is an allow-list: only those paths go into the tarball. `bin/sqiril-test.mjs`, the core, the built control panel, the extension (with its built `panel/` folder) and the README are in. `docs/`, `scripts/` and the React source in `window/src` are not.
+## What is in the release file
 
-`window/dist/` and `extension/panel/` are build output and are in `.gitignore`. A `files` entry is not removed by `.gitignore` under npm's rules, so a build that exists at pack time is shipped. Check what would ship with `npm pack --dry-run` (not run while writing this page).
+`package.json` `files` is an allow-list: `bin`, `core`, `window/dist`, `extension` and `README.md`. The control panel and the extension's side panel are build output, made by the `prepack` step (`npm run build`) when the file is packed. Check what would ship with `npm pack --dry-run`.
 
-Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core` and `ws`. React, Vite, Tailwind and the other UI packages are `devDependencies`: they are used at build time only.
+Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core`, `pdfjs-dist` and `ws`. They are downloaded at install time. React, Vite and Tailwind are build-time only.
 
-## The prepack step
+## How people get it
 
-`"prepack": "npm run build"`. npm runs it before `npm pack` and `npm publish`, and `npm run build` runs `vite build` (control panel into `window/dist`) and `vite build --config vite.panel.config.ts` (side panel into `extension/panel`). So a pack always builds first, and fails if the build fails. This needs the dev dependencies installed in the checkout.
+- **Installers.** `scripts/install.sh` (macOS and Linux) and `scripts/install.ps1` (Windows) are served from the site as `install.sh` and `install.ps1`. They find Node.js 24 or newer, or download the official build into `~/.sqiril-copilot/node` (`%LOCALAPPDATA%\Sqiril\node` on Windows), install the release file, put `sqiril-copilot` on the PATH and start it. Setting `SQIRIL_SOURCE` installs from another address or a local `.tgz`; the installer tests use that.
+- **Updates.** Running the installer again updates. The control panel's **Updates and data** page shows a **New** badge when a newer release exists.
+- **The site.** After a release, set `content/version.json` in the site repository to the new version and push it, so the install page names it.
+
+The installers are checked on Linux, macOS and Windows by `.github/workflows/installers.yml`.
 
 ## Versions
 
-- `package.json` `version` is the product version. `bin/sqiril-copilot.js` prints it (`-v`) and `core/lib/base/update.js` compares it with npm's.
-- `extension/manifest.json` has its own `version` (0.0.1 now). It is not tied to the package version. The Setup page shows it (`ext.info`).
-- `mcp-server.js` reports a hard-coded server version `0.1.0` to MCP clients. Nothing updates it when the package version changes.
-
-When you bump the version, change `package.json` and decide whether the manifest version should change too (it should when the extension code changes, so you can tell copies apart).
+- `package.json` `version` is the product version. `bin/sqiril-copilot.js` prints it (`-v`).
+- `extension/manifest.json` has its own `version`. It is not tied to the package version. Change it when the extension code changes, so copies can be told apart.
+- `mcp-server.js` reports a hard-coded server version to MCP clients. Nothing updates it when the package version changes.
 
 ## How the user gets the extension
 
-The plan in `README.md`: `npm install -g @sqiril/copilot@beta` (or `npx @sqiril/copilot@beta`), then `sqiril-copilot`.
+On every start, `syncExtension()` in `bin/sqiril-copilot.js` deletes `~/.sqiril-copilot/extension` and copies the installed `extension/` folder there, so Chrome loads a copy that does not move when the app is updated.
 
-On every start, `syncExtension()` in `bin/sqiril-copilot.js` deletes `~/.sqiril-copilot/extension` and copies the package's `extension/` folder there. The reason in the code: the package folder changes on upgrade and under `npx`, so Chrome must load a copy that stays put. `sqiril-copilot extension` does the copy and prints the path. The user loads that folder once (Developer mode, Load unpacked).
-
-After an upgrade the folder contents change but Chrome does not notice. The user has to reload the extension in `chrome://extensions`. The Setup page checks this: it warns when the loaded extension lacks methods the core needs (`NEEDED` in `core/health.js`). `docs/tasks.md` lists an automatic extension update path as not done.
+After an update the folder contents change but Chrome does not notice. The user has to reload the extension in `chrome://extensions`. The Setup page checks this: it warns when the loaded extension lacks methods the core needs (`NEEDED` in `core/health.js`).
 
 ## The update check
 
 `core/lib/base/update.js`:
 
-- `check()` asks `https://registry.npmjs.org/@sqiril%2Fcopilot/<tag>` (the package name from `package.json`) with a 10 second timeout.
-- HTTP 404 gives status `none` (not published, or no such package). Any other failure gives status `error`.
+- `check()` asks `https://api.github.com/repos/devaraj764/SqirilCopilot/releases/latest` with a 10 second timeout, and reads the release's tag.
+- HTTP 404 means no release yet: status `none`. Any other failure gives status `error`.
 - Otherwise it compares versions (`compareVersions`, semver-like, a pre-release sorts below the same number without one). Newer gives `available`.
-- It never installs. The state carries the command to show: `npm install -g @sqiril/copilot@beta (a beta build follows the beta tag, a normal build the latest tag)`. "A running program does not replace itself."
-- It runs only when the user presses the check button on the control panel's Updates and data page. Nothing calls it on a timer. The setting `autoUpdate` exists in `settings.js`, but no code in `core/` or `window/src` reads it.
+- It never installs. The state carries the command to show: the installer one-liner for the user's system. "A running program does not replace itself."
+- It runs when the control panel's Updates and data page is open and when the user presses **Check now**.
 
-Because the package is not published, the check returns `none` today.
+## Still open
 
-## Publishing: what is missing
-
-Not done and not scripted:
-
-- An npm account login on the machine that publishes (`npm login`). The repository has no `publishConfig` and no token handling.
-- Confirming the name `sqiril-copilot` is free on npm. This was not checked.
-- A decision about licence: `package.json` says `UNLICENSED`.
-- Installers per operating system, and a Chrome Web Store listing (or staying with Developer mode): section 4 of `docs/tasks.md` lists both as open decisions.
-- Checking Load unpacked on Chrome for macOS and Windows. Only Linux Chrome 156 has been seen.
-
-A suggested manual routine, which is not an existing process:
-
-1. Update `version` in `package.json` (and the manifest if the extension changed).
-2. `npm install --legacy-peer-deps`, then `npm run typecheck`.
-3. `npm pack --dry-run` and read the file list. Then `npm pack` and try the tarball on a clean machine or folder: `npm install -g ./sqiril-copilot-<version>.tgz`, run `sqiril-copilot`, load the extension, pair, run a task.
-4. `npm login`, then `npm publish`.
-
-Tarballs (`*.tgz`) are in `.gitignore`.
+- A Chrome Web Store listing, or staying with Developer mode (see `docs/tasks.md`).
+- Checking Load unpacked on Chrome for macOS and Windows.
 
 ## Related pages
 

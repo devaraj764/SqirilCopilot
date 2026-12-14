@@ -127,8 +127,8 @@ These reduce the risk. They do not remove it: the AI still reads the page, and a
 | A connector request | The connector's host, over https | The AI calls `api_request` |
 | `/.well-known/sqiril.json` | The site the Copilot is working on (`site-owner.js`) | At most once a day per site, no cookies |
 | A favicon | The site itself (`favicons.js`), no cookies | Once per site, a miss is remembered for a week |
-| Update check | `registry.npmjs.org` (`update.js`) | When the user presses check on the Updates and data page |
-| Hybrid Brain runtime and model | The npm registry and Hugging Face (`embed.js`) | When the user turns it on, or picks a model not yet downloaded |
+| Update check | `api.github.com` (`update.js`) | When the user presses check on the Updates and data page |
+| Hybrid Brain runtime and model | The package registry (for the runtime) and Hugging Face (`embed.js`) | When the user turns it on, or picks a model not yet downloaded |
 
 The control panel (a browser page) loads connector icons from `https://www.google.com/s2/favicons?domain=...` (`window/src/lib/brand-icons.ts`). That tells Google which service domains are on the Connectors page.
 

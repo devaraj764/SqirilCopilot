@@ -307,7 +307,7 @@ async function connect() {
     chrome.storage.session.set({
       connected: false,
       lastError: e.code === 4001 ? "The token does not match the Sqiril app. Copy it again from the control panel."
-        : "Could not reach the Sqiril app on 127.0.0.1:" + PORT + ". Is it running (npm start)?",
+        : "Could not reach the Sqiril app on 127.0.0.1:" + PORT + ". Is it running? Start it with: sqiril-copilot start",
     });
   };
   ws.onerror = () => {};
@@ -352,7 +352,7 @@ async function coreReady() {
 async function coreRpc(ch, ...args) {
   await coreReady();
   return new Promise((ok, bad) => {
-    if (ws?.readyState !== 1) return bad(new Error("Sqiril is not running. Start it with npm start."));
+    if (ws?.readyState !== 1) return bad(new Error("Sqiril is not running. Start it with: sqiril-copilot start"));
     const id = ++coreSeq;
     const t = setTimeout(() => { coreWaiting.delete(id); bad(new Error("The Sqiril app did not answer")); }, 120000);
     coreWaiting.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, bad: (e) => { clearTimeout(t); bad(e); } });

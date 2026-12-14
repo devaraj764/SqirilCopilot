@@ -49,7 +49,7 @@ From `docs/tasks.md`:
 
 - **Recall only when needed.** `memory.js` looks up memory when the task points at the user's own past or names something Sqiril has notes on. Otherwise "open YouTube" gets nothing, and nothing is announced.
 - **Facts are a graph, history is an archive.** Migration 19 moved `fact` and `note` rows into relations of an entity called "You". `knowledge.add()` refuses facts.
-- **Semantic search is optional and in a child process.** `embed.js` installs the runtime on demand (so the npm package stays small), and the worker exits when idle (so the core's memory stays flat). If anything fails, callers fall back to keyword search.
+- **Semantic search is optional and in a child process.** `embed.js` installs the runtime on demand (so the download stays small), and the worker exits when idle (so the core's memory stays flat). If anything fails, callers fall back to keyword search.
 - **Passages, not whole pages.** `chunk.js` explains that one vector per page blurs everything into one point, and the model only reads the first few hundred words, so an answer deep in a long page was never found.
 - **Fusion by score, not by rank.** The comment in `knowledge.js` gives the reason: rank-only fusion let a weak word match that also appeared in the semantic list beat a closer meaning match. The details are in [Hybrid Brain internals](hybrid-brain-internals.md).
 - **Learning never reads page text.** `learn.js` writes facts and tips only from the user's messages and Sqiril's own step log.

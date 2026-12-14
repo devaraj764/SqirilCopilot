@@ -113,7 +113,7 @@ Every file in `core/lib/` sits in a folder named for what it does: `base/` (data
 | `private-file.js` | Makes a file readable by the current user only (mode 0600, or `icacls` on Windows) |
 | `problems.js` | Keeps a short list of the core's own crashes and errors on this computer |
 | `problem-check.js` | The part of problem reports with no I/O: cleaning error text and building the GitHub issue link |
-| `update.js` | Asks npm whether a newer version exists; it only tells, the user runs the command |
+| `update.js` | Asks GitHub whether a newer release exists; it only tells, the user runs the command |
 
 ## Not in the list above
 
