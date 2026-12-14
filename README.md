@@ -90,6 +90,14 @@ npm run typecheck
 
 The user guide, install steps and troubleshooting are on the Sqiril Copilot site.
 
+## Contributing
+
+The source is public so you can read it, run it and fork it under the MIT license. It is not open to outside contributions: pull requests and issues are not being accepted, and may be closed without review.
+
+## Security
+
+Found a security problem? Please use GitHub's private "Report a vulnerability" button on the Security tab instead of posting it in public.
+
 ## License
 
 UNLICENSED for now. All rights reserved.
