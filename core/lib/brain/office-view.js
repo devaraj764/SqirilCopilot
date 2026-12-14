@@ -41,7 +41,7 @@ function styleAlign(xml) {
   return get;
 }
 
-function docx(buf) {
+export function docx(buf) {
   const z = unzip(buf, (n) => n === 'word/document.xml' || n === 'word/styles.xml');
   const sAlign = styleAlign(z['word/styles.xml']?.toString('utf8'));
   const xml = z['word/document.xml']?.toString('utf8');

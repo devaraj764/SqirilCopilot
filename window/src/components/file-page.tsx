@@ -8,7 +8,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { FileViewer, type ViewFile } from "@/components/file-viewer"
+import { FileViewer, type ConvertTo, type ViewFile } from "@/components/file-viewer"
 import { ConfirmDelete, FileManager } from "@/components/file-manager"
 import { PageShell } from "@/components/page-shell"
 import { navigate, segs } from "@/lib/route"
@@ -63,6 +63,12 @@ function FilePage({ target }: { target: Target }) {
     const n = r.missing?.length ?? 0
     return n ? { note: `Saved, but ${n} change${n === 1 ? " was" : "s were"} not found in the file and left out${r.missing && r.missing.length <= 3 ? `: ${r.missing.join(", ")}` : ""}.` } : {}
   }
+  // PDF, Word, Markdown or text to another format: the result is a new file (the original is kept) and it opens, ready to edit or download.
+  const convert = async (to: ConvertTo) => {
+    const r = await window.sqiril.filesConvert(target.kind === "my" ? { kind: "my", id: target.id } : { kind: "chat", chat: target.chat, id: target.id }, to)
+    if (!r.ok || !r.chat || !r.id) return r.error ?? "Could not convert this file."
+    navigate(fileHref({ kind: "chat", chat: r.chat, id: r.id }))
+  }
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = target.kind === "my" ? `my:${target.id}` : `chat:${target.chat}/${target.id}`
@@ -79,7 +85,7 @@ function FilePage({ target }: { target: Target }) {
         {file && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setAsking(true)}><Trash2 />Delete</Button>}
       </div>
       {asking && file && <ConfirmDelete names={[file.name]} mine={target.kind === "my" ? 1 : 0} busy={busy} onCancel={() => setAsking(false)} onConfirm={() => { void remove() }} />}
-      {file ? <FileViewer file={file} className="rounded-xl border bg-card shadow-sm" onSave={save} onSaveDoc={saveDoc} />
+      {file ? <FileViewer file={file} className="rounded-xl border bg-card shadow-sm" onSave={save} onSaveDoc={saveDoc} onConvert={convert} />
         : err ? <p role="alert" className="m-auto text-sm text-destructive">{err}</p>
         : <div className="grid gap-3"><Skeleton className="h-12 w-1/2" /><Skeleton className="h-80 w-full" /></div>}
     </div>

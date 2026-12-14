@@ -1,12 +1,13 @@
 // One viewer for every file the control panel shows: My files, and documents in the Brain. It picks a view from the file's type:
 // pictures, PDFs (Chrome's own PDF viewer), CSV/TSV as a sortable table, Markdown, JSON, and plain text or code with line numbers.
 // Anything else (Excel, Word, PowerPoint...) gets a clear "no preview yet" card with a Download button, never a broken page.
-import { ArrowDown, ArrowUp, Braces, Check, Copy, Download, Eye, FileImage, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Redo2, Search, Undo2, WrapText, ZoomIn, ZoomOut } from "lucide-react"
+import { ArrowDown, ArrowUp, Braces, Check, Copy, Download, Eye, FileImage, FileOutput, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Redo2, Search, Undo2, WrapText, ZoomIn, ZoomOut } from "lucide-react"
 import { createPortal } from "react-dom"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Rich } from "@/components/chat/rich"
 import { OfficeView, type OfficeDoc, type OfficeEditing } from "@/components/office-view"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tip } from "@/components/ui/tooltip"
 import { isNumber, parse, sniffDelimiter, toNumber } from "@/lib/csv"
@@ -60,6 +61,9 @@ export function FileTile({ name, mime, className }: { name: string; mime?: strin
 const size = (n?: number) => (n === undefined ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
 const decode = (b: Uint8Array) => new TextDecoder("utf-8").decode(b)
 const blobOf = (f: ViewFile, type?: string) => new Blob([(f.bytes ?? new TextEncoder().encode(f.text ?? "")) as BlobPart], { type: type || f.mime || "application/octet-stream" })
+export type ConvertTo = "docx" | "md" | "txt" | "html"
+const CONVERT_TO: [ConvertTo, string][] = [["docx", "Word document"], ["md", "Markdown"], ["txt", "Plain text"], ["html", "Web page"]]
+const CONVERTIBLE = /\.(pdf|docx|md|markdown|txt)$/i // what the core can read and turn into the formats above
 function download(f: ViewFile) {
   const url = URL.createObjectURL(blobOf(f)); const a = document.createElement("a")
   a.href = url; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000)
@@ -346,7 +350,7 @@ function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: Of
 /* ---------- the viewer ---------- */
 
 /** The file, with a header (type, size, copy, download) and the view that suits it. `fallback` is the view for names that say nothing about their type. */
-export function FileViewer({ file, fallback = "none", embedded, className, onSave, onSaveDoc }: { file: ViewFile; fallback?: Kind; embedded?: boolean; className?: string; onSave?: (text: string) => Promise<string | void>; onSaveDoc?: (edits: OfficeEdits) => Promise<DocSaved> }) {
+export function FileViewer({ file, fallback = "none", embedded, className, onSave, onSaveDoc, onConvert }: { file: ViewFile; fallback?: Kind; embedded?: boolean; className?: string; onSave?: (text: string) => Promise<string | void>; onSaveDoc?: (edits: OfficeEdits) => Promise<DocSaved>; onConvert?: (to: ConvertTo) => Promise<string | void> }) {
   const kind = kindOf(file.name, file.mime, fallback)
   const asText = kind === "csv" || kind === "markdown" || kind === "json" || kind === "text"
   const text = useMemo(() => (asText ? file.text ?? (file.bytes ? decode(file.bytes) : "") : ""), [asText, file])
@@ -356,6 +360,7 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
   const [draft, setDraft] = useState<string | null>(null) // the text being edited, or null when just looking
   const [saving, setSaving] = useState(false)
   const [saveErr, setSaveErr] = useState("")
+  const [converting, setConverting] = useState(false)
   const [slot, setSlot] = useState<HTMLElement | null>(null) // where an Office file puts its View | Edit switch, up beside the name
   useEffect(() => { setDraft(null); setSaveErr("") }, [file.name]) // another file: leave edit mode
   const save = async () => {
@@ -364,6 +369,13 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
     const err = await onSave(draft).catch(() => "Could not save.")
     setSaving(false)
     if (err) setSaveErr(err); else setDraft(null)
+  }
+  const convertTo = async (to: ConvertTo) => {
+    if (!onConvert) return
+    setConverting(true); setSaveErr("")
+    const err = await onConvert(to).catch(() => "Could not convert this file.")
+    setConverting(false)
+    if (err) setSaveErr(err)
   }
   const look = lookOf(file.name, kind)
   const copy = () => { navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }
@@ -384,6 +396,14 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
         {onSave && asText && <Tip label="Switch to Edit to change this file. Your original is kept."><span><ModeSwitch editing={draft !== null} disabled={saving} onChange={(v) => { if (v) { setDraft(text); setSaveErr("") } else if (draft === text || window.confirm("Go back to viewing? Your changes so far will be discarded.")) { setDraft(null); setSaveErr("") } }} /></span></Tip>}
         {draft !== null && <Button size="xs" variant="outline" disabled={saving || draft === text} onClick={() => void save()}><Check />{saving ? "Saving…" : "Save"}</Button>}
         {asText && draft === null && <Tip label={copied ? "Copied" : "Copy the text"}><Button variant="ghost" size="icon-sm" aria-label="Copy the text" onClick={copy}>{copied ? <Check /> : <Copy />}</Button></Tip>}
+        {onConvert && CONVERTIBLE.test(file.name) && draft === null && (
+          <DropdownMenu>
+            <Tip label="Make an editable copy in another format. The original stays as it is."><DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={converting} />}><FileOutput />{converting ? "Converting…" : "Convert"}</DropdownMenuTrigger></Tip>
+            <DropdownMenuContent>
+              {CONVERT_TO.filter(([ext]) => !new RegExp(`\\.${ext === "md" ? "(md|markdown)" : ext}$`, "i").test(file.name)).map(([ext, label]) => <DropdownMenuItem key={ext} onClick={() => void convertTo(ext)}>{label}<span className="ml-auto pl-4 text-xs text-muted-foreground">.{ext}</span></DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <DownloadButton onClick={() => download(file)} />
       </div>
       <div className={cn("flex min-h-0 flex-1 flex-col", embedded && "max-h-[32rem]")}>

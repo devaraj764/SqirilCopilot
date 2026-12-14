@@ -9,6 +9,8 @@ import * as settings from "./lib/base/settings.js";
 import * as chats from "./lib/base/chats.js";
 import * as myfiles from "./lib/brain/myfiles.js";
 import * as chatfiles from "./lib/brain/chatfiles.js";
+import * as madefiles from "./lib/brain/madefiles.js";
+import * as converter from "./lib/brain/convert.js";
 import * as connectors from "./lib/sites/connectors.js";
 import * as activity from "./lib/base/activity.js";
 import * as schedule from "./lib/sites/schedule.js";
@@ -272,6 +274,15 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "files:read": (id) => myfiles.readFile(id),
     "files:save": (id, text) => myfiles.saveText(String(id), text),
     "files:saveOffice": (id, payload) => myfiles.saveOffice(String(id), payload),
+    // Convert a file (PDF, Word, Markdown, text) to Word / Markdown / text / web page. The result is a new file in the Copilot's own folder; the original is untouched.
+    "files:convert": async (t, to) => {
+      try {
+        const r = t?.kind === "my" ? myfiles.readFile(String(t.id)) : chatfiles.read(String(t?.chat), String(t?.id));
+        if (!r.ok) return r;
+        const f = madefiles.make(await converter.convert(r.name, Buffer.from(r.data, "base64"), String(to)));
+        return { ok: true, chat: f.chat, id: f.id, name: f.name };
+      } catch (e) { return { ok: false, error: e.message }; }
+    },
     "files:show": async () => { const sv = await import("./lib/base/service.js"); return { ok: sv.showFolder(myfiles.folder()) }; },
     // Site knowledge
     "packs:list": () => { try { siteKnowledge.refreshProjects(); } catch { /* listed as they are */ } return siteKnowledge.list(); },

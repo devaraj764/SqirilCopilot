@@ -65,6 +65,7 @@ export const sqiril = {
   chatFilesAttach: (chatId, refs) => invoke('chatfiles:attach', chatId, refs),
   filesSave: (id, text) => invoke('files:save', id, text),
   filesSaveOffice: (id, payload) => invoke('files:saveOffice', id, payload),
+  filesConvert: (target, to) => invoke('files:convert', target, to),
   kbList: () => invoke('kb:list'),
   brainSemantic: () => invoke('brain:semantic'),
   brainSemanticRemove: () => invoke('brain:semanticRemove'),

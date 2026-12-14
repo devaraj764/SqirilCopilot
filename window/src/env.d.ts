@@ -221,6 +221,7 @@ export interface SqirilApi {
   chatFilesRecent(): Promise<{ ref: string; name: string; size: number; at: number; from: string; note: string }[]>
   chatFilesAttach(chatId: string, refs: string[]): Promise<{ ok: boolean; files: import('@/components/chat/attachments').Pending[]; errors: string[] }>
   filesSave(id: string, text: string): Promise<{ ok: boolean; error?: string; size?: number }>
+  filesConvert(target: { kind: 'my'; id: string } | { kind: 'chat'; chat: string; id: string }, to: 'docx' | 'md' | 'txt' | 'html'): Promise<{ ok: boolean; error?: string; chat?: string; id?: string; name?: string }>
   filesSaveOffice(id: string, payload: OfficeEdits): Promise<{ ok: boolean; error?: string; size?: number; missing?: string[] }>
   filesRead(id: string): Promise<{ ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string }>
   downloadsOpen(id: number): void
