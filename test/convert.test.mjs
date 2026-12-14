@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { linesToMarkdown, docxToMarkdown, markdownToHtml, markdownToText, convert } from '../core/lib/brain/convert.js';
 import { makeDocx } from '../core/lib/brain/office.js';
 
@@ -49,4 +50,21 @@ test('text and html output, and unsupported targets', async () => {
   assert.deepEqual([r.filename, r.content], ['a.docx', '# T\n\ntext']);
   await assert.rejects(convert('a.md', Buffer.from('x'), 'pdf'), /Cannot convert/);
   await assert.rejects(convert('a.png', Buffer.from('x'), 'md'), /cannot be converted/);
+});
+
+test('convert end to end: a Word file becomes a saved Markdown file and a Word copy in the Copilot folder', async () => {
+  await import('./helpers.mjs');
+  const chatfiles = await import('../core/lib/brain/chatfiles.js');
+  const made = await import('../core/lib/brain/madefiles.js');
+  const src = made.make({ filename: 'plan.docx', content: '# Plan\n\nFirst **step**.\n\n- one\n- two' });
+  const read = chatfiles.read(src.chat, src.id);
+  assert.ok(read.ok);
+  for (const to of ['md', 'docx', 'txt', 'html']) {
+    const f = made.make(await convert(read.name, Buffer.from(read.data, 'base64'), to));
+    assert.equal(f.chat, 'made-files');
+    assert.match(f.name, new RegExp(`^plan\\.${to}$`));
+    assert.ok(f.path.startsWith(path.join(chatfiles.root(), 'made-files') + path.sep));
+    const back = chatfiles.read(f.chat, f.id);
+    assert.ok(back.ok && back.data.length > 0, to);
+  }
 });
