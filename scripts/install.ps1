@@ -7,11 +7,13 @@
 #    %LOCALAPPDATA%\Sqiril\node. Nothing is installed system-wide and no administrator rights are needed.
 # 2. Downloads the latest release from GitHub (about 1 MB) and installs it.
 # 3. Puts the `sqiril-copilot` command on your PATH (for new windows).
-# 4. Starts it (unless $env:SQIRIL_NO_START = '1').
+# 4. Starts it (unless $env:SQIRIL_NO_START = '1') and turns on start-at-login
+#    (unless $env:SQIRIL_NO_AUTOSTART = '1').
 #
 # Run it again at any time to update.
 #   $env:SQIRIL_SOURCE = '<url|file>' install from this address or .tgz file instead of the latest GitHub release
 #   $env:SQIRIL_NO_START = '1'       install only, do not start it
+#   $env:SQIRIL_NO_AUTOSTART = '1'   do not start it when you log in (turn on later: sqiril-copilot autostart on)
 #   $env:SQIRIL_PRIVATE_NODE = '1'   always use the private Node.js
 
 function Install-SqirilCopilot {
@@ -132,6 +134,12 @@ function Install-SqirilCopilot {
     Step 'Starting it'
     Native { & $cmdPath start }
     if ($LASTEXITCODE -eq 0) {
+      if ($env:SQIRIL_NO_AUTOSTART -ne '1') {
+        Native { & $cmdPath autostart on *> $null }
+        if ($LASTEXITCODE -eq 0) { Say 'It will start by itself when you log in (turn off: sqiril-copilot autostart off).' }
+        else { Write-Host 'Could not set it to start at login. Try later:  sqiril-copilot autostart on' -ForegroundColor Yellow }
+        $global:LASTEXITCODE = 0
+      }
       Step 'Done'
       Say 'The control panel opens in your browser and walks you through adding the Chrome extension.'
     } else {

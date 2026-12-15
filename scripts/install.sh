@@ -9,13 +9,15 @@
 #      ~/.sqiril-copilot/node. Nothing is installed system-wide and no sudo is needed.
 #   2. Downloads the latest release from GitHub (about 1 MB) and installs it.
 #   3. Makes sure the `sqiril-copilot` command works in new terminals.
-#   4. Starts it (unless you set SQIRIL_NO_START=1).
+#   4. Starts it (unless you set SQIRIL_NO_START=1) and turns on start-at-login
+#      (unless you set SQIRIL_NO_AUTOSTART=1).
 #
 # Run it again at any time to update. `sh install.sh --uninstall` removes it (your data stays).
 #
 # Settings (environment variables):
 #   SQIRIL_SOURCE=<url|file>   install from this address or .tgz file instead of the latest GitHub release
 #   SQIRIL_NO_START=1          install only, do not start it
+#   SQIRIL_NO_AUTOSTART=1      do not start it when you log in (turn on later: sqiril-copilot autostart on)
 #   SQIRIL_PRIVATE_NODE=1      always use the private Node.js, even if a good one is installed
 
 # Everything runs inside main(), called on the last line, so a download cut short does nothing.
@@ -206,6 +208,13 @@ WRAP
   else
     step "Starting it"
     if "$CMD" start; then
+      if [ "${SQIRIL_NO_AUTOSTART:-}" != 1 ]; then
+        if "$CMD" autostart on >/dev/null 2>&1; then
+          say "It will start by itself when you log in (turn off: sqiril-copilot autostart off)."
+        else
+          warn "Could not set it to start at login. Try later:  sqiril-copilot autostart on"
+        fi
+      fi
       step "Done"
       say "The control panel opens in your browser and walks you through adding the Chrome extension."
     else
