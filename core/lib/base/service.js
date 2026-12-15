@@ -47,11 +47,31 @@ async function ask(port, token) {
 
 const portFree = async (port) => !(await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) }).then(() => true, () => false));
 
+/** A Sqiril Copilot of this user that holds the port without our pid file knowing (started in a terminal, by an older version, or the file was lost):
+ *  it proves who it is by answering /status for our token. Returns its pid, or 0 when the port is free or held by some other program. */
+export async function strayPid(port) {
+  try {
+    const { loadToken } = await import("../../server.js");
+    const s = await ask(port, loadToken());
+    return s && Number.isInteger(s.pid) && s.pid > 0 && s.pid !== process.pid ? s.pid : 0;
+  } catch { return 0; }
+}
+async function killPid(pid) {
+  try { process.kill(pid, "SIGTERM"); } catch { return; }
+  for (let i = 0; i < 40 && alive(pid); i++) await sleep(150);
+  if (alive(pid)) { try { process.kill(pid, "SIGKILL"); } catch {} await sleep(200); }
+}
+
 /** Starts the core detached, with its output in core.log. Resolves the port once it answers, or throws. */
 export async function startBackground(port, extraArgs = []) {
   const cur = running();
   if (cur) return { already: true, ...cur };
-  if (!(await portFree(port))) throw new Error(`Port ${port} is in use by another program (or a Sqiril Copilot started some other way). Stop it, or use --port.`);
+  if (!(await portFree(port))) {
+    // Never move to another port: if the one in the way is our own Sqiril Copilot, stop it and take its place. A different program is left alone.
+    const stray = await strayPid(port);
+    if (stray) { await killPid(stray); for (let i = 0; i < 20 && !(await portFree(port)); i++) await sleep(150); }
+    if (!(await portFree(port))) throw new Error(`Port ${port} is in use by another program, not by Sqiril Copilot. Close that program, or start on a different port with --port.`);
+  }
   fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
   trimLog();
   const out = fs.openSync(LOG_FILE, "a");
@@ -70,7 +90,7 @@ export async function startBackground(port, extraArgs = []) {
 }
 
 /** Stops the running core (and, when it runs as the login service, the service, so it is not started again). */
-export async function stop() {
+export async function stop(stopPort = 0) {
   if (process.platform === "linux" && systemd() && unitActive()) {
     try { execFileSync("systemctl", ["--user", "stop", UNIT], { stdio: "ignore" }); } catch {}
   }
@@ -78,7 +98,7 @@ export async function stop() {
     try { execFileSync("launchctl", ["bootout", `gui/${process.getuid()}/${LABEL}`], { stdio: "ignore" }); } catch {}
   }
   const cur = running();
-  if (!cur) return false;
+  if (!cur) { const stray = stopPort ? await strayPid(stopPort) : 0; if (!stray) return false; await killPid(stray); return true; }
   try { process.kill(cur.pid, "SIGTERM"); } catch {}
   for (let i = 0; i < 40 && alive(cur.pid); i++) await sleep(150);
   if (alive(cur.pid)) { try { process.kill(cur.pid, "SIGKILL"); } catch {} await sleep(200); }

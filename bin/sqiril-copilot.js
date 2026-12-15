@@ -125,7 +125,7 @@ const portArg = () => Number(process.env.SQIRIL_PORT || 17871);
 const tokenNow = async () => { try { return (await import("../core/server.js")).loadToken(); } catch { return ""; } };
 
 if (cmd === "stop") {
-  console.log((await svc.stop()) ? "Sqiril Copilot stopped." : "Sqiril Copilot is not running in the background.");
+  console.log((await svc.stop(portArg())) ? "Sqiril Copilot stopped." : "Sqiril Copilot is not running in the background.");
   if (svc.autostartState().startsWith("on")) console.log("It still starts when you log in (sqiril-copilot autostart off to change that).");
   process.exit(0);
 }
@@ -199,7 +199,7 @@ if (cmd === "start" || cmd === "restart") {
   try {
     if (cmd === "restart") {
       if (svc.restartService()) { for (let i = 0; i < 40 && !svc.running(); i++) await new Promise((r) => setTimeout(r, 250)); }
-      else { await svc.stop(); await svc.startBackground(port); }
+      else { await svc.stop(port); await svc.startBackground(port); }
     }
     const r = cmd === "restart" ? (svc.running() || await svc.startBackground(port)) : await svc.startBackground(port);
     console.log(`Sqiril Copilot ${pkg.version} is ${r.already ? "already running" : cmd === "restart" ? "restarted" : "running"} in the background
