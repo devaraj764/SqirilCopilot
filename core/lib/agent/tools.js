@@ -10,6 +10,7 @@ import * as kb from '../brain/knowledge.js';
 import * as mem from '../brain/memory.js';
 import * as siteKnowledge from '../sites/site-packs.js';
 import * as flowrun from '../sites/flowrun.js';
+import { compileFlow, MAX_RUN } from '../sites/flow-exec.js';
 import * as connectors from '../sites/connectors.js';
 import * as apiDiscovery from './api-discovery.js';
 import * as permissions from '../safety/permissions.js';
@@ -63,6 +64,7 @@ export const TOOLS = [
   { name: 'save_document', description: "Save a text file or document you created (a report, summary, notes, CSV, markdown, code...) to the user's knowledge base so they can find, view and download it later. Use whenever you produce something the user may want to keep.", input_schema: { type: 'object', properties: { filename: { type: 'string', description: 'e.g. flight-options.md' }, content: { type: 'string', description: 'The full text of the file' } }, required: ['filename', 'content'] } },
   ...FILE_TOOLS,
   { name: 'screenshot', description: "Take a screenshot (PNG) and save it to the user's Pictures/Sqiril Copilot folder. Returns the file path. With no target it captures the visible page. To capture just one part, give ONE target: id (an element number from the snapshot), selector (a CSS selector), text (the part of the page containing this text, e.g. a heading or a paragraph), or rect (x, y, width, height in pixels of the visible area). Use it when the user asks for screenshots, or as evidence in a test report or article. In a saved markdown document, reference the image as ![description](file-url) using the file URL the tool returns.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Short file name hint, e.g. "pricing-table"' }, id: { type: 'integer' }, selector: { type: 'string' }, text: { type: 'string' }, rect: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['x', 'y', 'width', 'height'] }, padding: { type: 'integer', description: 'Extra pixels around an element (default 8)' } } } },
+  { name: 'run_flow', description: "Run a saved flow's plain steps by itself, without a model turn per step. It understands: Click \"Name\", Type {input} into \"Field\" [and press Enter], Go to <address>, Press Enter, Scroll up/down, Wait N seconds. \"Wait until...\" lines are skipped (click and type already look for their element). It stops at the first step that needs a decision or a check (an \"if\", \"check that\", \"find the...\"), that posts, sends, buys or deletes (you ask the user first with confirm_with_user, then do that step yourself), or that fails, and tells you which flow step to carry on from. Every step goes through the same safety checks and approvals as do_steps. Give the flow's name (from <site_knowledge>) and its inputs, for example {\"name\":\"send-greeting-email\",\"inputs\":{\"recipient\":\"a@b.com\",\"subject\":\"Hi\",\"message_body\":\"Hello\"}}. Use it instead of read_flow plus do_steps when a flow fits the request; afterwards check the page against the flow's \"Done when\" lines.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Flow name from the list' }, inputs: { type: 'object', description: 'A value for each {placeholder} the flow has, by name', additionalProperties: { type: 'string' } } }, required: ['name'] } },
   { name: 'read_flow', description: "Read a step-by-step flow from what Sqiril knows about this site (listed in <site_knowledge>). Call it before doing a task a flow describes.", input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Flow name from the list' } }, required: ['name'] } },
   { name: 'read_tabs', description: "Read the text of every open tab at once (about 2,500 characters each, up to 12 tabs; private, Sqiril and sleeping tabs are skipped). Use it when the user asks about several tabs, wants a comparison across tabs, or says 'my tabs' / 'all tabs'. For one page, use snapshot instead.", input_schema: { type: 'object', properties: {} } },
   { name: 'schedule_task', description: "Set up, list or cancel a repeating REMINDER for the user (e.g. 'remind me to check this page daily'). It does not run anything by itself: Sqiril notifies the user when it is due and they start it with one click. Say so if they expect it to run automatically. Use action 'add' (goal = a full, self-contained instruction including the URL; every = hourly | daily | weekly), 'list', or 'remove' (id). Ask first if the user did not say how often.", input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'list', 'remove'] }, goal: { type: 'string' }, every: { type: 'string', enum: ['hourly', 'daily', 'weekly'] }, id: { type: 'string' } }, required: ['action'] } },
@@ -144,8 +146,8 @@ const BATCHABLE = new Set(['navigate', 'click', 'type', 'press_key', 'select_opt
 // Loop guard. A site that is hard to work with (a canvas app, a page that ignores the clicks, a layout that keeps shifting) makes the
 // AI repeat itself for minutes. After the same action fails or changes nothing twice it is told to stop and ask the user; a third
 // try is refused. Many looks in a row without an action get a nudge too. It never ends the task: the AI decides what to do next.
-const DID = new Set(['click', 'type', 'press_key', 'select_option', 'fill_form', 'click_at', 'type_keys', 'do_steps']);
-const CHECKED = new Set(['click', 'type', 'select_option', 'fill_form', 'do_steps']); // their result shows the page, so an identical one means nothing changed (keys and canvas clicks can legitimately repeat)
+const DID = new Set(['click', 'type', 'press_key', 'select_option', 'fill_form', 'click_at', 'type_keys', 'do_steps', 'run_flow']);
+const CHECKED = new Set(['click', 'type', 'select_option', 'fill_form', 'do_steps', 'run_flow']); // their result shows the page, so an identical one means nothing changed (keys and canvas clicks can legitimately repeat)
 const LOOK = new Set(['snapshot', 'screenshot', 'read_sheet', 'copy_selection', 'wait']);
 const STUCK_ASK = `Stop repeating it. Look at the page once in a different way (screenshot, or another element). If that shows no way forward, tell the user in one line what is not working and call ask_user with short options: "I'll do this step, then you continue", "Try another way", "Stop".`;
 // Looks and other calls (screenshot, navigate, scroll...) are neutral: a screenshot between two failed tries must not reset the count.
@@ -274,6 +276,35 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
     }
     case 'read_knowledge': { const e = kb.get(i.id); if (!e) throw new Error(`No entry #${i.id}`); return `<knowledge>\n${defang(e.title)}${e.url ? ' (' + defang(e.url) + ')' : ''}\n\n${defang(e.content.slice(0, 12000))}\n</knowledge>`; }
     case 'read_flow': return siteKnowledge.readFlow(page.wc.getURL(), i.name);
+    case 'run_flow': {
+      const fl = siteKnowledge.flowForRun(page.wc.getURL(), i.name);
+      if (fl.needsModel) return `Flow "${fl.name}" was not run: ${fl.needsModel}.`;
+      const given = i.inputs && typeof i.inputs === 'object' && !Array.isArray(i.inputs) ? i.inputs : {};
+      const lacking = (fl.inputs || []).filter((k) => given[k] == null || String(given[k]) === '');
+      if (lacking.length) return `Flow "${fl.name}" was not run: it needs ${lacking.map((k) => `{${k}}`).join(', ')}. Ask the user or work it out from the request, then call run_flow again with inputs.`;
+      const c = compileFlow(fl.body, given, MAX_RUN - 1, { hold: siteKnowledge.isActionStep }); // one place is kept for the start address; steps that post, send, buy or delete stay with the model, which asks the user first
+      const withValues = (line) => line.replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k) => (given[k] != null ? String(given[k]) : all)); // the lines handed back show the real values
+      let here = ''; try { const u = new URL(page.wc.getURL()); here = u.origin + u.pathname; } catch { /* no page */ }
+      let go = null;
+      if (c.start) { try { const t = new URL(c.start); if (t.origin + t.pathname !== here) go = { tool: 'navigate', url: c.start }; } catch { /* not an address */ } }
+      const steps = go ? [go, ...c.steps] : c.steps;
+      const first = c.stop ? c.stop.n : c.total + 1;
+      if (!c.steps.length) return `Flow "${fl.name}" has no step I can run on my own${c.stop ? ` (step ${c.stop.n}: ${c.stop.why})` : ' (it is written as prose)'}. Read it with read_flow and follow it yourself.`;
+      const r = String(await runToolOuter('do_steps', { steps }, { page, confirm, noSnap: true }));
+      const off = go ? 1 : 0, flowLine = (k) => c.lines[k - 1 - off];
+      const bad = /Stopped at step (\d+)/.exec(r) || /Stopped before step (\d+)/.exec(r);
+      let note;
+      if (bad) {
+        const at = Number(bad[1]), fline = at - off >= 1 ? flowLine(at) : null;
+        note = `Flow "${fl.name}" stopped${fline ? ` at flow step ${fline}` : ' before its first step'}. Carry on from there yourself: read_flow has the full text and the "Done when" lines. If the page no longer matches the step, adapt, and report it with flow_report.`;
+      } else if (c.stop) {
+        note = `Flow "${fl.name}": flow steps 1-${c.lines.at(-1) ?? 0} ran. Flow step ${c.stop.n} is yours (${c.stop.why}). The steps from there:\n${c.rest.map(withValues).join('\n')}\nDo them with do_steps or the single tools; read_flow has the full text and the "Done when" lines.`;
+      } else {
+        note = `Flow "${fl.name}": all ${c.total} steps ran${c.tail.length ? `, but check that this came true: ${c.tail.map(withValues).join(' ')}` : ''}. ${fl.hasDoneWhen ? 'Check the page below against the flow\'s "Done when" lines' : 'Check on the page below that the job is really done'} before telling the user it is done. If it is not, call flow_report (outcome failed, cause flow when the steps no longer fit the page).`;
+      }
+      out = `${r}\n${note}`;
+      break;
+    }
     case 'read_tabs': {
       const all = await page.browser.readTabs(2500);
       if (!all.length) return 'No readable tabs are open.';
