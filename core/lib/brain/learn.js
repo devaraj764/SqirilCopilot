@@ -13,6 +13,7 @@ import * as kb from './knowledge.js';
 import * as mem from './memory.js';
 import { addTip, hostKey, takeWanted, siteFlows, saveLearnedFlow, checkLearnedFlow, proposedFlowText, flowDir, recordFlowRuns, demoteFlowRuns, learnShortcuts } from '../sites/site-packs.js';
 import * as health from '../sites/flow-health.js';
+import { RUNNABLE_STYLE } from '../sites/flow-exec.js';
 import { unfit } from './repeats.js';
 
 const SECRET = /(\b(?:\d[ -]?){13,19}\b|sk-[a-z0-9_-]{16,}|password|passcode|\bpin\b|api[ _-]?key|secret|token|cvv|ssn|social security)/i;
@@ -167,7 +168,7 @@ Repeatable: the kind of task someone does again with different values (search fo
 
 How to write it:
 - "inputs": the values that change from run to run (e.g. query, product, date). Use them in steps as {query}. Never put the user's actual values, names or personal data in the flow.
-- "steps": 2 to 12 short steps, by visible labels ("Click the search box at the top", "Type {query} and press Enter", "Wait until the results list appears"). Keep only the steps that did the job; drop detours and mistakes. Say what to expect after key steps.
+- "steps": 2 to 12 short steps, by visible labels. ${RUNNABLE_STYLE} Keep only the steps that did the job; drop detours and mistakes. Say what to expect after key steps.
 - Quote ("...") only labels that appear in the steps it took. No element numbers, CSS selectors, terminal commands or links (other than the site's home page).
 - Never steps that type a password or code, and no email addresses, phone numbers, order or account numbers.
 - If one of the site's existing flows already does this task, set "replaces" to its name: for a (learned) flow, write the improved version; for any other flow, set repeatable to false.
@@ -231,6 +232,7 @@ Rules:
 - "fails_at": the number of the first flow step that did not match the page (0 if you cannot tell).
 - "note": one sentence, under 160 characters, on what the page really looks like now. No personal data, no links.
 - Change as little as possible: keep every step that still looks right as it is. Only fix, reorder or remove the failing step(s).
+- Write every step you change in the form code can run: ${RUNNABLE_STYLE}
 - Same rules as for writing a flow: 2 to 12 short steps, inputs as {name}, quote only labels that appear in the steps it took or in the flow above, no passwords, no numbers, no links, no terminal commands.
 - If the run gives no clue how to fix it (the page was down, the user needed to sign in, the site changed in a way the steps cannot show), reply {"patch":false,"note":"..."}.
 

@@ -54,7 +54,7 @@ to the live address from site.json; tests themselves are not published. The user
 - Look: \`console_log\`, \`network_log\`, \`storage\`, \`screenshot\`.
 - Tests: \`test_draft\` (turns what you just did into test markdown), \`test_save\`, \`test_run\` (no AI; PASS/FAIL per step),
   \`test_list\`, \`test_show\`, \`flow_save\`, \`flow_from_test\`, \`project_check\`, \`site_publish\`.
-- If a \`<site_knowledge>\` block appears in a snapshot, read the flow it lists (\`read_flow\`) before doing that task.
+- If a \`<site_knowledge>\` block appears in a snapshot, run the flow it lists with \`run_flow\` (its name and inputs): plain steps run at once, and it says where to carry on when a step needs a decision. Use \`read_flow\` when \`run_flow\` cannot run it.
 - \`ask_user_to_record\`: when you cannot work out a widget, ask the user to do it once.
 
 ## Writing a test

@@ -262,12 +262,19 @@ export class PageTools {
   }
 
   async closeTab(index) {
-    if (!this.browser.closeTab(index)) throw new Error(`Cannot close tab ${index}`);
+    if (!(await this.browser.closeTab(index))) throw new Error(`Cannot close tab ${index}`);
     return `Closed tab ${index}`;
   }
 
   listTabs() {
     return this.browser.listTabs().map((t, i) => `${t.active ? '*' : ' '}${i}: ${t.title || '(untitled)'} - ${t.url}`).join('\n');
+  }
+
+  // Is the page still loading? With Chrome the loading flag is a cached copy that only changes when it is read again; without reading it,
+  // a navigation within the tab looked "loading" until the cap (10-15 s) every time. Reading it costs one quick call.
+  async stillLoading() {
+    try { await this.wc.refreshState?.(); } catch { /* keep the cached value */ }
+    return this.wc.isLoading();
   }
 
   // Wait for the page to finish loading, then for it to stop changing (apps that draw after load, such as mail or dashboards).
@@ -276,7 +283,7 @@ export class PageTools {
   async untilReady(max = 10000) {
     const t0 = Date.now();
     await sleep(150);
-    while (this.wc.isLoading() && Date.now() - t0 < max) await sleep(150);
+    while (await this.stillLoading() && Date.now() - t0 < max) await sleep(150);
     const left = Math.max(500, max - (Date.now() - t0));
     const r = await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
       let last = Date.now(); const t0 = Date.now();
@@ -298,7 +305,7 @@ export class PageTools {
   async waitForLoad(timeout = 15000) {
     const start = Date.now();
     await sleep(120);
-    while (this.wc.isLoading() && Date.now() - start < timeout) await sleep(150);
+    while (await this.stillLoading() && Date.now() - start < timeout) await sleep(150);
     await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
       let t; const done = () => { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res(); };
       // An action's effect often starts a moment late (a chat opening, a list loading): wait longer for the first change,
@@ -719,7 +726,7 @@ export class PageTools {
   async wait(ms) {
     const max = Math.max(0, Math.min(Number(ms) || 0, 10000)), t0 = Date.now();
     await sleep(Math.min(300, max));
-    while (this.wc.isLoading() && Date.now() - t0 < max) await sleep(150);
+    while (await this.stillLoading() && Date.now() - t0 < max) await sleep(150);
     const left = max - (Date.now() - t0);
     let settled = false;
     if (left > 400) {
