@@ -572,6 +572,22 @@ export function takeWanted(host) {
 }
 
 /**
+ * Same word for matching a request to a flow: equal, equal after dropping an ending (plurals, "sending" for "send", "composes" for "compose"),
+ * or a one-letter slip ("messsage"). Not just the same first four letters: that made "postgres" count as "post" and offered a flow that
+ * posts on X for a request to search X.
+ */
+const stem = (w) => w.replace(/(ing|ed|es|s|er)$/, '').replace(/e$/, '');
+export const sameWord = (x, y) => {
+  if (x === y) return true;
+  if (x.length < 4 || y.length < 4) return false;
+  if (stem(x) === stem(y)) return true;
+  if (Math.min(x.length, y.length) < 6 || Math.abs(x.length - y.length) > 1 || x[0] !== y[0]) return false; // a slip in a short word ("cart"/"card") is another word
+  let i = 0; while (i < x.length && x[i] === y[i]) i++;
+  let j = 0; while (j < x.length - i && j < y.length - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++;
+  return Math.max(x.length, y.length) - i - j <= 1; // one letter added, dropped or changed
+};
+
+/**
  * /find-flow: rank flows by how well they fit a description of the task. Looks at this site first (your pack, then what the site
  * publishes), and when nothing fits, at the flows of your packs for other sites. Returns { host, here: [], other: [] } with
  * { name, description, inputs, kind: 'mine' | 'new' | 'other', host, enabled, score }.
@@ -582,13 +598,14 @@ export function findFlows(url, text) {
   const score = (f) => {
     const w = [...flowWords(`${f.name.replace(/-/g, ' ')} ${f.description} ${f.name.replace(/-/g, ' ')}`)];
     if (!w.length) return 0;
-    // Same word, or the same start (typos like "messsage", plurals, "sending" for "send").
-    const same = (x, y) => x === y || (x.length >= 4 && y.length >= 4 && (y.startsWith(x.slice(0, 4)) || x.startsWith(y.slice(0, 4))));
+    const same = sameWord;
     const hit = q.filter((x) => w.some((y) => same(x, y))).length;
     // A long request ("open whatsapp and send a message to myself, say good morning") must not drown a short flow name: also score by how much of the flow's own name the request covers.
-    const nm = [...flowWords(f.name.replace(/-/g, ' '))];
-    const named = nm.length ? nm.filter((y) => q.some((x) => same(x, y))).length / nm.length : 0;
-    return Math.max(hit / q.length, named >= 0.67 ? named * 0.8 : 0);
+    // The name is a deliberate verb-noun ("search-posts-by-tab"), so here "search" and "tab" count: only plain stop words are left out.
+    const nm = [...new Set(wordsIn(f.name.replace(/-/g, ' ')).filter((y) => !STOP_WORDS.has(y)))];
+    const qa = [...new Set(wordsIn(text).filter((x) => !STOP_WORDS.has(x)))];
+    const named = nm.length ? nm.filter((y) => qa.some((x) => same(x, y))).length / nm.length : 0;
+    return Math.max(hit / q.length, named >= 0.66 ? named * 0.8 : 0); // two of a three-word name is enough
   };
   const rank = (list) => list.map((f) => ({ ...f, score: score(f) })).filter((f) => f.score >= 0.34).sort((a, b) => b.score - a.score).slice(0, 5);
   const here = isPackUrl(url) ? flowsForUrl(url) : { host: '', mine: [], available: [] };
@@ -676,6 +693,7 @@ export function siteFlows(host) {
 }
 
 const LEARNED_STEPS = [2, 12];
+const STOP_WORDS = new Set('and the for with from into then its your are not you this that please can could would'.split(' '));
 const UI_WORDS = new Set('and the a an then press enter into in on at to of for with box field button tab menu page list results search top bottom left right first next it its your from by click type select choose open wait until appears appear check confirm show shown make sure is are be'.split(' '));
 const labelsOf = (text) => [...String(text || '').matchAll(/["“]([^"”\n]{1,80})["”]/g)].map((m) => m[1].trim()).filter((x) => x && !/^\{[a-z0-9_]+\}$/i.test(x));
 const lc = (s) => String(s || '').toLowerCase();

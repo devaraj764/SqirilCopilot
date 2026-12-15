@@ -98,7 +98,10 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
       }
       flowHere = !best.host || page.hostOf(url) === best.host;
       const at = best.host ? `https://${best.host}/` : url;
-      flow = `\n\nThis saved flow fits the request, already read for you (no need to call read_flow; ${!flowHere ? `the site is ${best.host}: switch to its tab if one is open, otherwise navigate there` : 'it is for this site'}):\n${siteKnowledge.readFlow(at, best.name)}`;
+      const keys = (Array.isArray(best.inputs) ? best.inputs : String(best.inputs || '').split(/[,\s]+/)).map((k) => String(k).replace(/[^\w-]/g, '')).filter(Boolean);
+      // The text is here so the AI knows the whole flow, but the plain steps should run in code: that is the point of run_flow, and without this line the AI just does them one tool call at a time.
+      const how = `\n\nRun it with run_flow first: {"name":"${best.name}","inputs":{${keys.map((k) => `"${k}":"<value from the request>"`).join(',')}}}. Its plain steps (going to a page, clicks, typing) run at once in code, and it tells you which step to carry on from; then do the rest yourself.`;
+      flow = `\n\nThis saved flow fits the request, already read for you (no need to call read_flow; ${!flowHere ? `the site is ${best.host}: switch to its tab if one is open, otherwise navigate there` : 'it is for this site'}):\n${siteKnowledge.readFlow(at, best.name)}${how}`;
       flowMeta = { name: best.name, host: best.host || host, keys: (Array.isArray(best.inputs) ? best.inputs : String(best.inputs || '').split(/[,\s]+/)).map((k) => String(k).replace(/[^\w-]/g, '')).filter(Boolean) };
     }
   } catch (e) { dbg(`[flow] lookup failed: ${e.message}`); }
