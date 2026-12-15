@@ -7,6 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { TOOLS, runTool, actionLabel } from './tools.js';
+import { timed } from '../base/timing.js';
 import { TEST_TOOLS, runTestTool, isTestTool } from '../testing/webtest.js';
 import * as project from '../sites/project.js';
 import * as webProjects from '../sites/web-projects.js';
@@ -37,6 +38,7 @@ const sameSecret = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffe
 export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev = false, deny = [], port: wantPort = 0, token = crypto.randomBytes(24).toString('hex') }) {
   const mcpTools = toolList(dev, { quit: !!onQuit, show: !!onShow, deny });
   let port = 0;
+  const timing = { lastEnd: 0 }; // for timing.js: when the previous tool call ended
 
   const httpServer = http.createServer(async (req, res) => {
     const fail = (code) => { if (!res.headersSent) res.writeHead(code).end(); };
@@ -66,7 +68,7 @@ export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev 
         }
         emit('action', actionLabel(params.name, args));
         try {
-          const text = isTestTool(params.name) ? await runTestTool(params.name, args, page) : await runTool(params.name, args, { page, confirm, emit });
+          const text = await timed(timing, params.name, () => isTestTool(params.name) ? runTestTool(params.name, args, page) : runTool(params.name, args, { page, confirm, emit }));
           return { content: [{ type: 'text', text }] };
         } catch (e) {
           return { isError: true, content: [{ type: 'text', text: String(e.message || e) }] };
