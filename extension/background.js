@@ -111,6 +111,7 @@ const attached = new Set();
 // Chrome shows its "started debugging this browser" bar on a tab for as long as we are attached. So only stay attached while
 // the copilot is working: the core releases when a task ends, and a tab nobody has used for a while is let go too.
 const lastUse = new Map();
+const inflight = new Map(); // tabId -> commands still running; the idle timer must not detach under them
 async function release(tabId) {
   const ids = tabId == null ? [...attached] : [tabId];
   for (const id of ids) { attached.delete(id); lastUse.delete(id); await chrome.debugger.detach({ tabId: id }).catch(() => {}); }
@@ -124,14 +125,26 @@ async function cdp(tabId, method, params, sessionId) {
   await requireAllowed(tabId);
   if (runActive && !usedInRun.has(tabId)) { usedInRun.add(tabId); overlay(tabId, runState); mark(tabId, true); }
   lastUse.set(tabId, Date.now());
-  setTimeout(() => { if (attached.has(tabId) && Date.now() - (lastUse.get(tabId) || 0) >= 14000) release(tabId); }, 15000);
+  setTimeout(() => { if (attached.has(tabId) && !inflight.get(tabId) && Date.now() - (lastUse.get(tabId) || 0) >= 14000) release(tabId); }, 15000);
   if (!attached.has(tabId)) {
     await chrome.debugger.attach({ tabId }, "1.3");
     attached.add(tabId);
     // Listen to the page's console, requests and navigations so the copilot can read them (console_log, network_log).
     for (const d of ["Runtime.enable", "Network.enable", "Log.enable", "Page.enable"]) await chrome.debugger.sendCommand({ tabId }, d).catch(() => {});
   }
-  return chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params || {});
+  // A tab in the background is not painted, so a screenshot of it hangs for 15 s and then fails ("Detached"). Focus emulation
+  // makes Chrome render it anyway, without bringing it to the front or taking focus from you.
+  if (method === "Page.captureScreenshot" && !sessionId) {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (t && !t.active) await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  }
+  inflight.set(tabId, (inflight.get(tabId) || 0) + 1);
+  try {
+    return await chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params || {});
+  } finally {
+    inflight.set(tabId, (inflight.get(tabId) || 1) - 1);
+    lastUse.set(tabId, Date.now());
+  }
 }
 // A few debugger events the core needs: the file chooser a page opens, and frames that get their own session (for uploads).
 const FORWARD = new Set(["Page.fileChooserOpened", "Target.attachedToTarget", "Target.detachedFromTarget", "Fetch.requestPaused"]);
@@ -277,6 +290,7 @@ const methods = {
   },
 };
 
+let retryMs = 1000;
 async function connect() {
   if (ws && ws.readyState <= 1) return;
   const { token, port } = await chrome.storage.local.get(["token", "port"]);
@@ -284,6 +298,7 @@ async function connect() {
   if (Number.isInteger(port) && port > 1023) PORT = port;
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ext?token=${encodeURIComponent(token)}`);
   ws.onopen = () => {
+    retryMs = 1000;
     clearInterval(pingTimer);
     pingTimer = setInterval(() => ws?.readyState === 1 && ws.send(JSON.stringify({ type: "ping" })), 20000);
     chrome.storage.session.set({ connected: true, lastError: "" });
@@ -304,6 +319,8 @@ async function connect() {
   ws.onclose = (e) => {
     clearInterval(pingTimer);
     ws = null;
+    // Retry quickly with a growing pause (1 s up to 10 s); the 30 s alarm below stays as the backstop. A wrong token is not retried.
+    if (e.code !== 4001) { setTimeout(connect, retryMs); retryMs = Math.min(retryMs * 2, 10000); }
     chrome.storage.session.set({
       connected: false,
       lastError: e.code === 4001 ? "The token does not match the Sqiril app. Copy it again from the control panel."

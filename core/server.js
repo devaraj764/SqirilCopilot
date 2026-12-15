@@ -149,16 +149,25 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
   const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
   const broadcast = (msg) => uis.forEach((u) => send(u, msg));
   const status = () => ({ type: "status", extension: !!ext });
+  // The extension drops for a moment when the core restarts or Chrome wakes its worker. Calls wait a short while for it to come back instead of failing at once.
+  const extWaiters = new Set();
+  const waitForExt = (ms = 8000) => ext ? Promise.resolve(true) : new Promise((res) => {
+    const w = () => { clearTimeout(t); extWaiters.delete(w); res(true); };
+    const t = setTimeout(() => { extWaiters.delete(w); res(false); }, ms);
+    extWaiters.add(w);
+  });
 
   // Calls from inside the core (the agent's page tools) to the extension.
-  const callExt = (method, params = {}, ms = 30000) =>
-    new Promise((resolve, reject) => {
-      if (!ext) return reject(new Error("Chrome extension is not connected"));
+  const callExt = async (method, params = {}, ms = 30000) => {
+    if (!(await waitForExt())) throw new Error("Chrome extension is not connected (waited 8 s for it to reconnect)");
+    return new Promise((resolve, reject) => {
+      if (!ext) return reject(new Error("Chrome extension disconnected"));
       const id = ++seq;
       const timer = setTimeout(() => { pending.delete(id); reject(new Error("timed out")); }, ms);
       pending.set(id, { resolve, reject, timer });
       send(ext, { id, method, params });
     });
+  };
   const runner = createRunner({ callExt, broadcast });
   const push = (ch, data) => broadcast({ type: "push", ch, data });
   // The MCP endpoint for outside agents (Claude Code, Codex...): off until the user turns it on. Same secret as the pairing token.
@@ -220,21 +229,24 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
             return;
           }
           if (m.type !== "cmd" || typeof m.method !== "string") return;
-          if (!ext) return send(ws, { type: "result", id: m.id, error: "Chrome extension is not connected" });
-          const id = ++seq;
-          const timer = setTimeout(() => {
-            pending.delete(id);
-            send(ws, { type: "result", id: m.id, error: "timed out" });
-          }, 30000);
-          pending.set(id, { ws, uiId: m.id, timer });
-          log(`> ${m.method} ${JSON.stringify(m.params || {}).slice(0, 120)}`);
-          send(ext, { id, method: m.method, params: m.params || {} });
+          waitForExt().then((ok) => {
+            if (!ok || !ext) return send(ws, { type: "result", id: m.id, error: "Chrome extension is not connected (waited 8 s for it to reconnect)" });
+            const id = ++seq;
+            const timer = setTimeout(() => {
+              pending.delete(id);
+              send(ws, { type: "result", id: m.id, error: "timed out" });
+            }, 30000);
+            pending.set(id, { ws, uiId: m.id, timer });
+            log(`> ${m.method} ${JSON.stringify(m.params || {}).slice(0, 120)}`);
+            send(ext, { id, method: m.method, params: m.params || {} });
+          });
         });
         ws.on("close", () => uis.delete(ws));
       } else {
         ext?.close();
         ext = ws;
         log("extension connected");
+        extWaiters.forEach((w) => w());
         broadcast(status());
         ws.on("message", (raw) => {
           let m;
