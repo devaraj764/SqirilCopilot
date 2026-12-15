@@ -323,6 +323,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:flowCreate": (target, d) => { try { const r = { ok: true, ...siteKnowledge.createFlow(String(target), d || {}) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
     "flows:add": (url, name) => { try { const r = { ok: true, ...siteKnowledge.addPublishedFlow(String(url), String(name)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
     // What the chat shows for the page you are on: the pack name and its flows with their commands
+    "nav:rule": async (url) => (await import("./lib/safety/platform-rules.js")).ruleForUrl(String(url || "")),
     "nav:pack": (url) => { try { const p = siteKnowledge.forUrl(String(url || "")); if (!p) return null; const list = p.flows.filter((f) => f.status !== "broken" && siteKnowledge.flowShownOn(f, url)).map((f) => ({ command: f.command || "", flow: f.name, description: f.description || "", asks: f.asks || [] })); return { name: p.name, flows: list.length, list, commands: list.filter((f) => f.command) }; } catch { return null; } },
     // Web testing: local web projects and what their .sqiril folders hold
     "web:list": () => { const extra = []; try { for (const x of siteKnowledge.list()) for (const p of x.projects || []) extra.push(p); } catch { /* none */ } return webProjects.list(extra); },

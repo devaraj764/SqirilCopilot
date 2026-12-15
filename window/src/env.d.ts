@@ -34,6 +34,7 @@ export interface PublicSettings {
   autoUpdate: boolean
   problemAlerts?: boolean
   siteGuides?: boolean
+  checkSiteRules?: boolean
 }
 export interface KbEntry { id: number; kind: 'page' | 'skill' | 'doc' | 'data' | 'episode'; title: string; url: string; preview: string; size: number; created: number; source: string; use_count: number; last_used: number; shelved?: number }
 export type EntityType = 'person' | 'organization' | 'place' | 'site' | 'project' | 'product' | 'topic' | 'thing'

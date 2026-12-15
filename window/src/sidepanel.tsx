@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { ChatPanel } from "@/components/chat-panel"
 import { Pairing } from "@/components/pairing"
 import { UpdateBanner } from "@/components/update-banner"
+import { SiteNotice } from "@/components/site-notice"
 import type { NavInfo, PublicSettings } from "@/env"
 
 // Chrome's side panel: the chat. Everything else lives in the control panel.
@@ -44,6 +45,7 @@ function SidePanel() {
     <div className="flex h-screen flex-col">
       {!conn.ext && <div className="bg-muted px-3 py-1 text-[11px] text-muted-foreground">Chrome bridge is reconnecting. The agent cannot use tabs until it is back.</div>}
       <UpdateBanner compact ready={conn.core} />
+      <SiteNotice url={url} ready={conn.core} />
       <ChatPanel pack={pack} url={url} provider={settings?.provider} models={settings?.models} />
     </div>
   )

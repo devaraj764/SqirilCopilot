@@ -24,6 +24,9 @@ import { FILE_TOOLS, runFileTool, resetFiles } from './file-tools.js';
 import { uploadFile } from '../browser/upload.js';
 import { killTree } from '../base/bin.js';
 import { riskOf, secretField, defang } from '../safety/action-guard.js';
+import { ruleForUrl } from '../safety/platform-rules.js';
+import * as siteTerms from '../safety/site-terms.js';
+import * as settings from '../base/settings.js';
 
 export const shotsDir = () => path.join(app.getPath('pictures'), 'Sqiril Copilot');
 
@@ -120,7 +123,7 @@ const notes = [];
 export const pushNote = (t) => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push(x); };
 let apiLooks = 0;
 const trail = []; // the last few calls, for the loop guard below
-export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; stopped = false; paused = false; }; // also the start of a run
+export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; warned.clear(); stopped = false; paused = false; }; // also the start of a run
 // Stop was pressed: the agent is being shut down, but a tool it already started (a batch of steps) must not carry on clicking.
 let stopped = false;
 // Pause: the next tool call waits (a step already under way finishes) until the user resumes or presses Stop.
@@ -202,7 +205,30 @@ let approvedUntil = 0;
 const SITE_WINDOW_MS = 5 * 60 * 1000;
 const SITE_WINDOW_MAX_MS = 30 * 60 * 1000; // a long run (a list of replies) keeps the approval open while it works, up to this long in all
 let approvedSite = { host: '', until: 0, cap: 0 };
-async function guardAction(name, i, page, confirm) {
+// Sites whose rules limit automation: say so once per task per site (a status line in the work log), and in the approval text for risky actions there.
+const warned = new Set();
+async function platformHeadsUp(page, emit) {
+  try {
+    const url = page.wc.getURL(), host = new URL(url).hostname;
+    const rule = ruleForUrl(url);
+    const key = host.replace(/^www\./, '');
+    if (rule) {
+      if (emit && !warned.has(key)) { warned.add(key); emit('status', `Heads-up: ${rule.note}${rule.url ? ` (${rule.url})` : ''}`); }
+      return rule;
+    }
+    // Any other site: look at its robots.txt and Terms once (in the background, so the task does not wait), then say what it says about automation.
+    if (settings.load().checkSiteRules === false || !/^https:/i.test(url)) return null;
+    const seen = siteTerms.peek(key);
+    if (!warned.has(key)) {
+      warned.add(key);
+      const say = (r) => { const s = r?.signals?.[0]; if (s && emit) emit('status', `Heads-up: this site's own rules may limit automation. ${s.kind === 'terms' ? `Its terms say: "${s.text}"` : s.text} (${s.url}) Sqiril found this automatically, so read it yourself before doing anything in bulk.`); };
+      if (seen) say(seen); else siteTerms.check(key, page.wc).then(say).catch(() => {});
+    }
+    const s = seen?.signals?.[0];
+    return s ? { name: key, note: `this site's own rules may limit automation (${s.kind === 'terms' ? `"${s.text.slice(0, 160)}"` : s.text})`, url: s.url } : null;
+  } catch { return null; }
+}
+async function guardAction(name, i, page, confirm, emit) {
   const ask = async (info, how) => {
     const r = riskOf(info, how);
     if (!r) return '';
@@ -211,7 +237,8 @@ async function guardAction(name, i, page, confirm) {
     if (!permissions.isStrict(kind) && host && approvedSite.host === permissions.scopeOf('confirm', host) && Date.now() < approvedSite.until) { approvedSite.until = Math.min(Date.now() + SITE_WINDOW_MS, approvedSite.cap); return ''; }
     if (Date.now() < approvedUntil) { approvedUntil = 0; return ''; }
     if (!permissions.allowedHow(kind, host)) await page.focusTab?.(); // a saved permission answers without interrupting the user
-    const ok = await confirm(`This looks like it will ${r.what}: "${r.label}" on ${host || 'this page'}. Allow it?`, { perm: { kind, scope: host } });
+    const rule = await platformHeadsUp(page, emit);
+    const ok = await confirm(`This looks like it will ${r.what}: "${r.label}" on ${host || 'this page'}.${rule ? ` Heads-up: ${rule.note}` : ''} Allow it?`, { perm: { kind, scope: host } });
     return ok ? '' : `denied: the user did not approve "${r.label}". Do not do it another way; tell the user it was not done.`;
   };
   const enter = (keys) => /(^|[\s+])(enter|return)(\s|$)/i.test(String(keys || '')); // "Enter", "Down Enter", "Ctrl+Enter"
@@ -233,7 +260,7 @@ async function guardAction(name, i, page, confirm) {
 
 async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
   let out;
-  if (page?.targetInfo) { const denied = await guardAction(name, i, page, confirm); if (denied) return denied; }
+  if (page?.targetInfo) { await platformHeadsUp(page, emit); const denied = await guardAction(name, i, page, confirm, emit); if (denied) return denied; }
   switch (name) {
     case 'remember': { const id = mem.remember({ text: i.text, relation: i.relation, object: i.object, objectType: i.object_type, keywords: i.keywords }); return `Remembered (#${id}). The user can see and edit it on the Brain page.`; }
     case 'search_knowledge': {

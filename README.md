@@ -98,6 +98,10 @@ npm run typecheck
 
 The user guide, install steps and troubleshooting are on the Sqiril Copilot site.
 
+## Websites that forbid automation
+
+X, LinkedIn, Reddit and many other sites write in their rules that bots and automation are not allowed, and they can limit or close accounts that break them. The Copilot shows a heads-up on those sites, reads the robots.txt and Terms of other sites once and warns you if they forbid bots (switch off in Settings), and keeps to the few actions you ask for. On social networks, use it to read and draft, and press Post yourself. Details: https://devaraj764.github.io/sqiril-copilot-site/user/site-rules/
+
 ## Contributing
 
 The source is public so you can read it, run it and fork it under the MIT license. It is not open to outside contributions: pull requests, feature requests and discussions are not accepted, and may be closed without review. The one exception is problem reports: when something goes wrong, the control panel's "Report on GitHub" button opens a ready-made issue with personal details removed.
