@@ -62,7 +62,15 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
   const session = sessionOf(token);
   const codes = new Map(); // one-time launch codes -> expiry
   const newCode = () => { const now = Date.now(); for (const [c, t] of codes) if (t < now) codes.delete(c); if (codes.size >= 20) codes.delete(codes.keys().next().value); const c = crypto.randomBytes(18).toString("hex"); codes.set(c, now + CODE_TTL_MS); return c; };
-  const useCode = (c) => { const t = codes.get(String(c || "")); codes.delete(String(c || "")); return !!t && t > Date.now(); };
+  // A code is used once, but for 20 seconds after that the same code still works for the same browser: Chrome can ask for the address twice
+  // (a restored tab, a double open), and the second answer must not be the "Open Sqiril from the app" page.
+  const spent = new Map();
+  const useCode = (c) => {
+    const k = String(c || ""), now = Date.now(), t = codes.get(k);
+    for (const [x, e] of spent) if (e < now) spent.delete(x);
+    if (t) { codes.delete(k); if (t > now) { spent.set(k, now + 20000); return true; } return false; }
+    return (spent.get(k) || 0) > now;
+  };
   const hostOk = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
   const originOk = (o) => o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}`;
 
@@ -99,7 +107,7 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
       const u = new URL(req.url || "/", "http://x");
       if (u.searchParams.has("code")) {
         // Arrived from the launcher: swap the one-time code for a cookie, then drop the code from the address.
-        const ok = useCode(u.searchParams.get("code"));
+        const ok = sameToken(cookieOf(req, SESSION_COOKIE), session) || useCode(u.searchParams.get("code")); // already signed in: just clean the address
         u.searchParams.delete("code");
         const back = u.pathname + (u.search || "");
         res.writeHead(ok ? 302 : 401, { "cache-control": "no-store", ...(ok ? { location: back, "set-cookie": `${SESSION_COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000` } : { "content-type": "text/html; charset=utf-8" }) });
