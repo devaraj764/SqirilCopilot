@@ -132,7 +132,9 @@ function Install-SqirilCopilot {
     Say 'Start it with:  sqiril-copilot start'
   } else {
     Step 'Starting it'
-    Native { & $cmdPath start }
+    # a copy that was already running is the old version (and may not match the new files): restart it so the new one runs
+    Native { & $cmdPath restart --no-open *> $null }
+    Native { & $cmdPath start --guide }
     if ($LASTEXITCODE -eq 0) {
       if ($env:SQIRIL_NO_AUTOSTART -ne '1') {
         Native { & $cmdPath autostart on *> $null }

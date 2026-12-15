@@ -207,7 +207,9 @@ WRAP
     say "Start it with:  sqiril-copilot start"
   else
     step "Starting it"
-    if "$CMD" start; then
+    # a copy that was already running is the old version (and may not match the new files): restart it so the new one runs
+    "$CMD" restart --no-open >/dev/null 2>&1 || true
+    if "$CMD" start --guide; then
       if [ "${SQIRIL_NO_AUTOSTART:-}" != 1 ]; then
         if "$CMD" autostart on >/dev/null 2>&1; then
           say "It will start by itself when you log in (turn off: sqiril-copilot autostart off)."

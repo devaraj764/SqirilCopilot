@@ -28,7 +28,7 @@ if (flag("-h") || flag("--help")) {
 Usage: sqiril-copilot [command] [options]
 
   (none)        run the core in this terminal (Ctrl+C stops it) and open the control panel
-  start         run the core in the background and give the terminal back
+  start         run the core in the background and give the terminal back (--guide opens the setup guide)
   stop          stop the background core
   restart       stop it and start it again
   update        install the newest version from GitHub and restart it (--force reinstalls the same one)
@@ -71,11 +71,19 @@ function syncExtension() {
 // this user can read) and put it on the address. If that fails, the plain address still shows a page saying how to open it.
 async function openPanel(port, page) {
   let url = `http://127.0.0.1:${port}${page}`;
-  try {
-    const { loadToken } = await import("../core/server.js");
-    const r = await fetch(`http://127.0.0.1:${port}/launch`, { method: "POST", headers: { authorization: `Bearer ${loadToken()}` }, signal: AbortSignal.timeout(3000) });
-    if (r.ok) url += (page.includes("?") ? "&" : "?") + "code=" + encodeURIComponent((await r.json()).code);
-  } catch {}
+  let signedIn = false;
+  for (let i = 0; i < 3 && !signedIn; i++) { // the core may still be starting: try a few times
+    try {
+      const { loadToken } = await import("../core/server.js");
+      const r = await fetch(`http://127.0.0.1:${port}/launch`, { method: "POST", headers: { authorization: `Bearer ${loadToken()}` }, signal: AbortSignal.timeout(3000) });
+      if (r.ok) { url += (page.includes("?") ? "&" : "?") + "code=" + encodeURIComponent((await r.json()).code); signedIn = true; }
+    } catch {}
+    if (!signedIn && i < 2) await new Promise((res) => setTimeout(res, 700));
+  }
+  if (!signedIn) { // a page without the sign-in code only shows "Open Sqiril from the app", so do not open a dead page
+    console.log(`Could not sign the control panel in automatically. Run: sqiril-copilot restart   then open it from Chrome's Sqiril side panel (Open control panel).`);
+    return;
+  }
   openUrl(url);
 }
 
@@ -200,7 +208,7 @@ if (cmd === "start" || cmd === "restart") {
   Log            ${svc.LOG_FILE}
 
 Stop it with: sqiril-copilot stop${svc.autostartState().startsWith("on") ? "" : "\nStart it whenever you log in: sqiril-copilot autostart on"}`);
-    if (!flag("--no-open") && cmd === "start") await openPanel(r.port, first ? "/setup?tab=guide" : "/");
+    if (!flag("--no-open") && cmd === "start") await openPanel(r.port, first || flag("--guide") ? "/setup?tab=guide" : "/");
   } catch (e) { console.error(e.message || String(e)); process.exit(1); }
   process.exit(0);
 }
