@@ -1,6 +1,6 @@
 {
   "name": "@sqiril/copilot",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "type": "module",
   "description": "Sqiril Copilot without a built-in browser: a local core, a full UI window, and a Chrome extension for chat and automation.",
   "dependencies": {
