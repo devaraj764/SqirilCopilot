@@ -37,6 +37,15 @@ export const CATALOG = [
   { id: 'openai', name: 'OpenAI', hosts: ['api.openai.com'], auth: { type: 'bearer' }, keyUrl: 'https://platform.openai.com/api-keys', keyName: 'an API key', test: { path: '/v1/models' }, about: 'Models and usage.' },
   { id: 'huggingface', name: 'Hugging Face', hosts: ['huggingface.co', 'api-inference.huggingface.co', 'router.huggingface.co'], auth: { type: 'bearer' }, keyUrl: 'https://huggingface.co/settings/tokens', keyName: 'an access token', test: { path: '/api/whoami-v2' }, about: 'Models, datasets, Spaces and inference.' },
   { id: 'anthropic', name: 'Anthropic', hosts: ['api.anthropic.com'], auth: { type: 'header', name: 'x-api-key' }, headers: { 'anthropic-version': '2023-06-01' }, keyUrl: 'https://console.anthropic.com/settings/keys', keyName: 'an API key', test: { path: '/v1/models' }, about: 'Claude models and usage.' },
+  { id: 'resend', name: 'Resend', hosts: ['api.resend.com'], auth: { type: 'bearer' }, keyUrl: 'https://resend.com/api-keys', keyName: 'an API key', test: { path: '/domains' }, about: 'Send email and manage sending domains.' },
+  { id: 'netlify', name: 'Netlify', hosts: ['api.netlify.com'], auth: { type: 'bearer' }, keyUrl: 'https://app.netlify.com/user/applications', keyName: 'a personal access token', test: { path: '/api/v1/user' }, about: 'Sites and deploys.' },
+  { id: 'digitalocean', name: 'DigitalOcean', hosts: ['api.digitalocean.com'], auth: { type: 'bearer' }, keyUrl: 'https://cloud.digitalocean.com/account/api/tokens', keyName: 'a personal access token (read-only is best to start)', test: { path: '/v2/account' }, about: 'Droplets, domains and databases.' },
+  { id: 'supabase', name: 'Supabase', hosts: ['api.supabase.com'], auth: { type: 'bearer' }, keyUrl: 'https://supabase.com/dashboard/account/tokens', keyName: 'a personal access token', test: { path: '/v1/projects' }, about: 'Projects and their settings.' },
+  { id: 'render', name: 'Render', hosts: ['api.render.com'], auth: { type: 'bearer' }, keyUrl: 'https://dashboard.render.com/u/settings', keyName: 'an API key', test: { path: '/v1/owners' }, about: 'Services and deploys.' },
+  { id: 'brevo', name: 'Brevo', hosts: ['api.brevo.com'], auth: { type: 'header', name: 'api-key' }, keyUrl: 'https://app.brevo.com/settings/keys/api', keyName: 'an API key', test: { path: '/v3/account' }, about: 'Contacts, email and SMS campaigns.' },
+  { id: 'mistral', name: 'Mistral', hosts: ['api.mistral.ai'], auth: { type: 'bearer' }, keyUrl: 'https://console.mistral.ai/api-keys', keyName: 'an API key', test: { path: '/v1/models' }, about: 'Models and usage.' },
+  { id: 'groq', name: 'Groq', hosts: ['api.groq.com'], auth: { type: 'bearer' }, keyUrl: 'https://console.groq.com/keys', keyName: 'an API key', test: { path: '/openai/v1/models' }, about: 'Fast model inference.' },
+  { id: 'openrouter', name: 'OpenRouter', hosts: ['openrouter.ai'], auth: { type: 'bearer' }, keyUrl: 'https://openrouter.ai/keys', keyName: 'an API key', test: { path: '/api/v1/key' }, about: 'One key for many models.' },
 ];
 export const catalogEntry = (id) => CATALOG.find((c) => c.id === id) || null;
 

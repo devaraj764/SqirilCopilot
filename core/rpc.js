@@ -410,6 +410,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "connectors:list": () => connectors.list(),
     "connectors:connect": async (id) => { try { const t = connectors.connectTask(String(id || "")); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "connectors:connectCustom": async (name, host) => { try { const t = connectors.customConnectTask(name, host); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    // A key the user already has: paste it in the panel, it is saved and tested in one step (it never goes through the chat or the model).
+    "connectors:saveKey": async (id, key) => { try { connectors.save(String(id || ""), String(key || "")); return await connectors.check(String(id || "")); } catch (e) { return { ok: false, status: 0, note: String(e.message || e) }; } },
     "connectors:test": async (id) => { try { return await connectors.check(String(id || "")); } catch (e) { return { ok: false, status: 0, note: String(e.message || e) }; } },
     "connectors:guide": (id) => connectors.guideFor(String(id || "")),
     "connectors:remove": (id) => connectors.remove(String(id || "")),

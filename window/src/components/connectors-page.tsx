@@ -47,6 +47,8 @@ function Row({ c, onChange, say }: { c: Connector; onChange: () => void; say: (m
     const r = await window.sqiril.connectorsConnect(c.id)
     say(started(r, c.name))
   }
+  const [key, setKey] = useState("")
+  const saveKey = async () => { setBusy(true); const r = await window.sqiril.connectorsSaveKey(c.id, key); setBusy(false); setKey(""); setOpen(false); say(`${c.name}: ${r.note}`); onChange() }
   const test = async () => { setBusy(true); const r = await window.sqiril.connectorsTest(c.id); setBusy(false); say(`${c.name}: ${r.note}`); onChange() }
   const drop = async () => { if (!confirm(`Remove the saved ${c.name} key from this computer? Flows that use it will stop working until you connect again.`)) return; await window.sqiril.connectorsRemove(c.id); onChange() }
   return (
@@ -81,6 +83,15 @@ function Row({ c, onChange, say }: { c: Connector; onChange: () => void; say: (m
           </ol>
           {c.keyUrl && <a href={c.keyUrl} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 text-xs text-primary hover:underline"><ExternalLink className="size-3" />{new URL(c.keyUrl).host} key page</a>}
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">{guide === null ? "Loading…" : guide || "No guide for this service."}</pre>
+          {!c.custom && (
+            <form className="grid gap-1.5 rounded-lg border bg-muted/30 p-3" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void saveKey() }}>
+              <label htmlFor={`key-${c.id}`} className="text-xs font-medium">Already have a key? Paste it here. It is saved on this computer and tested right away.</label>
+              <div className="flex gap-2">
+                <Input id={`key-${c.id}`} type="password" autoComplete="off" spellCheck={false} placeholder={c.keyName ? `Paste ${c.keyName}` : "Paste the key"} value={key} onChange={(e) => setKey(e.target.value)} />
+                <Button type="submit" disabled={busy || !key.trim()}>Save and test</Button>
+              </div>
+            </form>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setOpen(false)}>Close</Button>
             <Button onClick={connect}>{c.connected ? "Replace key" : "Connect"}</Button>

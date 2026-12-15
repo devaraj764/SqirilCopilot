@@ -209,6 +209,7 @@ export interface SqirilApi {
   connectorsConnect(id: string): Promise<{ ok: boolean; error?: string; status?: string }>
   connectorsConnectCustom(name: string, host: string): Promise<{ ok: boolean; error?: string; status?: string }>
   connectorsTest(id: string): Promise<{ ok: boolean; status: number; note: string }>
+  connectorsSaveKey(id: string, key: string): Promise<{ ok: boolean; status: number; note: string }>
   connectorsGuide(id: string): Promise<string>
   connectorsRemove(id: string): Promise<boolean>
   filesList(): Promise<MyFile[]>

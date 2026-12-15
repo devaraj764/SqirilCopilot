@@ -44,6 +44,7 @@ export const sqiril = {
   connectorsConnect: (id) => invoke('connectors:connect', id),
   connectorsConnectCustom: (name, host) => invoke('connectors:connectCustom', name, host),
   connectorsTest: (id) => invoke('connectors:test', id),
+  connectorsSaveKey: (id, key) => invoke('connectors:saveKey', id, key),
   connectorsGuide: (id) => invoke('connectors:guide', id),
   connectorsRemove: (id) => invoke('connectors:remove', id),
   filesList: () => invoke('files:list'),
