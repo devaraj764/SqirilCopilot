@@ -76,7 +76,14 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
   recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
     // chat
-    "agent:run": (goal, history, agent, opts) => { runner.run(goal, history, agent, opts); },
+    // run() answers later, so its failure is not seen here. A refusal at the start (a task is already running, an unknown agent) happens before
+    // the run's own error reporting, so tell the chat here; otherwise it is an unhandled rejection and the person sees nothing.
+    "agent:run": (goal, history, agent, opts) => {
+      Promise.resolve().then(() => runner.run(goal, history, agent, opts)).catch((e) => {
+        const m = String(e?.message || e);
+        push("agent:event", { kind: "error", text: /already running/i.test(m) ? "A task is already running. Wait for it to finish, or press Stop first." : m });
+      });
+    },
     "agent:rate-down": () => runner.rateDown(),
     "agent:stop": () => runner.stop(),
     "agent:pause": (takeOver) => runner.pause(!!takeOver),
