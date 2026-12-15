@@ -213,6 +213,8 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const KEPT_PAGE_WAIT = 700; // ms: how long to look at a page that was left as it is (no load happened), just enough to know it has content
+
 export class PageTools {
   rec = []; // what an agent did, as test steps (for test_draft)
   record(step) { this.rec.push(step); if (this.rec.length > 200) this.rec.shift(); }
@@ -405,8 +407,10 @@ export class PageTools {
       if (at >= 0 && (await this.browser.switchTab(at))) {
         const t = tabs[at];
         const atRoot = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
-        if (!atRoot && t.url.split('#')[0] !== url.split('#')[0]) await this.wc.loadURL(url).catch(() => {}); // a specific page was asked for; a plain "open the site" keeps the page as it is
-        return `${host} was already open in tab ${at}; switched to it${atRoot ? '' : ` and opened ${url}`} (${await this.untilReady()})`;
+        const reload = !atRoot && t.url.split('#')[0] !== url.split('#')[0];
+        if (reload) await this.wc.loadURL(url).catch(() => {}); // a specific page was asked for; a plain "open the site" keeps the page as it is
+        // Nothing was loaded when the page is kept, so there is nothing to wait for: a live page (X, a feed) never goes quiet and used to cost the full wait for no reason.
+        return `${host} was already open in tab ${at}; switched to it${atRoot ? '' : ` and opened ${url}`} (${await this.untilReady(reload ? 10000 : KEPT_PAGE_WAIT)})`;
       }
       await this.browser.newTab(url);
       return `Opened ${url} in a new tab (${host} was not open yet); your other tabs are untouched`;
@@ -414,7 +418,7 @@ export class PageTools {
     // The active tab is already on this site. A plain "open the site" keeps the page as it is: reloading a web app such as WhatsApp costs 2-6 s
     // for nothing, and drops what the user had open. A specific page is still loaded.
     const rootOnly = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
-    if (same(this.wc.getURL()) && rootOnly) return `${host} is already open in this tab; kept the page as it is, no reload (${await this.untilReady(6000)})`;
+    if (same(this.wc.getURL()) && rootOnly) return `${host} is already open in this tab; kept the page as it is, no reload (${await this.untilReady(KEPT_PAGE_WAIT)})`;
     await this.wc.loadURL(url).catch(() => {}); // did-fail-load is reported via snapshot state
     return `Navigated to ${url} (${await this.untilReady()})`;
   }
