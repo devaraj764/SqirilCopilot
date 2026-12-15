@@ -200,7 +200,18 @@ export class ChromeBrowser {
   // The tab the Copilot works in comes to the front: so the user sees it, and because Chrome slows background tabs
   // down (timers held back to once a second or less), which made every step on them wait and some clicks misfire.
   async switchTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.current = t.id; await this.focusTab(); return true; }
-  closeTab(i) { const t = this.tabs[Number(i)]; if (!t) return false; this.ext.call('tabs.close', { tabId: t.id }).catch(() => {}); this.wcs.delete(t.id); if (this.current === t.id) this.current = null; return true; }
+  // Waits for Chrome to close the tab, then re-reads the list: the snapshot that follows must not find the closed tab (it used to, and the
+  // tool then reported an error for a tab that had in fact closed). The first tab left becomes the current one; with none left, hasTab() is false.
+  async closeTab(i) {
+    const t = this.tabs[Number(i)];
+    if (!t) return false;
+    await this.ext.call('tabs.close', { tabId: t.id }).catch(() => {});
+    this.wcs.delete(t.id);
+    if (this.current === t.id) this.current = null;
+    await this.sync().catch(() => {});
+    return true;
+  }
+  hasTab() { return this.current != null; }
   async readTabs(max = 2500) {
     await this.sync();
     const out = [];

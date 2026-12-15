@@ -262,7 +262,7 @@ export class PageTools {
   }
 
   async closeTab(index) {
-    if (!this.browser.closeTab(index)) throw new Error(`Cannot close tab ${index}`);
+    if (!(await this.browser.closeTab(index))) throw new Error(`Cannot close tab ${index}`);
     return `Closed tab ${index}`;
   }
 

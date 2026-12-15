@@ -423,7 +423,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
     case 'wait': out = await page.wait(i.ms); break;
     case 'new_tab': out = await page.newTab(i.url); break;
     case 'switch_tab': out = await page.switchTab(i.index); break;
-    case 'close_tab': out = await page.closeTab(i.index); break;
+    case 'close_tab': out = await page.closeTab(i.index); if (page.browser.hasTab && !page.browser.hasTab()) return `${out}. No tab is open for Sqiril now: use navigate or new_tab to open a page.`; break; // no tab left, so there is no page to show
     case 'snapshot': out = ''; break;
     case 'manage_permissions': {
       let here = ''; try { here = new URL(page.wc.getURL()).hostname; } catch { /* no page */ }
