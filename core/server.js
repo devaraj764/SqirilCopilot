@@ -151,7 +151,9 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
   const status = () => ({ type: "status", extension: !!ext });
   // The extension drops for a moment when the core restarts or Chrome wakes its worker. Calls wait a short while for it to come back instead of failing at once.
   const extWaiters = new Set();
-  const waitForExt = (ms = 8000) => ext ? Promise.resolve(true) : new Promise((res) => {
+  const EXT_WAIT = Number(process.env.SQIRIL_EXT_WAIT_MS) || 8000; // how long a call waits for the extension to come back (the tests shorten it)
+  const waitExtText = `waited ${EXT_WAIT >= 1000 ? Math.round(EXT_WAIT / 1000) + " s" : EXT_WAIT + " ms"} for it to reconnect`;
+  const waitForExt = (ms = EXT_WAIT) => ext ? Promise.resolve(true) : new Promise((res) => {
     const w = () => { clearTimeout(t); extWaiters.delete(w); res(true); };
     const t = setTimeout(() => { extWaiters.delete(w); res(false); }, ms);
     extWaiters.add(w);
@@ -159,12 +161,12 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
 
   // Calls from inside the core (the agent's page tools) to the extension.
   const callExt = async (method, params = {}, ms = 30000) => {
-    if (!(await waitForExt())) throw new Error("Chrome extension is not connected (waited 8 s for it to reconnect)");
+    if (!(await waitForExt())) throw new Error(`Chrome extension is not connected (${waitExtText})`);
     return new Promise((resolve, reject) => {
       if (!ext) return reject(new Error("Chrome extension disconnected"));
       const id = ++seq;
       const timer = setTimeout(() => { pending.delete(id); reject(new Error("timed out")); }, ms);
-      pending.set(id, { resolve, reject, timer });
+      pending.set(id, { resolve, reject, timer, via: ext });
       send(ext, { id, method, params });
     });
   };
@@ -230,13 +232,13 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
           }
           if (m.type !== "cmd" || typeof m.method !== "string") return;
           waitForExt().then((ok) => {
-            if (!ok || !ext) return send(ws, { type: "result", id: m.id, error: "Chrome extension is not connected (waited 8 s for it to reconnect)" });
+            if (!ok || !ext) return send(ws, { type: "result", id: m.id, error: `Chrome extension is not connected (${waitExtText})` });
             const id = ++seq;
             const timer = setTimeout(() => {
               pending.delete(id);
               send(ws, { type: "result", id: m.id, error: "timed out" });
             }, 30000);
-            pending.set(id, { ws, uiId: m.id, timer });
+            pending.set(id, { ws, uiId: m.id, timer, via: ext });
             log(`> ${m.method} ${JSON.stringify(m.params || {}).slice(0, 120)}`);
             send(ext, { id, method: m.method, params: m.params || {} });
           });
@@ -270,7 +272,13 @@ export function start({ port = PORT, token = loadToken(), log = console.log } = 
           if (ext === ws) ext = null;
           log("extension disconnected");
           // Calls waiting on the extension fail now instead of timing out.
-          for (const [id, p] of pending) if (p.resolve) { clearTimeout(p.timer); pending.delete(id); p.reject(new Error("Chrome extension disconnected")); }
+          // (Both kinds: the agent's own calls, and commands from the control panel or side panel, which used to wait the full 30 s.)
+          for (const [id, p] of pending) {
+            if (p.via !== ws) continue; // a call sent to a newer connection is not lost with this one
+            clearTimeout(p.timer); pending.delete(id);
+            if (p.resolve) p.reject(new Error("Chrome extension disconnected"));
+            else send(p.ws, { type: "result", id: p.uiId, error: "Chrome extension disconnected" });
+          }
           broadcast(status());
         });
       }
