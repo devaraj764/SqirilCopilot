@@ -30,7 +30,8 @@ Usage: sqiril-copilot [command] [options]
   (none)        run the core in this terminal (Ctrl+C stops it) and open the control panel
   start         run the core in the background and give the terminal back
   stop          stop the background core
-  restart       stop it and start it again (after an update)
+  restart       stop it and start it again
+  update        install the newest version from GitHub and restart it (--force reinstalls the same one)
   status        is it running, on which port, is Chrome connected, does it start at login
   logs [-f]     the background core's recent output (-f keeps following it)
   autostart on|off|status
@@ -105,7 +106,7 @@ function openUrl(url) {
   try { spawn(cmd, a, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch {}
 }
 
-const COMMANDS = new Set(["start", "stop", "restart", "status", "logs", "autostart", "extension", "setup", "test"]);
+const COMMANDS = new Set(["start", "stop", "restart", "status", "logs", "autostart", "extension", "setup", "test", "update"]);
 const cmd = args[0] && !args[0].startsWith("-") ? args[0] : "";
 if (cmd && !COMMANDS.has(cmd)) {
   console.error(`Unknown command: ${cmd}\nRun sqiril-copilot --help to see the commands.`);
@@ -118,6 +119,27 @@ const tokenNow = async () => { try { return (await import("../core/server.js")).
 if (cmd === "stop") {
   console.log((await svc.stop()) ? "Sqiril Copilot stopped." : "Sqiril Copilot is not running in the background.");
   if (svc.autostartState().startsWith("on")) console.log("It still starts when you log in (sqiril-copilot autostart off to change that).");
+  process.exit(0);
+}
+// update: is there a newer release? Then run the installer again (it keeps your data and settings) and restart the core if it was running.
+if (cmd === "update") {
+  const up = await import("../core/lib/base/update.js");
+  const st = await up.check();
+  if (st.status === "error" && !flag("--force")) { console.error(`Could not check for a newer version: ${st.error}\nCheck your internet connection, or run: sqiril-copilot update --force`); process.exit(1); }
+  if (st.status !== "available" && !flag("--force")) { console.log(`You already have the newest version (${pkg.version}).`); process.exit(0); }
+  console.log(st.status === "available" ? `Updating ${pkg.version} -> ${st.latest.version}` : `Reinstalling ${pkg.version}`);
+  const wasRunning = !!svc.running();
+  const env = { ...process.env, SQIRIL_NO_START: "1" };
+  const local = process.env.SQIRIL_INSTALLER; // for tests: a local copy of the installer
+  const [prog, pargs] = process.platform === "win32"
+    ? ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", local ? `& '${local}'` : up.installerCommand("win32")]]
+    : ["sh", local ? [local] : ["-c", up.installerCommand("linux")]];
+  const code = await new Promise((res) => spawn(prog, pargs, { stdio: "inherit", env }).on("error", () => res(1)).on("exit", (c) => res(c ?? 1)));
+  if (code !== 0) { console.error("\nThe update did not finish. Nothing is broken; your data is untouched. You can run sqiril-copilot update again."); process.exit(1); }
+  if (wasRunning) {
+    await new Promise((res) => spawn(process.execPath, [path.join(ROOT, "bin", "sqiril-copilot.js"), "restart", "--no-open"], { stdio: "inherit" }).on("exit", res).on("error", res));
+    console.log("\nSqiril Copilot is updated and running again. Reload the extension in chrome://extensions to pick up its new version.");
+  } else console.log("\nSqiril Copilot is updated. Start it with: sqiril-copilot start. Reload the extension in chrome://extensions to pick up its new version.");
   process.exit(0);
 }
 if (cmd === "status") {

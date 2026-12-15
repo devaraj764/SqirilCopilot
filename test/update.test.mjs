@@ -11,8 +11,9 @@ test('a newer release is told apart from the same or an older one, betas include
   assert.ok(update.compareVersions('0.1.9', '0.2.0-beta.1') < 0);
 });
 
-test('the update command is the installer again, the same on every system', () => {
-  assert.match(update.updateCommand('/usr/bin/node', 'linux'), /curl -fsSL .*install\.sh \| sh$/);
-  assert.match(update.updateCommand('/opt/homebrew/bin/node', 'darwin'), /install\.sh \| sh$/);
-  assert.match(update.updateCommand('C:\\Program Files\\nodejs\\node.exe', 'win32'), /irm .*install\.ps1 \| iex$/);
+test('the update command is sqiril-copilot update, which runs the installer, the same on every system', () => {
+  assert.equal(update.updateCommand(), 'sqiril-copilot update');
+  assert.match(update.installerCommand('linux'), /curl -fsSL .*install\.sh \| sh$/);
+  assert.match(update.installerCommand('darwin'), /install\.sh \| sh$/);
+  assert.match(update.installerCommand('win32'), /irm .*install\.ps1 \| iex$/);
 });

@@ -6,6 +6,7 @@ import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
 import { Logo, Wordmark } from "@/components/logo"
 import { Overview } from "@/components/overview"
+import { UpdateBanner } from "@/components/update-banner"
 import { PageShell } from "@/components/page-shell"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -75,7 +76,7 @@ export default function App() {
   const go = (p: Page) => { setPage(p); history.pushState(null, "", p === "overview" ? "/" : `/${p}`) }
   useEffect(() => { const f = () => setPage(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
   useEffect(() => core.on(() => setConn({ core: core.connected, ext: core.extension })), [])
-  // Tell people when a newer version is out: ask npm once when the panel opens (and again every 12 hours it stays open). Only the version number is fetched.
+  // Tell people when a newer version is out: ask GitHub once when the panel opens (and again every 12 hours it stays open). Only the version number is fetched.
   const [newVer, setNewVer] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -134,6 +135,7 @@ export default function App() {
       </aside>
 
       <main className="aurora min-w-0 flex-1 overflow-auto">
+      <UpdateBanner ready={conn.core} />
       <Suspense fallback={null}>
         {page === "overview" && <Overview go={(p) => go(p as Page)} />}
         {page === "brain" && <KnowledgePanel />}

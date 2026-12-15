@@ -150,7 +150,7 @@ function Install-SqirilCopilot {
   Say ''
   Say 'Open a new PowerShell window before using the sqiril-copilot command.'
   Say 'Next:   sqiril-copilot extension   (shows the folder to load in chrome://extensions)'
-  Say 'Update: run the install command again.'
+  Say 'Update: sqiril-copilot update'
 }
 
 Install-SqirilCopilot

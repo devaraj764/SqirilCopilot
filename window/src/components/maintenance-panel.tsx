@@ -17,12 +17,12 @@ function Updates() {
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <ArrowUpCircle className="size-4 text-muted-foreground" />
-        <span className="grid flex-1 gap-0.5"><span className="font-medium">Updates</span><span className="text-xs text-muted-foreground">{busy ? "Checking npm…" : line}</span></span>
+        <span className="grid flex-1 gap-0.5"><span className="font-medium">Updates</span><span className="text-xs text-muted-foreground">{busy ? "Checking for updates…" : line}</span></span>
         <Button variant="outline" size="sm" disabled={busy} onClick={check}><RefreshCw />Check now</Button>
       </div>
       {u?.status === "available" && (
         <div className="grid gap-1.5 rounded-lg border p-3 text-xs">
-          <span>Stop Sqiril Copilot, run this, then start it again and reload the extension in <code>chrome://extensions</code>:</span>
+          <span>Open a terminal and run this. It updates Sqiril Copilot and restarts it. Then reload the extension in <code>chrome://extensions</code>:</span>
           <div className="flex items-center gap-2">
             <code className="flex-1 rounded bg-muted px-2 py-1.5 font-mono">{u.command}</code>
             <Button variant="ghost" size="sm" onClick={() => { void navigator.clipboard.writeText(u.command ?? ""); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy"}</Button>

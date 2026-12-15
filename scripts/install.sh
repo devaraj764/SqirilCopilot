@@ -229,7 +229,7 @@ WRAP
   fi
   say ""
   say "Next:   sqiril-copilot extension   (shows the folder to load in chrome://extensions)"
-  say "Update: run the install command again.   Remove: sh install.sh --uninstall"
+  say "Update: sqiril-copilot update   Remove: sh install.sh --uninstall"
 }
 
 main "$@"

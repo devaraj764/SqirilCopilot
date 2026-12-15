@@ -17,11 +17,13 @@ export function compareVersions(a, b) {
 
 const REPO = 'devaraj764/SqirilCopilot';
 export const RELEASE_FILE = `https://github.com/${REPO}/releases/latest/download/sqiril-copilot.tgz`;
-// The update command is the installer again: it works the same on every system, with or without a Node.js of the user's own.
-const SITE = 'https://devaraj764.github.io/sqiril-copilot-site';
-export function updateCommand(_execPath = process.execPath, platform = process.platform) {
+// Updating is the installer run again: it works the same on every system, with or without a Node.js of the user's own.
+export const SITE = 'https://devaraj764.github.io/sqiril-copilot-site';
+export function installerCommand(platform = process.platform) {
   return platform === 'win32' ? `irm ${SITE}/install.ps1 | iex` : `curl -fsSL ${SITE}/install.sh | sh`;
 }
+/** What the user types to update (the command runs the installer, then restarts it). */
+export const updateCommand = () => 'sqiril-copilot update';
 
 const state = { status: 'idle', current: PKG.version, latest: null, received: 0, total: 0, error: '', checked: 0, kind: 'github', canInstall: false, command: updateCommand() };
 export const get = () => ({ ...state });

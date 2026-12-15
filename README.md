@@ -50,13 +50,14 @@ The first start opens the control panel on a **Get started** guide and copies th
 | `sqiril-copilot start` | Runs it in the background |
 | `sqiril-copilot stop` | Stops it |
 | `sqiril-copilot status` | Running or not, the port, whether Chrome is connected |
-| `sqiril-copilot restart` | Stops and starts it (for example after an update) |
+| `sqiril-copilot restart` | Stops and starts it |
+| `sqiril-copilot update` | Installs the newest version from GitHub and restarts it (`--force` reinstalls the same one) |
 | `sqiril-copilot logs [-f]` | Its recent output, `-f` to follow |
 | `sqiril-copilot autostart on\|off` | Start it whenever you log in |
 | `sqiril-copilot extension` | Prints the extension folder |
 | `sqiril-copilot` | Runs it in this terminal; Ctrl+C stops it |
 
-To update, run the install command again, then `sqiril-copilot restart`.
+To update, run `sqiril-copilot update`, then reload the extension in `chrome://extensions`. The control panel and the Chrome side panel also show a bar when a newer version is out. What changed in each version: https://devaraj764.github.io/sqiril-copilot-site/updates/
 
 ## Privacy and safety
 
