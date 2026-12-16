@@ -1,8 +1,8 @@
 // Accuracy test for the brain's search: BM25 alone vs semantic alone vs hybrid, on a small hand-written archive.
-// Run: SQIRIL_ML_DIR=<runtime dir> node scripts/eval-search.mjs   (the runtime must already be installed; see core/lib/embed.js)
+// Run: SQIRIL_ML_DIR=<runtime dir> node scripts/eval-search.mjs   (the runtime must already be installed; see packages/core/lib/brain/embed.js)
 import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
 process.env.SQIRIL_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-eval-'));
-const kb = await import('../core/lib/brain/knowledge.js'), emb = await import('../core/lib/brain/embed.js');
+const kb = await import('../packages/core/lib/brain/knowledge.js'), emb = await import('../packages/core/lib/brain/embed.js');
 if (!emb.installed()) { console.error('runtime not installed'); process.exit(1); }
 
 // [key, kind, title, text]

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const myfiles = await import('../core/lib/brain/myfiles.js');
+const myfiles = await import('../packages/core/lib/brain/myfiles.js');
 
 test('the viewer reads a stored file by its id, with the right type', () => {
   const src = path.join(dataDir, 'figures.csv');

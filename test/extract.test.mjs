@@ -5,8 +5,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { dataDir } from './helpers.mjs';
-import { extract, readable } from '../core/lib/brain/extract.js';
-import * as chatfiles from '../core/lib/brain/chatfiles.js';
+import { extract, readable } from '../packages/core/lib/brain/extract.js';
+import * as chatfiles from '../packages/core/lib/brain/chatfiles.js';
 
 // A small zip writer (deflate), so the Office files in these tests are real archives.
 function zip(files) {

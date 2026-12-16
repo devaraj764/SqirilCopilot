@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // The launch code: used once, still accepted for a moment by the same browser, and an already signed-in browser never sees the locked page.
-const { start, loadToken } = await import('../core/server.js');
+const { start, loadToken } = await import('../packages/core/server.js');
 const port = 18700 + Math.floor(Math.random() * 200);
 const s = await start({ port, log: () => {} });
 const token = loadToken();

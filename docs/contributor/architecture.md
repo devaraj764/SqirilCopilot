@@ -8,7 +8,7 @@ It is not an Electron app. Some files were copied from the older Sqiril Browser,
 
 ```
   Control panel (a tab)             Chrome
-  window/dist, React                extension (Manifest V3)
+  apps/panel/dist, React                extension (Manifest V3)
   Side panel chat (same React)      background.js + selection.js
          |                                   |
          | WebSocket /ui                     | WebSocket /ext
@@ -30,13 +30,13 @@ The side panel chat is the same React code as the control panel, built separatel
 
 ## Extension and core
 
-`core/server.js` is the only network entry point of the core. It listens on `127.0.0.1` with `PORT = SQIRIL_PORT || 17871`.
+`packages/core/server.js` is the only network entry point of the core. It listens on `127.0.0.1` with `PORT = SQIRIL_PORT || 17871`.
 
 | Route | Who uses it | Notes |
 |---|---|---|
 | `POST /launch` | The CLI launcher and the extension | A bearer token buys a one-time code, valid 60 seconds, at most 20 outstanding |
-| `GET /` and other non-`/assets/` paths | A browser that was let in | Needs the `sqiril_session` cookie. Serves `window/dist/index.html` with the token and port filled in. Otherwise a short "open Sqiril from the app" page |
-| `GET /assets/*` | The control panel | Static files from `window/dist`, with a path check |
+| `GET /` and other non-`/assets/` paths | A browser that was let in | Needs the `sqiril_session` cookie. Serves `apps/panel/dist/index.html` with the token and port filled in. Otherwise a short "open Sqiril from the app" page |
+| `GET /assets/*` | The control panel | Static files from `apps/panel/dist`, with a path check |
 | WebSocket `/ui` | Control panel, and the side panel | Origin must be the core itself or `chrome-extension://`, and the pairing token must match |
 | WebSocket `/ext` | The extension | Origin must start with `chrome-extension://`, and the token must match |
 
@@ -53,8 +53,8 @@ Extension to core:
 | `type` | Meaning |
 |---|---|
 | `ping` | Keep-alive. The core answers `pong` |
-| `rpc` | The extension asks the core for something (selection answers, settings). Handled by `core/rpc.js`, answered with `rpc-result` |
-| `dev-event` | Console and network events from an allowed tab, fed to `webtest.js` (`feed`) |
+| `rpc` | The extension asks the core for something (selection answers, settings). Handled by `packages/core/rpc.js`, answered with `rpc-result` |
+| `dev-event` | Console and network events from an allowed tab, fed to `webtest.js` (`feed`, for the test tools) and to `netcap.js` (`feed`, for `read_network`). For a data request (XHR or fetch answered with text, up to about 1 MB) the extension also sends the response body (`k: "body"`), fetched the moment the request finishes |
 | `cdp-event` | A few Chrome debugger events (file chooser, frame sessions), handed to that tab's page object |
 | `event` | Re-broadcast to every control panel as `{ type: "event" }` |
 
@@ -62,23 +62,23 @@ The list of methods the extension implements is in [The Chrome extension](extens
 
 ## Control panel and core
 
-The window opens `/ui?token=...` and sends three kinds of message. `window/src/lib/core.ts` is the client.
+The window opens `/ui?token=...` and sends three kinds of message. `apps/panel/src/lib/core.ts` is the client.
 
 | Message | Direction | Meaning |
 |---|---|---|
-| `{ type: "rpc", id, ch, args }` | window to core | Ask a handler in `core/rpc.js` by channel name, such as `kb:list`. Reply: `{ type: "rpc-result", id, result }` or `{ ..., error }`. Without an `id` it is fire and forget |
+| `{ type: "rpc", id, ch, args }` | window to core | Ask a handler in `packages/core/rpc.js` by channel name, such as `kb:page`. Reply: `{ type: "rpc-result", id, result }` or `{ ..., error }`. Without an `id` it is fire and forget |
 | `{ type: "cmd", id, method, params }` | window to core | Forward a command to the extension (30 second timeout). Reply: `{ type: "result", id, ... }` |
 | `{ type: "push", ch, data }` | core to every window | Events such as `agent:event` (chat text, approvals), `packs:changed`, `watch:changed`, `notice` |
 
 On connect the core sends `{ type: "status", extension: boolean }`, and again whenever the extension connects or disconnects.
 
-`core/rpc.js` exports `createRpc(...)`, which returns one function that looks a channel up in a table `H`. To give a screen new data, add a handler there. The channel names are the same as the old Electron app's IPC channels, so screens copied from it needed no change.
+`packages/core/rpc.js` exports `createRpc(...)`, which returns one function that looks a channel up in a table `H`. To give a screen new data, add a handler there. The channel names are the same as the old Electron app's IPC channels, so screens copied from it needed no change.
 
 ## Core and coding agents
 
-`core/lib/agent/cli-agent.js` runs one task. In order:
+`packages/core/lib/agent/cli-agent.js` runs one task. In order:
 
-1. `startMcpServer(...)` from `core/lib/agent/mcp-server.js` starts an HTTP server for this run only, on `127.0.0.1` with a random port and a random bearer token.
+1. `startMcpServer(...)` from `packages/core/lib/agent/mcp-server.js` starts an HTTP server for this run only, on `127.0.0.1` with a random port and a random bearer token.
 2. It writes the agent's MCP config, with the token placed where it is not on the command line:
    - Claude Code: a temporary `mcp.json` (mode 0600 and locked with `lockFile`), plus flags `--tools ''` (no built-in tools), `--strict-mcp-config` and `--allowedTools mcp__sqiril__*`.
    - Codex: the token in the environment variable `SQIRIL_MCP_TOKEN`, flags `-s read-only` and `default_tools_approval_mode="approve"` for the `sqiril` server only.
@@ -88,7 +88,7 @@ On connect the core sends `{ type: "status", extension: boolean }`, and again wh
 4. It spawns the CLI (`bin.js` resolves the command on every OS, including npm `.cmd` wrappers on Windows) and reads its JSON output line by line. Each agent has its own parser inside `runCli`. Text becomes chat events: `thinking`, `usage`, `final`, `error`.
 5. In a `finally` block it closes the MCP server and deletes the temporary folder.
 
-The MCP server handles `POST /mcp` only. The AI's tool calls arrive there and go to `runTool` in `core/lib/agent/tools.js` (or `runTestTool` in `webtest.js` for test tools). Those call the page tools, which call the extension.
+The MCP server handles `POST /mcp` only. The AI's tool calls arrive there and go to `runTool` in `packages/core/lib/agent/tools.js` (or `runTestTool` in `webtest.js` for test tools). Those call the page tools, which call the extension.
 
 A second MCP server, for outside agents the user connects themselves, is started by `server.js` when the setting `allowExternal` is on. It uses port `SQIRIL_MCP_PORT || PORT + 1` (17872 by default, a random port if that one is taken) and the pairing token as its secret, and it runs in development mode, which hides tools that touch personal data. See [Security model](security.md) and [MCP tools](https://devaraj764.github.io/sqiril-copilot-site/developer/mcp-tools/).
 
@@ -96,14 +96,14 @@ A second MCP server, for outside agents the user connects themselves, is started
 
 Sqiril does not run its own model loop. The loop is inside the coding agent: it reads the snapshot, calls a tool through MCP, gets a fresh snapshot, and repeats until it answers. What Sqiril owns is everything around it.
 
-- `core/agent-run.js`: `createRunner({ callExt, broadcast })`. Its `run(goal, history, agentId)` is what the chat calls (RPC channel `agent:run`). It checks that no task is already running, finds the tab the user is looking at (`tabs.useActive`), calls `runCli`, forwards events to every window as `agent:event`, releases the debugger when done (`debug.release`), and then starts background learning (`afterRun` in `learn.js`). `runTask` is a variant for site tests, with no learning.
-- `core/lib/agent/agent.js`: the system prompt (`SYSTEM`), `cleanHistory` and `historyBlock` for earlier turns, and `recallFor`, which asks the Brain for what is relevant and tells the chat which memories were used.
-- `core/lib/agent/agents.js`: the four agents (General, Research, Work, Teach). Each has a persona text added to the system prompt and a `deny` list of tools it cannot use. The deny list is enforced in `mcp-server.js`: the tool is not listed to the AI, and a call to it is refused.
-- `core/lib/safety/approvals.js`: questions the agent asks the user, answered from any window or the side panel. The first answer wins.
+- `packages/core/agent-run.js`: `createRunner({ callExt, broadcast })`. Its `run(goal, history, agentId)` is what the chat calls (RPC channel `agent:run`). It checks that no task is already running, finds the tab the user is looking at (`tabs.useActive`), calls `runCli`, forwards events to every window as `agent:event`, releases the debugger when done (`debug.release`), and then starts background learning (`afterRun` in `learn.js`). `runTask` is a variant for site tests, with no learning.
+- `packages/core/lib/agent/agent.js`: the system prompt (`SYSTEM`), `cleanHistory` and `historyBlock` for earlier turns, and `recallFor`, which asks the Brain for what is relevant and tells the chat which memories were used.
+- `packages/core/lib/agent/agents.js`: the four agents (General, Research, Work, Teach). Each has a persona text added to the system prompt and a `deny` list of tools it cannot use. The deny list is enforced in `mcp-server.js`: the tool is not listed to the AI, and a call to it is refused.
+- `packages/core/lib/safety/approvals.js`: questions the agent asks the user, answered from any window or the side panel. The first answer wins.
 
 ## chrome-wc.js
 
-The page tools (`page-tools.js`, `input.js`, `upload.js`) were written against Electron's `WebContents`. `core/lib/browser/chrome-wc.js` provides the small part of that interface they use, but every call goes to a real Chrome tab:
+The page tools (`page-tools.js`, `input.js`, `upload.js`) were written against Electron's `WebContents`. `packages/core/lib/browser/chrome-wc.js` provides the small part of that interface they use, but every call goes to a real Chrome tab:
 
 - `ChromeWc` is one tab. Its `cmd(method, params)` sends a Chrome DevTools Protocol command through the extension (`cdp` method). On top of that: `executeJavaScript` (`Runtime.evaluate`), `loadURL` (`Page.navigate`), `capturePage` (`Page.captureScreenshot`), `sendInputEvent` (mapped to `Input.dispatchMouseEvent` and `Input.dispatchKeyEvent`, queued so events stay in order), frames (`Page.getFrameTree`, `Target.setAutoAttach` for frames from other sites) and an isolated script world for accessibility checks.
 - `ChromeBrowser` is the tab list. `sync()` asks the extension for tabs and keeps only those with `allowed: true`; one of them is the current tab. `newTab`, `closeTab`, `focusTab` and `readTabs` call the extension.
@@ -112,7 +112,7 @@ The page tools (`page-tools.js`, `input.js`, `upload.js`) were written against E
 
 ## Reused Browser code
 
-`core/lib/base/app-shim.js` stands in for Electron's `app`. Only two paths are served: `getPath('userData')` is `SQIRIL_DATA` or `~/.sqiril-copilot`, and `getPath('pictures')` is `~/Pictures`. Any other name returns the parent of the data folder.
+`packages/core/lib/base/app-shim.js` stands in for Electron's `app`. Only two paths are served: `getPath('userData')` is `SQIRIL_DATA` or `~/.sqiril-copilot`, and `getPath('pictures')` is `~/Pictures`. Any other name returns the parent of the data folder.
 
 Files that came from the Browser, such as `learn.js`, `site-packs.js`, `webtest.js` and `tools.js`, import this shim instead of Electron. If you add a module that needs a path, import `app` from `./app-shim.js` and call `app.getPath('userData')`.
 
@@ -122,4 +122,4 @@ Files that came from the Browser, such as `learn.js`, `site-packs.js`, `webtest.
 
 ## What starts the core
 
-`bin/sqiril-copilot.js` is the command-line entry point. It copies `extension/` to `~/.sqiril-copilot/extension` (so the folder Chrome loads does not move when npm upgrades the package), installs the crash recorder (`problems.js`), starts the server and opens the control panel with a one-time code. `sqiril-copilot test` hands over to `bin/sqiril-test.mjs`; see [Test runner internals](test-runner.md).
+`packages/cli/bin/sqiril-copilot.js` is the command-line entry point. It copies `apps/extension/` to `~/.sqiril-copilot/extension` (so the folder Chrome loads does not move when npm upgrades the package), installs the crash recorder (`problems.js`), starts the server and opens the control panel with a one-time code. `sqiril-copilot test` hands over to `packages/cli/bin/sqiril-test.mjs`; see [Test runner internals](test-runner.md).

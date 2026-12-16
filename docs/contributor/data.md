@@ -1,10 +1,10 @@
 # Data and storage
 
-Everything Sqiril stores is on the user's computer, in one folder. `core/lib/base/app-shim.js` decides where: the environment variable `SQIRIL_DATA` if set, otherwise `~/.sqiril-copilot`. The folder is created with mode 0700. For users, see [Privacy and safety](https://devaraj764.github.io/sqiril-copilot-site/user/privacy/).
+Everything Sqiril stores is on the user's computer, in one folder. `packages/core/lib/base/app-shim.js` decides where: the environment variable `SQIRIL_DATA` if set, otherwise `~/.sqiril-copilot`. The folder is created with mode 0700. For users, see [Privacy and safety](https://devaraj764.github.io/sqiril-copilot-site/user/privacy/).
 
 ## The database
 
-`core/lib/base/db.js` opens one SQLite file, `sqiril.db`, with Node's built-in `node:sqlite` (`DatabaseSync`). `getDb()` creates the folder, opens the file (and locks its permissions with `lockFile` when it is new), runs pending migrations, and returns the shared handle. Other modules call `getDb()` and use prepared statements. There is no ORM.
+`packages/core/lib/base/db.js` opens one SQLite file, `sqiril.db`, with Node's built-in `node:sqlite` (`DatabaseSync`). `getDb()` creates the folder, opens the file (and locks its permissions with `lockFile` when it is new), runs pending migrations, and returns the shared handle. Other modules call `getDb()` and use prepared statements. There is no ORM.
 
 If an old `navi.db` exists and `sqiril.db` does not, `dbPath()` renames it (with its `-wal` and `-shm` files). A legacy `settings.json` is imported once and renamed to `settings.json.migrated`.
 
@@ -40,7 +40,7 @@ An archive row is superseded rather than deleted when a newer value replaces it 
 
 ### Tables left over from Sqiril Browser
 
-Migrations also create `sites`, `history`, `downloads`, `bookmarks`, `permissions`, `session_tabs`, `passwords`, `password_never`, `site_zoom`, `extensions`, `ext_hidden`, `typed`, `tasks`, `addresses` and `cards`. They exist because migrations cannot be removed once shipped. No code in `core/` reads or writes them (a search of `core/` for each name finds nothing). Chrome does those jobs now; `docs/tasks.md` lists tabs, bookmarks, history, downloads, passwords, autofill, profiles and zoom as "not ported on purpose".
+Migrations also create `sites`, `history`, `downloads`, `bookmarks`, `permissions`, `session_tabs`, `passwords`, `password_never`, `site_zoom`, `extensions`, `ext_hidden`, `typed`, `tasks`, `addresses` and `cards`. They exist because migrations cannot be removed once shipped. No code in `packages/core/` reads or writes them (a search of `packages/core/` for each name finds nothing). Chrome does those jobs now; `docs/tasks.md` lists tabs, bookmarks, history, downloads, passwords, autofill, profiles and zoom as "not ported on purpose".
 
 `site_packs` is also unused, except that `site-packs.js` reads it once in `migrate()` to move old packs into the folder layout below.
 
@@ -50,8 +50,8 @@ Migrations also create `sites`, `history`, `downloads`, `bookmarks`, `permission
 |---|---|---|
 | `sqiril.db`, `-wal`, `-shm` | The database | `db.js` |
 | `token` | The pairing token: 24 random bytes as hex, mode 0600 | `server.js` `loadToken()` |
-| `extension/` | A copy of the Chrome extension that Chrome loads | `bin/sqiril-copilot.js` |
-| `.onboarded` | A marker that the install guide has been shown | `bin/sqiril-copilot.js` |
+| `apps/extension/` | A copy of the Chrome extension that Chrome loads | `packages/cli/bin/sqiril-copilot.js` |
+| `.onboarded` | A marker that the install guide has been shown | `packages/cli/bin/sqiril-copilot.js` |
 | `ml/` | The Hybrid Brain runtime (`node_modules`), the worker copy `embed-worker.mjs`, and `models/` | `embed.js` |
 | `site-packs/<host>/` | Knowledge for one site. See below | `site-packs.js` |
 | `site-packs/.published/<host>.json` | What a site published about itself at `/.well-known/sqiril.json`, fetched at most once a day | `site-owner.js` |
@@ -104,7 +104,7 @@ Site knowledge (how websites work) is not in the database at all. It lives in `s
 
 ## File permissions
 
-`core/lib/base/private-file.js` exports `lockFile(file)`. On Linux and macOS it runs `chmod 0600`. On Windows, where modes are ignored, it runs `icacls <file> /inheritance:r /grant:r <user>:(F)`. If locking fails the file still works with the operating system's default permissions.
+`packages/core/lib/base/private-file.js` exports `lockFile(file)`. On Linux and macOS it runs `chmod 0600`. On Windows, where modes are ignored, it runs `icacls <file> /inheritance:r /grant:r <user>:(F)`. If locking fails the file still works with the operating system's default permissions.
 
 Where it is used today:
 

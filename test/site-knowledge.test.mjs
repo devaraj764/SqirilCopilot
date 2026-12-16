@@ -1,11 +1,12 @@
 import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostKey, slug } from '../core/lib/sites/site-shared.js';
-import { shortcutsFromRun, checkShortcut, matchesShortcut } from '../core/lib/sites/site-shortcuts.js';
-import { globToRe, forOs, thisOs, parsePlatforms } from '../core/lib/sites/site-os.js';
-import { rng, beta } from '../core/lib/sites/site-bandit.js';
-const sitePacks = await import('../core/lib/sites/site-packs.js');
+import fs from 'node:fs';
+import { hostKey, slug } from '../packages/core/lib/sites/site-shared.js';
+import { shortcutsFromRun, checkShortcut, matchesShortcut } from '../packages/core/lib/sites/site-shortcuts.js';
+import { globToRe, forOs, thisOs, parsePlatforms } from '../packages/core/lib/sites/site-os.js';
+import { rng, beta } from '../packages/core/lib/sites/site-bandit.js';
+const sitePacks = await import('../packages/core/lib/sites/site-packs.js');
 
 test('site keys', () => {
   assert.equal(hostKey('www.YouTube.com:443'), 'youtube.com');
@@ -49,4 +50,18 @@ test('the flow draw is a probability, and site-packs re-exports what other files
   const b = beta(2, 3);
   assert.ok(b > 0 && b < 1);
   for (const n of ['hostKey', 'globToRe', 'shortcutsFromRun', 'checkShortcut', 'matchesShortcut', 'rng', 'thisOs', 'VERIFY_AFTER']) assert.ok(n in sitePacks, n);
+});
+
+test('a flow saved without a project folder goes into the pack of the site the tab is on', () => {
+  const md = '1. Go to https://mail.example.com and click "Compose".\n2. Type {recipient} into "To".\n3. Click "Send".\n';
+  const r = sitePacks.saveNewFlow('https://mail.example.com/inbox', 'Compose & send', md, 'Send an email');
+  assert.equal(r.host, 'mail.example.com');
+  assert.equal(r.name, 'compose-send');
+  const text = fs.readFileSync(`${r.dir}/flows/compose-send.md`, 'utf8');
+  assert.match(text, /description: Send an email/);
+  assert.match(text, /source: user/);
+  assert.match(text, /Type \{recipient\}/);
+  assert.throws(() => sitePacks.saveNewFlow('https://mail.example.com/', 'compose-send', md), /already has a flow/); // never overwrites
+  assert.throws(() => sitePacks.saveNewFlow('http://mail.example.com/', 'x', md), /secure/);
+  assert.throws(() => sitePacks.saveNewFlow('https://mail.example.com/', 'y', ''), /no steps/);
 });

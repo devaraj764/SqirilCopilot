@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.SQIRIL_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-ready-'));
-const { PageTools } = await import('../core/lib/browser/page-tools.js');
+const { PageTools } = await import('../packages/core/lib/browser/page-tools.js');
 
 // Like the Chrome tab wrapper: "loading" is a cached copy that only changes when refreshState() reads it again from Chrome.
 function fakeTab({ doneAfterReads = 1 } = {}) {

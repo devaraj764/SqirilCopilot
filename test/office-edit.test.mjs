@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeXlsx, makeDocx, setCells, apply, edit } from '../core/lib/brain/office.js';
-import { workbook } from '../core/lib/brain/xlsx-view.js';
-import { unzip } from '../core/lib/brain/extract.js';
+import { makeXlsx, makeDocx, setCells, apply, edit } from '../packages/core/lib/brain/office.js';
+import { workbook } from '../packages/core/lib/brain/xlsx-view.js';
+import { unzip } from '../packages/core/lib/brain/extract.js';
 
 const sheetOf = (buf) => workbook(buf).sheets[0];
 const cell = (sh, r, c) => sh.rows.find((x) => x[0] === r)?.[2].find((x) => x[0] === c);
@@ -52,8 +52,8 @@ test('apply picks the right way to change a file', () => {
 import { dataDir } from './helpers.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-const myfiles = await import('../core/lib/brain/myfiles.js');
-const chatfiles = await import('../core/lib/brain/chatfiles.js');
+const myfiles = await import('../packages/core/lib/brain/myfiles.js');
+const chatfiles = await import('../packages/core/lib/brain/chatfiles.js');
 
 test('saving edits to a file in My files keeps the original and shows the new content', () => {
   const src = path.join(dataDir, 'budget.xlsx');

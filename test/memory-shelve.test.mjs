@@ -2,7 +2,7 @@ import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const mem = await import('../core/lib/brain/memory.js');
+const mem = await import('../packages/core/lib/brain/memory.js');
 const texts = () => mem.relations({}).map((r) => r.text);
 
 test('a newer one-value fact replaces the older one even when the AI did not say so, and the old one stays as history', () => {
@@ -54,7 +54,7 @@ test('everything about one entity can be set aside and brought back; pinned ones
 });
 
 test('earlier tasks and pages about something set aside are not recalled, until it is brought back', async () => {
-  const kb = await import('../core/lib/brain/knowledge.js');
+  const kb = await import('../packages/core/lib/brain/knowledge.js');
   mem.relate({ pred: 'worked_at', obj: 'Hooli', objType: 'organization', text: 'Used to work at Hooli' });
   const k = kb.add({ kind: 'episode', title: 'Hooli quarterly report', content: 'Made the Hooli quarterly report for the finance team', source: 'task' });
   mem.link(k, ['Hooli']);
@@ -70,7 +70,7 @@ test('earlier tasks and pages about something set aside are not recalled, until 
 });
 
 test('a single saved page can be set aside: it is not found by search or recall, still listed, and comes back', async () => {
-  const kb = await import('../core/lib/brain/knowledge.js');
+  const kb = await import('../packages/core/lib/brain/knowledge.js');
   const id = kb.add({ kind: 'doc', title: 'Zanzibar travel notes', content: 'Ferry times and hotels for the Zanzibar trip', source: 'user' });
   const found = async () => (await kb.search('zanzibar ferry hotels', 5)).some((r) => r.id === id);
   assert.equal(await found(), true);

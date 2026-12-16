@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-timing-'));
 process.env.SQIRIL_DATA = dir; // before the module loads, so nothing touches the real data folder
-const { timed, summarize, timingOn } = await import('../core/lib/base/timing.js');
+const { timed, summarize, timingOn } = await import('../packages/core/lib/base/timing.js');
 const marker = path.join(dir, 'timing.on'), log = path.join(dir, 'timing.jsonl');
 const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 

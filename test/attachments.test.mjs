@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { taskWith, historyLine, DEFAULT_ASK } = await import('../window/src/components/chat/attachments.ts');
+const { taskWith, historyLine, DEFAULT_ASK } = await import('../apps/panel/src/components/chat/attachments.ts');
 const pdf = { id: 'a', name: 'resume.pdf', size: 84000, path: '/home/u/.sqiril-copilot/chat-files/c/a-resume.pdf' };
 const csv = { id: 'b', name: 'data.csv', size: 12, path: '/p/b-data.csv', text: 'a,b\n1,2' };
 

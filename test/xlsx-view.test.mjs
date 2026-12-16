@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatNumber } from '../core/lib/brain/xlsx-view.js';
+import { formatNumber } from '../packages/core/lib/brain/xlsx-view.js';
 
 test('numbers are shown the way their Excel format shows them', () => {
   assert.equal(formatNumber(46259, 'dd mmm yyyy'), '25 Aug 2026');

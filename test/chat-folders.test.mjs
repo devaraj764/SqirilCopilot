@@ -2,7 +2,7 @@ import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const chats = await import('../core/lib/base/chats.js');
+const chats = await import('../packages/core/lib/base/chats.js');
 const save = (id, title = id) => chats.save({ id, title, messages: [{ kind: 'user', text: title }] });
 
 test('a new chat is in no folder, and a folder needs a unique name', () => {

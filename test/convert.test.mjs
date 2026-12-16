@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { linesToMarkdown, docxToMarkdown, markdownToHtml, markdownToText, convert } from '../core/lib/brain/convert.js';
-import { makeDocx } from '../core/lib/brain/office.js';
+import { linesToMarkdown, docxToMarkdown, markdownToHtml, markdownToText, convert } from '../packages/core/lib/brain/convert.js';
+import { makeDocx } from '../packages/core/lib/brain/office.js';
 
 const line = (y, text, o = {}) => ({ y, x: 40, w: 300, size: 12, text, ...o });
 
@@ -54,8 +54,8 @@ test('text and html output, and unsupported targets', async () => {
 
 test('convert end to end: a Word file becomes a saved Markdown file and a Word copy in the Copilot folder', async () => {
   await import('./helpers.mjs');
-  const chatfiles = await import('../core/lib/brain/chatfiles.js');
-  const made = await import('../core/lib/brain/madefiles.js');
+  const chatfiles = await import('../packages/core/lib/brain/chatfiles.js');
+  const made = await import('../packages/core/lib/brain/madefiles.js');
   const src = made.make({ filename: 'plan.docx', content: '# Plan\n\nFirst **step**.\n\n- one\n- two' });
   const read = chatfiles.read(src.chat, src.id);
   assert.ok(read.ok);
@@ -70,8 +70,8 @@ test('convert end to end: a Word file becomes a saved Markdown file and a Word c
 });
 
 test('PDF output is a real PDF that reads back to the same text, across several pages', async () => {
-  const { markdownToPdf } = await import('../core/lib/brain/pdf-out.js');
-  const { pdfToMarkdown } = await import('../core/lib/brain/convert.js');
+  const { markdownToPdf } = await import('../packages/core/lib/brain/pdf-out.js');
+  const { pdfToMarkdown } = await import('../packages/core/lib/brain/convert.js');
   const md = '# Report\n\n' + Array.from({ length: 60 }, (_, i) => `Paragraph ${i} with some (brackets), a back\\slash and \u201cquotes\u201d to wrap across the line when it gets long enough to need it.`).join('\n\n') + '\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |';
   const buf = markdownToPdf(md, 'Report');
   assert.equal(buf.subarray(0, 5).toString(), '%PDF-');

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.SQIRIL_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-rpc-'));
-const { createRpc } = await import('../core/rpc.js');
+const { createRpc } = await import('../packages/core/rpc.js');
 
 function rpcWith(run) {
   const pushed = [];

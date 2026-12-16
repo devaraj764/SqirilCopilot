@@ -1,7 +1,7 @@
 import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const sp = await import('../core/lib/sites/site-packs.js');
+const sp = await import('../packages/core/lib/sites/site-packs.js');
 
 test('words match across endings and a one-letter slip, but not across a longer word that merely starts the same', () => {
   for (const [a, b] of [['post', 'posts'], ['send', 'sending'], ['compose', 'composes'], ['message', 'messsage'], ['message', 'mesage'], ['search', 'searches']]) assert.equal(sp.sameWord(a, b), true, `${a} ~ ${b}`);

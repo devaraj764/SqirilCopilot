@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const chatfiles = await import('../core/lib/brain/chatfiles.js');
-const myfiles = await import('../core/lib/brain/myfiles.js');
+const chatfiles = await import('../packages/core/lib/brain/chatfiles.js');
+const myfiles = await import('../packages/core/lib/brain/myfiles.js');
 const b64 = (s) => Buffer.from(s).toString('base64');
 const CHAT = '11111111-2222-3333-4444-555555555555';
 

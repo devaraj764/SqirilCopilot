@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { compileLine, compileFlow, MAX_RUN } from '../core/lib/sites/flow-exec.js';
+import { compileLine, compileFlow, MAX_RUN } from '../packages/core/lib/sites/flow-exec.js';
 
 const one = (l, i) => compileLine(l, i);
 
@@ -131,8 +131,8 @@ test('typing into "the box" works only right after a click, and a click may say 
 });
 
 // ---- recorded flows and the wording check ----
-import { describe, addStep } from '../core/lib/browser/recorder-steps.js';
-import { looseSteps, RUNNABLE_STYLE } from '../core/lib/sites/flow-exec.js';
+import { describe, addStep } from '../packages/core/lib/browser/recorder-steps.js';
+import { looseSteps, RUNNABLE_STYLE } from '../packages/core/lib/sites/flow-exec.js';
 
 test('a flow made from a recording runs: the text a recording writes is understood', () => {
   const steps = [];
@@ -187,7 +187,7 @@ test('the rule the prompts carry shows only forms the parser really runs', () =>
 });
 
 test('a step that posts, sends, buys or deletes is never run by code: it stops there for the user to be asked', async () => {
-  const { isActionStep } = await import('../core/lib/sites/site-packs.js');
+  const { isActionStep } = await import('../packages/core/lib/sites/site-packs.js');
   for (const l of ['Click "Send"', 'Click "Post"', 'Click "Reply"', 'Click "Submit"', 'Click "Delete forever"', 'Click "Place order"', 'Click "Subscribe"', 'Click "Publish"'])
     assert.equal(isActionStep(l), true, l);
   for (const l of ['Click "Compose"', 'Type {q} into "Search"', 'Click "Next"', 'Do not click "Send" until told', 'Type {post_text} into the box'])

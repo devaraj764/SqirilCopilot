@@ -1,6 +1,6 @@
 # Hybrid Brain internals
 
-Hybrid Brain is optional search by meaning, added to the Brain's keyword search. This page describes the code. For what it means to users, see [Hybrid Brain](https://devaraj764.github.io/sqiril-copilot-site/user/brain/#hybrid-brain). Files: `core/lib/brain/embed.js`, `embed-worker.js`, `chunk.js`, `knowledge.js`, `memory.js`.
+Hybrid Brain is optional search by meaning, added to the Brain's keyword search. This page describes the code. For what it means to users, see [Hybrid Brain](https://devaraj764.github.io/sqiril-copilot-site/user/brain/#hybrid-brain). Files: `packages/core/lib/brain/embed.js`, `embed-worker.js`, `chunk.js`, `knowledge.js`, `memory.js`.
 
 ## Overview
 

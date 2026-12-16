@@ -1,0 +1,70 @@
+# The only release workflow. Push a version tag (git tag v0.1.0-beta.5 && git push origin v0.1.0-beta.5) and it checks the tag, runs the
+# tests, builds the desktop installers (Linux, macOS arm and Intel, Windows) and publishes them, with the signed update files, as the release.
+# Run it by hand (Actions > desktop > Run workflow) to get installers as downloadable build files without a release.
+name: desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: The tag must match package.json, tauri.conf.json and Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          test "v$v" = "${GITHUB_REF_NAME}"
+          test "$v" = "$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+          grep -q "^version = \"$v\"" apps/desktop/src-tauri/Cargo.toml
+      - run: npm run typecheck
+      - run: cargo build --release --manifest-path apps/desktop/host/Cargo.toml
+      - run: npm test
+      - run: cargo test --manifest-path apps/desktop/native/Cargo.toml
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, args: '' }
+          - { os: macos-latest, args: '--target aarch64-apple-darwin' }
+          - { os: macos-13, args: '--target x86_64-apple-darwin' }
+          - { os: windows-latest, args: '' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri }
+      - if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      # The app's files, the Node runtime and the native host go into src-tauri/ before Tauri bundles them.
+      - run: npm run app:stage
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # signs the update files; the matching public key is in apps/desktop/src-tauri/tauri.conf.json
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Sqiril Copilot __VERSION__
+          releaseDraft: false
+          # not a pre-release, even for a -beta version: GitHub's "latest" release (what the updater and the update check read) skips pre-releases
+          prerelease: false
+          args: ${{ matrix.args }}

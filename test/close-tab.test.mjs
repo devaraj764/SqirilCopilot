@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.SQIRIL_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-tab-'));
-const { ChromeBrowser } = await import('../core/lib/browser/chrome-wc.js');
+const { ChromeBrowser } = await import('../packages/core/lib/browser/chrome-wc.js');
 
 // A fake extension: Chrome takes a moment to close a tab, so the tab list still shows it for a short while afterwards.
 function fakeExt(tabs, closeDelay = 30) {

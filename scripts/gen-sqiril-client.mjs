@@ -1,6 +1,6 @@
-// Builds window/src/lib/sqiril.ts from SqirilBrowser's preload (the list of everything the UI can ask for).
+// Builds apps/panel/src/lib/sqiril.ts from SqirilBrowser's preload (the list of everything the UI can ask for).
 // Each ipcRenderer.invoke / send / on becomes a message to the core over its WebSocket, with the same channel name,
-// so the screens copied from SqirilBrowser run unchanged and the core answers with the handlers in core/rpc.js.
+// so the screens copied from SqirilBrowser run unchanged and the core answers with the handlers in packages/core/rpc.js.
 import fs from "node:fs";
 const src = fs.readFileSync(new URL("../../SqirilBrowser/src/preload/index.js", import.meta.url), "utf8");
 const start = src.indexOf("contextBridge.exposeInMainWorld('sqiril', {");
@@ -64,5 +64,5 @@ Object.assign(sqiril, {
 })
 window.sqiril = sqiril
 `;
-fs.writeFileSync(new URL("../window/src/lib/sqiril.ts", import.meta.url), out);
-console.log("wrote window/src/lib/sqiril.ts,", (out.match(/^\s+\w+:/gm) || []).length, "functions");
+fs.writeFileSync(new URL("../apps/panel/src/lib/sqiril.ts", import.meta.url), out);
+console.log("wrote apps/panel/src/lib/sqiril.ts,", (out.match(/^\s+\w+:/gm) || []).length, "functions");

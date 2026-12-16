@@ -4,7 +4,7 @@
 
 Sqiril Copilot is an AI assistant that works inside your own Chrome. You tell it what you want in a chat side panel, and it clicks, types and fills in forms in your signed-in tabs, remembers what matters, and **asks before it sends, buys or deletes anything**. Because it uses your real Chrome, your Google and other sign-ins already work. There is no separate browser and no API key to paste.
 
-> **Beta.** This is `0.2.0-beta`. It works, but expect rough edges. Please report what you find.
+> **Beta.** This is `0.1.0-beta`. It works, but expect rough edges. Please report what you find.
 
 ## What it does
 
@@ -20,44 +20,30 @@ It runs on a coding agent you already have signed in (Claude Code, Codex, Gemini
 
 ## Install
 
-You need Chrome or Chromium and one of the coding agents above, signed in. Windows, macOS and Linux (64-bit) are supported. You do not need to install Node.js: the installer adds its own copy if your computer has none.
+You need Chrome or Chromium and one of the coding agents above, signed in. Windows, macOS and Linux (64-bit) are supported. You do not need to install Node.js: the app carries its own.
 
-macOS and Linux:
+Download the installer for your system from the [latest release](https://github.com/devaraj764/SqirilCopilot/releases/latest) and open it. The app starts in your system tray and opens the control panel on a short setup: Welcome, add the extension to Chrome (a button opens Chrome's extensions page, and the step turns green by itself when Chrome connects), choose the coding agent, done. It copies the Chrome extension to `~/.sqiril-copilot/extension`.
 
-```sh
-curl -fsSL https://devaraj764.github.io/sqiril-copilot-site/install.sh | sh
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://devaraj764.github.io/sqiril-copilot-site/install.ps1 | iex
-```
-
-It downloads the latest release from GitHub (about 1 MB), sets up the `sqiril-copilot` command and starts it.
-
-The first start opens the control panel on a **Get started** guide and copies the Chrome extension to `~/.sqiril-copilot/extension`.
-
-1. Run `sqiril-copilot extension`. It prints the extension folder.
+1. In the guide, press **Show the folder** to see the extension folder.
 2. In Chrome open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose that folder.
-3. Click the Sqiril icon, paste the pairing token shown in the control panel, and press **Pair**.
+3. Chrome connects by itself once the extension is loaded (the app registers a small native-messaging host, so no pairing is needed). If it does not, paste the pairing token shown in the control panel into the Sqiril icon's popup and press **Pair**.
 4. Open the side panel and ask for something, for example "find the cheapest direct flight to Lisbon on the 14th".
 
-## Commands
+Closing the window keeps Sqiril running in the tray, so reminders and watchers continue. Press **Ctrl+Shift+Space** from anywhere to bring the window up with the cursor in the message box. Use the tray icon to open the window, check for updates or quit. If the core ever crashes the app restarts it (its log is `~/.sqiril-copilot/core.log`). The pairing token is kept in your system keychain (macOS Keychain, Windows Credential Manager, or the Linux secret service); on a Linux session without one the app falls back to the token file. The app updates itself: it asks when a new version is out, installs it and restarts. If the extension changed, the control panel tells you to reload it in `chrome://extensions`.
 
-| Command | What it does |
-|---|---|
-| `sqiril-copilot start` | Runs it in the background |
-| `sqiril-copilot stop` | Stops it |
-| `sqiril-copilot status` | Running or not, the port, whether Chrome is connected |
-| `sqiril-copilot restart` | Stops and starts it |
-| `sqiril-copilot update` | Installs the newest version from GitHub and restarts it (`--force` reinstalls the same one) |
-| `sqiril-copilot logs [-f]` | Its recent output, `-f` to follow |
-| `sqiril-copilot autostart on\|off` | Start it whenever you log in |
-| `sqiril-copilot extension` | Prints the extension folder |
-| `sqiril-copilot` | Runs it in this terminal; Ctrl+C stops it |
+> The installers are not code-signed yet, so macOS and Windows warn the first time you open them.
 
-To update, run `sqiril-copilot update`, then reload the extension in `chrome://extensions`. The control panel and the Chrome side panel also show a bar when a newer version is out. What changed in each version: https://devaraj764.github.io/sqiril-copilot-site/updates/
+## Building and running from source
+
+```sh
+npm ci
+npm run build        # the control panel and the extension's side panel
+npm start            # the core and control panel, without the desktop shell (developer command line)
+npm test
+npm run app:build    # the desktop installer for this system (needs Rust and the Tauri system libraries)
+```
+
+`npm start` runs the same core as the desktop app. It also offers `sqiril-copilot start | stop | status | logs | autostart | extension | test`; run `node packages/cli/bin/sqiril-copilot.js --help`.
 
 ## Privacy and safety
 
@@ -69,47 +55,16 @@ To update, run `sqiril-copilot update`, then reload the extension in `chrome://e
 ## How it is built
 
 ```
- Control panel  ──▶  Core (local Node process)  ◀──▶  Chrome + extension
- (React, served      agents, tools, Brain,             chat side panel and
-  by the core)       flows, files, settings            the bridge to your tabs
+ Desktop app (Tauri, Rust)       window, tray, hotkey, keychain, notifications, updates, starts and restarts the core
+        |
+ Control panel  <--->  Core (local Node process)  <--->  Chrome + extension
+ (React, served        agents, tools, Brain,              chat side panel and
+  by the core)         flows, files, settings             the bridge to your tabs
 ```
 
-- `core/`: the headless Node core (agents, tools, Brain, files, WebSocket bridge).
-- `window/`: the control panel UI (React, Vite, Tailwind). The same chat is built into the extension side panel.
-- `extension/`: the Chrome extension (Manifest V3).
-- `bin/`: the `sqiril-copilot` command.
-- `docs/contributor/`: architecture, modules, data, security model, testing and releasing.
-
-## Develop
-
-```sh
-git clone https://github.com/devaraj764/SqirilCopilot.git
-cd SqirilCopilot
-npm install --legacy-peer-deps
-npm run build      # control panel and extension panel
-npm start          # the core on http://127.0.0.1:17871
-npm test           # the test suite
-npm run typecheck
-```
-
-`npm run dev` runs the two watchers and the core together. Chrome 156 ignores `--load-extension`, so load the `extension/` folder by hand with **Load unpacked**. See `docs/contributor/` for the details.
-
-## Documentation
-
-The user guide, install steps and troubleshooting are on the Sqiril Copilot site.
-
-## Websites that forbid automation
-
-X, LinkedIn, Reddit and many other sites write in their rules that bots and automation are not allowed, and they can limit or close accounts that break them. The Copilot shows a heads-up on those sites, reads the robots.txt and Terms of other sites once and warns you if they forbid bots (switch off in Settings), and keeps to the few actions you ask for. On social networks, use it to read and draft, and press Post yourself. Details: https://devaraj764.github.io/sqiril-copilot-site/user/site-rules/
-
-## Contributing
-
-The source is public so you can read it, run it and fork it under the MIT license. It is not open to outside contributions: pull requests, feature requests and discussions are not accepted, and may be closed without review. The one exception is problem reports: when something goes wrong, the control panel's "Report on GitHub" button opens a ready-made issue with personal details removed.
-
-## Security
-
-Found a security problem? Please use GitHub's private "Report a vulnerability" button on the Security tab instead of posting it in public.
-
-## License
-
-UNLICENSED for now. All rights reserved.
+- `apps/desktop/`: the Tauri shell (Rust) and the script that stages what the installer bundles, including a Node.js runtime.
+- `apps/panel/`: the control panel UI (React, Vite, Tailwind). The same chat is built into the extension side panel.
+- `apps/extension/`: the Chrome extension (Manifest V3).
+- `packages/core/`: the headless Node core (agents, tools, Brain, files, WebSocket bridge).
+- `packages/cli/`: the developer command line, which runs the core without the desktop shell.
+- `docs/`: contributor documentation. `test/`: tests. `scripts/`: one-off maintenance scripts.

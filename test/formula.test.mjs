@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { calc, CellError, Unsupported } = await import('../window/src/lib/formula.ts');
+const { calc, CellError, Unsupported } = await import('../apps/panel/src/lib/formula.ts');
 const data = { '0,0': 1, '1,0': 2, '2,0': 3, '0,1': 'a', '1,1': 'b', '2,1': 'a' };
 const look = (r, c) => data[`${r},${c}`] ?? null;
 const run = (f) => calc(f, look);

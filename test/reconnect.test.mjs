@@ -12,7 +12,7 @@ process.env.SQIRIL_EXT_WAIT_MS = '1200';
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const port = await freePort();
 const token = 'reconnect-test-token-0123456789abcdef';
-const { start } = await import('../core/server.js');
+const { start } = await import('../packages/core/server.js');
 const core = await start({ port: port, token, log: () => {} });
 
 // Listeners are attached the moment the socket is made: the core sends a waiting call in the same packet that accepts the connection.
@@ -25,9 +25,12 @@ const open = (kind, origin, onMessage) => new Promise((res, rej) => {
 const panel = () => open('ui', `http://127.0.0.1:${port}`);
 const EXT_ORIGIN = 'chrome-extension://aaaabbbbccccddddeeeeffffgggghhhh';
 const extension = (onCall = (ws, m) => ws.send(JSON.stringify({ id: m.id, result: { ok: true, method: m.method } }))) =>
-  open('ext', EXT_ORIGIN, (ws, m) => { if (m.method) onCall(ws, m); });
+  open('ext', EXT_ORIGIN, (ws, m) => {
+    if (m.method === 'ext.info') return ws.send(JSON.stringify({ id: m.id, result: { version: '0.1.0', protocol: 1 } })); // the core asks this itself when an extension connects
+    if (m.method) onCall(ws, m);
+  });
 let n = 0;
-const ask = (ui, method = 'ext.info') => new Promise((res) => {
+const ask = (ui, method = 'tabs.list') => new Promise((res) => {
   const id = ++n;
   const h = (raw) => { const m = JSON.parse(String(raw)); if (m.type === 'result' && m.id === id) { ui.off('message', h); res(m); } };
   ui.on('message', h);
@@ -81,6 +84,17 @@ test('a second extension connection replaces the first, and calls still work', a
   const r = await ask(ui);
   assert.equal(r.result.ok, true);
   second.close(); ui.close();
+  await sleep(100);
+});
+
+test('the panel is told when Chrome has an older extension than the app ships', async () => {
+  const ui = await panel();
+  const told = new Promise((res) => ui.on('message', (raw) => { const m = JSON.parse(String(raw)); if (m.type === 'status' && m.extVersion) res(m.extVersion); }));
+  const ext = await open('ext', EXT_ORIGIN, (ws, m) => { if (m.method === 'ext.info') ws.send(JSON.stringify({ id: m.id, result: { version: '0.0.1' } })); });
+  const v = await told;
+  assert.equal(v.state, 'update');
+  assert.equal(v.loaded, '0.0.1');
+  ext.close(); ui.close();
   await sleep(100);
 });
 

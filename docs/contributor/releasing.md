@@ -1,62 +1,61 @@
 # Releasing
 
-Releases are published on GitHub. There is no package registry account, login or token involved: a workflow builds the release file and attaches it to a GitHub Release, and both the installers and the app's update check read that.
+Releases are published on GitHub by one workflow, `.github/workflows/desktop.yml`. There is no package registry account involved. The desktop app, its signed update files and the app's own update check all read the same GitHub Release.
 
 ## How to release
 
-1. Set `version` in `package.json` (for example `0.1.0-beta.2`) and commit.
-2. Push a tag that matches it, with a leading `v`:
+1. Set the same version in three places and commit: `package.json`, `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/src-tauri/Cargo.toml` (for example `0.1.0-beta.5`).
+2. If anything in `apps/extension/` changed, raise `apps/extension/manifest.json` `version` too (see Versions below).
+3. Push a tag that matches, with a leading `v`:
    ```sh
-   git tag v0.1.0-beta.2
-   git push origin main v0.1.0-beta.2
+   git tag v0.1.0-beta.5
+   git push origin main v0.1.0-beta.5
    ```
-3. The `release` workflow (`.github/workflows/release.yml`) runs. It checks the tag equals `package.json`'s version, runs the typecheck and the tests, builds both UIs, packs `sqiril-copilot.tgz` (about 1 MB) and creates the Release with that file attached.
+4. The workflow checks the tag against the three versions, runs the typecheck and the tests, then builds on Linux, macOS (Apple silicon and Intel) and Windows. It attaches the installers and `latest.json` (the update manifest) to a Release.
 
-The release file always has the same name, so `https://github.com/devaraj764/SqirilCopilot/releases/latest/download/sqiril-copilot.tgz` always points at the newest release. Publish it as a normal release, not a pre-release: GitHub's "latest" link skips pre-releases.
+Publish it as a normal release, never a pre-release, even for a `-beta` version. GitHub's "latest" release skips pre-releases, and both the updater (`.../releases/latest/download/latest.json`) and `packages/core/lib/base/update.js` read "latest". The workflow sets `prerelease: false`.
 
-## What is in the release file
+## One-time setup
 
-`package.json` `files` is an allow-list: `bin`, `core`, `window/dist`, `extension` and `README.md`. The control panel and the extension's side panel are build output, made by the `prepack` step (`npm run build`) when the file is packed. Check what would ship with `npm pack --dry-run`.
+The updater only accepts files signed with the key whose public half is in `tauri.conf.json` (`plugins.updater.pubkey`). The private key is a repository secret named `TAURI_SIGNING_PRIVATE_KEY`. Losing it means installed apps can no longer update; they would need a fresh install. Installers are not code-signed yet, so macOS and Windows show a warning on first open.
 
-Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core`, `pdfjs-dist` and `ws`. They are downloaded at install time. React, Vite and Tailwind are build-time only.
+## What is in the app
 
-## How people get it
+`apps/desktop/scripts/stage.mjs` (run by `npm run app:stage`, before `tauri build`) builds both UIs and copies `packages/cli`, `packages/core`, `apps/extension`, `apps/panel/dist` and a production-only `node_modules` into `apps/desktop/src-tauri/stage/`, with the same layout as the repository. It builds the native-messaging host and downloads the Node.js 24 runtime for the build machine into `src-tauri/binaries/sqiril-node-<target>`, which Tauri bundles as a sidecar (installed as `sqiril-node`, never `node`, so it cannot collide with the system's nodejs package). Nothing needs to be installed on the user's computer.
 
-- **Installers.** `scripts/install.sh` (macOS and Linux) and `scripts/install.ps1` (Windows) are served from the site as `install.sh` and `install.ps1`. They find Node.js 24 or newer, or download the official build into `~/.sqiril-copilot/node` (`%LOCALAPPDATA%\Sqiril\node` on Windows), install the release file, put `sqiril-copilot` on the PATH and start it. Setting `SQIRIL_SOURCE` installs from another address or a local `.tgz`; the installer tests use that.
-- **Updates.** Running the installer again updates. The control panel's **Updates and data** page shows a **New** badge when a newer release exists.
-- **The site.** After a release, set `content/version.json` in the site repository to the new version and push it, so the install page names it.
+Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core`, `pdfjs-dist` and `ws`. React, Vite and Tailwind are build-time only.
 
-The installers are checked on Linux, macOS and Windows by `.github/workflows/installers.yml`.
+## How people get it and update it
+
+- **Install:** download the installer for their system from the GitHub Release.
+- **Update:** the app checks at start and from the tray menu (**Check for updates**), asks, then downloads, verifies the signature, stops the core, installs and restarts. This is Rust (`apps/desktop/src-tauri/src/main.rs`).
+- **Developers:** `npm start` runs the same core without the desktop shell (`packages/cli`).
 
 ## Versions
 
-- `package.json` `version` is the product version. `bin/sqiril-copilot.js` prints it (`-v`).
-- `extension/manifest.json` has its own `version`. It is not tied to the package version. Change it when the extension code changes, so copies can be told apart.
+- `package.json` `version` is the product version. `packages/cli/bin/sqiril-copilot.js` prints it (`-v`).
+- `apps/extension/manifest.json` has its own `version`, not tied to the product version. **Raise it whenever anything in `apps/extension/` changes.** The core compares it with the version Chrome has loaded (`packages/core/lib/base/ext-version.js`) and the control panel then asks the user to reload the extension. `PROTOCOL` in `background.js` and `MIN_PROTOCOL` / `MAX_PROTOCOL` in `ext-version.js` say what a core and an extension need from each other.
 - `mcp-server.js` reports a hard-coded server version to MCP clients. Nothing updates it when the package version changes.
 
 ## How the user gets the extension
 
-On every start, `syncExtension()` in `bin/sqiril-copilot.js` deletes `~/.sqiril-copilot/extension` and copies the installed `extension/` folder there, so Chrome loads a copy that does not move when the app is updated.
-
-After an update the folder contents change but Chrome does not notice. The user has to reload the extension in `chrome://extensions`. The Setup page checks this: it warns when the loaded extension lacks methods the core needs (`NEEDED` in `core/health.js`).
+On every start, `syncExtension()` in `packages/cli/bin/sqiril-copilot.js` deletes `~/.sqiril-copilot/extension` and copies the app's `apps/extension/` folder there, so Chrome loads a copy that does not move when the app is updated. Chrome does not notice a changed folder: the user reloads the extension in `chrome://extensions`, and the control panel tells them when to.
 
 ## The update check
 
-`core/lib/base/update.js`:
+`packages/core/lib/base/update.js`:
 
-- `check()` asks `https://api.github.com/repos/devaraj764/SqirilCopilot/releases/latest` with a 10 second timeout, and reads the release's tag.
-- HTTP 404 means no release yet: status `none`. Any other failure gives status `error`.
-- Otherwise it compares versions (`compareVersions`, semver-like, a pre-release sorts below the same number without one). Newer gives `available`.
-- It never installs. The state carries the command to show: the installer one-liner for the user's system. "A running program does not replace itself."
-- It runs when the control panel's Updates and data page is open and when the user presses **Check now**.
+- `check()` asks `https://api.github.com/repos/devaraj764/SqirilCopilot/releases/latest` with a 10 second timeout, and reads the release's tag. 404 means no release yet (`none`); any other failure is `error`.
+- It compares versions (`compareVersions`; a pre-release sorts below the same number without one). Newer gives `available`.
+- It never installs. In the desktop app the control panel hides its own update bar and points at the tray item; in a browser it links to the release page.
 
 ## Still open
 
 - A Chrome Web Store listing, or staying with Developer mode (see `docs/tasks.md`).
+- Code-signing certificates for macOS and Windows.
 - Checking Load unpacked on Chrome for macOS and Windows.
 
 ## Related pages
 
 - [Contributing](contributing.md) for the build scripts.
 - [Data and storage](data.md) for what lives in `~/.sqiril-copilot`.
-- [Getting started](https://devaraj764.github.io/sqiril-copilot-site/getting-started/) for the user's install path.

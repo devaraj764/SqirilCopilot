@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { parse, sniffDelimiter, isNumber, toNumber } = await import('../window/src/lib/csv.ts');
+const { parse, sniffDelimiter, isNumber, toNumber } = await import('../apps/panel/src/lib/csv.ts');
 
 test('quotes, escaped quotes and line breaks inside a cell', () => {
   assert.deepEqual(parse('a,b\n"x, y","she said ""hi"""\n"two\nlines",z\n'), [['a', 'b'], ['x, y', 'she said "hi"'], ['two\nlines', 'z']]);

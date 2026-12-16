@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.SQIRIL_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-kept-'));
-const { PageTools } = await import('../core/lib/browser/page-tools.js');
+const { PageTools } = await import('../packages/core/lib/browser/page-tools.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A live page (X, a feed): its content never goes quiet, so "wait until it settles" always runs to its cap.

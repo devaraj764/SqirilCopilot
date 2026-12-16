@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "./helpers.mjs";
 
-const tools = await import("../core/lib/agent/tools.js");
+const tools = await import("../packages/core/lib/agent/tools.js");
 
 // A tool call that has to get past the pause gate (an unknown tool name fails right after it, which is all the test needs).
 const call = () => tools.runTool("no_such_tool", {}, {}).then(() => "ran", () => "ran");

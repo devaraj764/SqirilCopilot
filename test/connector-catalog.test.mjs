@@ -2,7 +2,7 @@ import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const c = await import('../core/lib/sites/connectors.js');
+const c = await import('../packages/core/lib/sites/connectors.js');
 
 test('every ready-made connector has a guide, a key page, a test call and only its own https host', () => {
   const ids = new Set();

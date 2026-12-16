@@ -2,9 +2,9 @@ import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const permissions = await import('../core/lib/safety/permissions.js');
-const approvals = await import('../core/lib/safety/approvals.js');
-const settings = await import('../core/lib/base/settings.js');
+const permissions = await import('../packages/core/lib/safety/permissions.js');
+const approvals = await import('../packages/core/lib/safety/approvals.js');
+const settings = await import('../packages/core/lib/base/settings.js');
 
 test('site hosts match exactly, with www and port stripped', () => {
   assert.equal(permissions.scopeOf('send', 'WWW.Mail.Google.com:443'), 'mail.google.com');

@@ -2,16 +2,19 @@
   "name": "@sqiril/copilot",
   "version": "0.1.0-beta.4",
   "type": "module",
-  "description": "Sqiril Copilot without a built-in browser: a local core, a full UI window, and a Chrome extension for chat and automation.",
+  "description": "Sqiril Copilot: an AI assistant that works in your own Chrome. A desktop app (Tauri) with a local Node core, a control panel, and a Chrome extension.",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-autostart": "^2.7.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
     "axe-core": "^4.14.1",
     "pdfjs-dist": "^6.5.438",
     "ws": "^8.23.1"
   },
   "scripts": {
-    "dev": "npm run dev:window & npm run dev:panel & node bin/sqiril-copilot.js; kill 0",
-    "start": "node bin/sqiril-copilot.js",
+    "dev": "npm run dev:window & npm run dev:panel & node packages/cli/bin/sqiril-copilot.js; kill 0",
+    "start": "node packages/cli/bin/sqiril-copilot.js",
     "build:window": "vite build",
     "build:panel": "vite build --config vite.panel.config.ts",
     "build": "npm run build:window && npm run build:panel",
@@ -19,13 +22,16 @@
     "dev:panel": "vite build --config vite.panel.config.ts --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-reporter=spec \"test/*.test.mjs\"",
-    "prepack": "npm run build"
+    "app:stage": "node apps/desktop/scripts/stage.mjs",
+    "app:dev": "node scripts/dev-check.mjs && (npm run dev:window & npm run dev:panel & node --watch-path=packages/core --watch-path=packages/cli packages/cli/bin/sqiril-copilot.js --no-open & (sleep 4; cd apps/desktop && tauri dev); kill 0)",
+    "app:build": "npm run app:stage && cd apps/desktop && tauri build"
   },
   "devDependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -45,21 +51,12 @@
     "vite": "^8.4.2"
   },
   "license": "MIT",
-  "bin": {
-    "sqiril-copilot": "bin/sqiril-copilot.js"
-  },
-  "files": [
-    "bin",
-    "core",
-    "window/dist",
-    "extension",
-    "README.md"
-  ],
   "engines": {
     "node": ">=24"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/devaraj764/SqirilCopilot.git"
-  }
+  },
+  "private": true
 }

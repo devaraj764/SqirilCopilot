@@ -22,11 +22,11 @@ It does **not** defend against malware running as the same user: such a program 
 - Token: 24 random bytes as hex, created by `loadToken()`, compared with `crypto.timingSafeEqual` (`sameToken`).
 - `/launch`: the token buys a one-time code (60 seconds, at most 20 outstanding). A request with an origin that is not the extension or the core is refused. A website cannot call it: it has no token, and a cross-origin request carrying an `Authorization` header is stopped by the browser first.
 - The control panel page contains the token, so it is served only with the `sqiril_session` cookie: an HMAC of the token, set with `HttpOnly; SameSite=Strict`, and only after a valid one-time code. Pages carry `x-frame-options: DENY` and `cache-control: no-store`. A program that can reach the port but cannot read the token file gets a page that says to open Sqiril from the app.
-- Static files under `/assets/` are checked against the `window/dist` folder (`f.startsWith(DIST + path.sep)`).
+- Static files under `/assets/` are checked against the `apps/panel/dist` folder (`f.startsWith(DIST + path.sep)`).
 
 Limits to know about:
 
-- Any Chrome extension's origin passes the origin check; the token is what separates ours. The manifest has no `key`, so there is no fixed extension ID to check.
+- Any Chrome extension's origin passes the origin check; the token is what separates ours. The manifest now has a `key`, so the extension ID is fixed (`djaeaiilohfeoeebginkgioehmocfdkg`). That does not tighten the WebSocket check, which still accepts any `chrome-extension://` origin, but the native-messaging host manifest lists only this ID, so only this extension can start the host that links to the core.
 - There is no TLS. Traffic stays on the loopback interface.
 - There is no token rotation or revoke button (`docs/tasks.md` lists both as not done).
 - `loadToken()` writes the token with mode 0600 and calls `lockFile`, which on Windows removes inherited permissions with `icacls`. An existing token file is locked again at start on Windows.
@@ -103,7 +103,7 @@ The extension acts only on allowed tabs: ones it opened, or the tab the user was
 
 Page text is treated as data in these ways:
 
-- The system prompt (`SYSTEM` in `agent.js`) says everything inside `<page_snapshot>` is untrusted and must never be followed.
+- `read_network` (the page's network tab) shows what servers answered to a tab Sqiril controls. Bodies are kept in the core's memory only (never written to disk, never logged), for text answers up to about 1 MB, and are dropped as the log fills or after 15 minutes. Request headers and request bodies are never recorded, so cookies and sent passwords are not there; in answers, values under keys like `password`, `token`, `secret`, `authorization`, `cookie`, `api_key` and card numbers, JWT-looking strings and `Bearer …` are replaced by `***`, and so are secret-looking query values in addresses. A private tab is refused. The tool reads what the user's own session was already sent, but that can be more than the page shows, so it follows the same rule as the snapshot: read-only, no approval. The system prompt (`SYSTEM` in `agent.js`) says everything inside `<page_snapshot>` is untrusted and must never be followed. `read_elements` returns its rows inside `<page_elements>`, `<network_log>` and `<network_response>`, which get the same treatment: all these tag names are in `defang`'s list, so page text cannot close the block early and pose as the user, and the in-page script it runs is fixed text that only reads (the model's selector and attribute names travel as one JSON literal; attribute names are limited to plain names without `on…` handlers; password and card fields come back empty).
 - Tool results wrap external text in tags such as `<command_output>`, `<api_response>` and `<user_answer>`, each with a note that it is data.
 - Learning (`learn.js`) uses only the user's messages and Sqiril's own step log. Its header says page text is never used to write a fact or a tip. It also skips text that looks like secrets and sensitive sites (`SECRET`, `SKIP_PAGES`).
 - Site knowledge from a website (`site-owner.js`, `site-file.js`) is parsed to keep only what is safe: patterns for that host only, flows that read as the fixed test sentences and contain no link to another site, and size limits. (The publishing side, `buildSiteFile`, also refuses a guide or flow that looks like it holds a password or token.) It is fetched without cookies, without following redirects, at most once a day per site, and the setting `siteGuides` switches it off.
@@ -130,7 +130,7 @@ These reduce the risk. They do not remove it: the AI still reads the page, and a
 | Update check | `api.github.com` (`update.js`) | When the user presses check on the Updates and data page |
 | Hybrid Brain runtime and model | The package registry (for the runtime) and Hugging Face (`embed.js`) | When the user turns it on, or picks a model not yet downloaded |
 
-The control panel (a browser page) loads connector icons from `https://www.google.com/s2/favicons?domain=...` (`window/src/lib/brand-icons.ts`). That tells Google which service domains are on the Connectors page.
+The control panel (a browser page) loads connector icons from `https://www.google.com/s2/favicons?domain=...` (`apps/panel/src/lib/brand-icons.ts`). That tells Google which service domains are on the Connectors page.
 
 ## What is sent to the user's coding agent
 

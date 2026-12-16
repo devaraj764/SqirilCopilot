@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-const chatfiles = await import('../core/lib/brain/chatfiles.js');
-const made = await import('../core/lib/brain/madefiles.js');
-const office = await import('../core/lib/brain/office.js');
-const { extract, unzip } = await import('../core/lib/brain/extract.js');
+const chatfiles = await import('../packages/core/lib/brain/chatfiles.js');
+const made = await import('../packages/core/lib/brain/madefiles.js');
+const office = await import('../packages/core/lib/brain/office.js');
+const { extract, unzip } = await import('../packages/core/lib/brain/extract.js');
 const b64 = (s) => Buffer.from(s).toString('base64');
 const CHAT = '11111111-2222-3333-4444-555555555555';
 const inside = (p) => path.resolve(p).startsWith(path.join(chatfiles.root(), 'made-files') + path.sep);
@@ -113,7 +113,7 @@ test('edit_file changes slide text and spreadsheet cells, and leaves the rest of
 });
 
 test('the viewer gets the structure of Word, Excel and PowerPoint files', async () => {
-  const { structure } = await import('../core/lib/brain/office-view.js');
+  const { structure } = await import('../packages/core/lib/brain/office-view.js');
   const dir = path.join(chatfiles.root(), 'view'); fs.mkdirSync(dir, { recursive: true });
   const w = (n, b) => { const p = path.join(dir, n); fs.writeFileSync(p, b); return p; };
   const doc = structure('cv.docx', w('cv.docx', office.makeDocx('# Jane\n\nBuilt **fast** and *clean* things.\n\n- one\n- two\n\n## Skills\nNode')));
@@ -188,9 +188,9 @@ test('the file manager lists every stored file, and deleting one removes it with
 });
 
 test('a Word paragraph centered by its style (not by the paragraph) reads as centered, and the read-back says so', async () => {
-  const { structure } = await import('../core/lib/brain/office-view.js');
-  const { describe, contains } = await import('../core/lib/brain/inspect.js');
-  const { zip } = await import('../core/lib/brain/office.js');
+  const { structure } = await import('../packages/core/lib/brain/office-view.js');
+  const { describe, contains } = await import('../packages/core/lib/brain/inspect.js');
+  const { zip } = await import('../packages/core/lib/brain/office.js');
   const doc = '<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Jane Doe</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Title"/><w:jc w:val="left"/></w:pPr><w:r><w:t>Left one</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Right bold</w:t></w:r></w:p></w:body></w:document>';
   const styles = '<w:styles xmlns:w="w"><w:style w:type="paragraph" w:styleId="Base"><w:pPr><w:jc w:val="center"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Title"><w:basedOn w:val="Base"/></w:style></w:styles>';
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'insp-')), 'cv.docx');
@@ -205,7 +205,7 @@ test('a Word paragraph centered by its style (not by the paragraph) reads as cen
 });
 
 test('the file tools read a saved file back, so the Copilot can see what really landed', async () => {
-  const { runFileTool, FILE_TOOL_NAMES } = await import('../core/lib/agent/file-tools.js');
+  const { runFileTool, FILE_TOOL_NAMES } = await import('../packages/core/lib/agent/file-tools.js');
   assert.ok(FILE_TOOL_NAMES.has('check_file') && FILE_TOOL_NAMES.has('edit_file'));
   const f = made.make({ filename: 'readback.docx', content: '# Jane Doe\n\nBuilt **fast** things.' });
   const seen = await runFileTool('check_file', { path: f.path }, { confirm: async () => 'copy', emit: () => {} });

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const d = await import('../core/lib/brain/doctools.js');
-const made = await import('../core/lib/brain/madefiles.js');
-const chatfiles = await import('../core/lib/brain/chatfiles.js');
+const d = await import('../packages/core/lib/brain/doctools.js');
+const made = await import('../packages/core/lib/brain/madefiles.js');
+const chatfiles = await import('../packages/core/lib/brain/chatfiles.js');
 
 /** A pretend computer: `programs` maps "program args" to { code, out }; anything else is "not found". Records what was run. */
 const pretend = (programs) => {

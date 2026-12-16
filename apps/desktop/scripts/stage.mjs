@@ -1,0 +1,56 @@
+// Prepares what the desktop app bundles (run by `npm run app:stage`, which `npm run app:build` and the release workflow do before `tauri build`):
+//   src-tauri/stage/     the same layout as the repository: packages/cli, packages/core, apps/panel/dist, apps/extension and a production-only node_modules
+//   src-tauri/binaries/  the Node.js 24 runtime for this machine, named the way Tauri wants a sidecar (sqiril-node-<target triple>; not plain "node", which would be installed as /usr/bin/node and collide with the system's nodejs package)
+// Needs the UI built first (npm run build) and runs on the machine that builds the installer.
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const T = path.join(ROOT, "apps", "desktop", "src-tauri");
+const NODE_VERSION = process.env.SQIRIL_NODE_VERSION || "24.14.0";
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: "inherit", shell: process.platform === "win32", ...opts });
+
+// 1. the app files
+execFileSync("npm", ["run", "build"], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
+const stage = path.join(T, "stage");
+fs.rmSync(stage, { recursive: true, force: true });
+fs.mkdirSync(stage, { recursive: true });
+for (const p of ["packages/cli", "packages/core", "apps/extension", "package.json", "package-lock.json"]) {
+  fs.mkdirSync(path.dirname(path.join(stage, p)), { recursive: true });
+  fs.cpSync(path.join(ROOT, p), path.join(stage, p), { recursive: true });
+}
+fs.mkdirSync(path.join(stage, "apps", "panel"), { recursive: true });
+fs.cpSync(path.join(ROOT, "apps", "panel", "dist"), path.join(stage, "apps", "panel", "dist"), { recursive: true });
+run("npm", ["ci", "--omit=dev", "--ignore-scripts"], { cwd: stage });
+
+// 2. The native-messaging host (Rust), as a second sidecar. The app copies it to ~/.sqiril-copilot/bin and registers it with Chrome.
+const triple = execFileSync("rustc", ["-vV"]).toString().match(/host: (\S+)/)[1];
+const win = process.platform === "win32";
+run("cargo", ["build", "--release", "--manifest-path", path.join(ROOT, "apps", "desktop", "host", "Cargo.toml")]);
+const hostOut = path.join(T, "binaries", `sqiril-host-${triple}${win ? ".exe" : ""}`);
+fs.mkdirSync(path.dirname(hostOut), { recursive: true });
+fs.copyFileSync(path.join(ROOT, "apps", "desktop", "host", "target", "release", `sqiril-host${win ? ".exe" : ""}`), hostOut);
+console.log(`Native host ready: ${hostOut}`);
+
+// 3. Node.js, as the sidecar
+const out = path.join(T, "binaries", `sqiril-node-${triple}${win ? ".exe" : ""}`);
+if (fs.existsSync(out)) { console.log(`Node sidecar already there: ${out}`); process.exit(0); }
+fs.mkdirSync(path.dirname(out), { recursive: true });
+const plat = { win32: "win", darwin: "darwin", linux: "linux" }[process.platform];
+const arch = { x64: "x64", arm64: "arm64" }[os.arch()];
+const base = `node-v${NODE_VERSION}-${plat}-${arch}`;
+const ext = win ? "zip" : plat === "darwin" ? "tar.gz" : "tar.xz";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-node-"));
+const archive = path.join(tmp, `${base}.${ext}`);
+const res = await fetch(`https://nodejs.org/dist/v${NODE_VERSION}/${base}.${ext}`);
+if (!res.ok) throw new Error(`Could not download Node ${NODE_VERSION}: ${res.status}`);
+fs.writeFileSync(archive, Buffer.from(await res.arrayBuffer()));
+// tar reads .zip too on Windows 10+ (bsdtar)
+run("tar", ["-xf", archive, "-C", tmp]);
+fs.copyFileSync(path.join(tmp, base, win ? "node.exe" : path.join("bin", "node")), out);
+fs.chmodSync(out, 0o755);
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`Node ${NODE_VERSION} ready: ${out}`);

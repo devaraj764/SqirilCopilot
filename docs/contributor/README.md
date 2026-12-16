@@ -10,11 +10,11 @@ This guide describes the code as it is today. Every claim names the file it come
 |---|---|
 | [Contributing](contributing.md) | Set up a checkout, scripts, conventions, how to add a tool, a connector guide or a migration |
 | [Architecture](architecture.md) | The three parts and how they talk |
-| [Module reference](modules.md) | Every file in `core/` and `core/lib/` with a one-line purpose |
+| [Module reference](modules.md) | Every file in `packages/core/` and `packages/core/lib/` with a one-line purpose |
 | [Data and storage](data.md) | The SQLite database, the folders in `~/.sqiril-copilot`, file permissions |
 | [Hybrid Brain internals](hybrid-brain-internals.md) | Embedding worker, chunking, vector tables, score fusion, the eval script |
 | [The Chrome extension](extension.md) | Manifest, background worker, debugger use, pairing, loading it |
-| [The control panel](window.md) | The React app in `window/`, its RPC client, theme and build |
+| [The control panel](window.md) | The React app in `apps/panel/`, its RPC client, theme and build |
 | [Security model](security.md) | What the code protects, and what it does not |
 | [Test runner internals](test-runner.md) | How `sqiril-copilot test` works |
 | [Decisions](decisions.md) | Why the project is built this way |
@@ -33,4 +33,4 @@ This guide describes the code as it is today. Every claim names the file it come
 
 These come from `package.json`. Releases are published on GitHub (see [Releasing](releasing.md)).
 
-> **Note:** Some files in `core/lib/` were copied from the older Sqiril Browser (an Electron app) and still carry comments or strings that mention it. The [architecture page](architecture.md) explains the shim that lets them run.
+> **Note:** Some files in `packages/core/lib/` were copied from the older Sqiril Browser (an Electron app) and still carry comments or strings that mention it. The [architecture page](architecture.md) explains the shim that lets them run.

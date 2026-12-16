@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sqiril Copilot",
+  "version": "0.1.0-beta.4",
+  "identifier": "dev.sqiril.copilot",
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/sqiril-host",
+      "binaries/sqiril-node"
+    ],
+    "resources": {
+      "stage/": "app/"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERGOEJEQ0NCNjUzQ0UzQTYKUldTbTR6eGx5OXlMM3dyZVpVRzB0aVRXUlpuMllHbXhLVmNiZ2hCeWZ0bTdDdCtpYmJTV1FDVVIK",
+      "endpoints": [
+        "https://github.com/devaraj764/SqirilCopilot/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

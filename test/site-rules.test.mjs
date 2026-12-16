@@ -2,8 +2,8 @@ import './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { ruleFor, ruleForUrl } = await import('../core/lib/safety/platform-rules.js');
-const { robotsSays, termsSay, publicHost } = await import('../core/lib/safety/site-terms.js');
+const { ruleFor, ruleForUrl } = await import('../packages/core/lib/safety/platform-rules.js');
+const { robotsSays, termsSay, publicHost } = await import('../packages/core/lib/safety/site-terms.js');
 
 test('big social sites are recognised, subdomains too, look-alikes are not', () => {
   assert.equal(ruleForUrl('https://www.linkedin.com/feed/').name, 'LinkedIn');
