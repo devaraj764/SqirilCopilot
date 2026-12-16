@@ -671,17 +671,18 @@ export class PageTools {
 
   // Fill several fields in one go: text boxes are typed into, dropdowns get the option, checkboxes are set to true/false.
   async fillForm(fields, submit) {
-    if (!Array.isArray(fields) || !fields.length) throw new Error('Give fields as a list of { id, value }.');
+    if (!Array.isArray(fields) || !fields.length) throw new Error('Give fields as a list of { field or id, value }.');
     const out = [];
     for (const f of fields.slice(0, 40)) {
       try {
+        if (f._err) throw new Error(f._err);
         const kind = await this.inFrame(f.id, `(() => { const el = document.querySelector('[data-sqiril-id="${Number(f.id)}"]'); if (!el) return null; return el.tagName === 'SELECT' || el.getAttribute('role') === 'combobox' && !('value' in el) ? 'select' : (el.tagName === 'INPUT' && /^(checkbox|radio)$/.test(el.type)) || /^(checkbox|switch|radio|menuitemcheckbox)$/.test(el.getAttribute('role') || '') ? 'check' : 'text'; })()`);
         if (kind === null) throw new Error(`no element ${f.id}`);
         const v = f.value;
         out.push(kind === 'select' ? await this.selectOption(f.id, String(v))
           : kind === 'check' ? await this.setChecked(f.id, v === true || /^(true|yes|on|1|check(ed)?)$/i.test(String(v).trim()))
           : await this.type(f.id, String(v ?? '')));
-      } catch (e) { out.push(`[${f.id}] failed: ${String(e.message || e)}`); }
+      } catch (e) { out.push(`[${f.field || f.id}] failed: ${String(e.message || e)}`); }
     }
     if (submit != null) { try { out.push(await this.click(submit)); } catch (e) { out.push(`Submit [${submit}] failed: ${String(e.message || e)}`); } }
     return out.join('\n');

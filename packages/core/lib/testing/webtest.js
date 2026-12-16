@@ -752,6 +752,7 @@ export async function runTestTool(name, i, page) {
   const noProject = 'There is no project: start your agent in your project folder (a git repository, or one with a .sqiril folder).';
   if (name === 'flow_save' && !root) {
     // No project folder (the desktop Copilot works in a throwaway folder): keep the flow in the pack of the site the tab is on.
+    if (page?.sawPrivate) return 'Not saved: this run used a private tab, and nothing from a private tab is kept.';
     let url = ''; try { url = page?.wc?.getURL?.() || ''; } catch { /* no page */ }
     const r = siteKnowledge.saveNewFlow(url, i.name, String(i.markdown || ''), i.description);
     return `Saved flow "${r.name}" in the ${r.host} site pack. The Copilot will offer it whenever a request on ${r.host} fits it, and it can be changed on the Site packs page.`;
