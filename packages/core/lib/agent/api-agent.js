@@ -4,7 +4,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const MAX_STEPS = 40;
+const MAX_STEPS = 80;
+const WARN_AT = 60;
 const KEEP_FULL = 4; // the newest tool results stay whole; older page reads are cut down so the chat stays small and fast
 const OLD_LIMIT = 1500;
 
@@ -50,6 +51,7 @@ export async function runApi({ cfg, system, prompt, server, emit, signal }) {
     for (let step = 0; step < MAX_STEPS; step++) {
       if (signal.aborted) return emit('status', 'Stopped.');
       trimOld(messages);
+      if (step === WARN_AT) messages.push({ role: 'user', content: `You have used ${WARN_AT} of ${MAX_STEPS} steps. Finish soon: save your place with flow_progress (what is done, what is left), then tell the user in one line what remains so they can say "continue".` });
       let res, raw;
       try {
         res = await fetch(`${base}/chat/completions`, { method: 'POST', headers: apiHeaders(cfg.apiKey), body: JSON.stringify({ model, messages, tools, tool_choice: 'auto', stream: false }), signal: AbortSignal.any([signal, AbortSignal.timeout(180000)]) });
@@ -83,7 +85,7 @@ export async function runApi({ cfg, system, prompt, server, emit, signal }) {
         messages.push({ role: 'tool', tool_call_id: c.id, content: out });
       }
     }
-    emit('error', `Stopped after ${MAX_STEPS} steps without finishing. Ask again with a narrower request.`);
+    emit('error', `Stopped after ${MAX_STEPS} steps without finishing. What was done is saved: say "continue" to carry on, or ask again with a narrower request.`);
   } catch (e) {
     if (signal.aborted) emit('status', 'Stopped.'); else emit('error', String(e.message || e));
   } finally { client.close().catch(() => {}); }

@@ -65,3 +65,14 @@ test('a flow saved without a project folder goes into the pack of the site the t
   assert.throws(() => sitePacks.saveNewFlow('http://mail.example.com/', 'x', md), /secure/);
   assert.throws(() => sitePacks.saveNewFlow('https://mail.example.com/', 'y', ''), /no steps/);
 });
+
+test('flow_save with no project folder refuses a run that used a private tab, and saves otherwise', async () => {
+  const { runTestTool } = await import('../packages/core/lib/testing/webtest.js');
+  const md = '1. Go to https://private-run.example.com and click "Open".\n2. Click "Done".\n';
+  const page = (sawPrivate) => ({ sawPrivate, wc: { getURL: () => 'https://private-run.example.com/' } });
+  const refused = await runTestTool('flow_save', { name: 'open-it', description: 'Open it', markdown: md }, page(true));
+  assert.match(refused, /private tab/);
+  assert.equal((sitePacks.siteFlows('private-run.example.com') || []).length, 0); // nothing was written
+  const saved = await runTestTool('flow_save', { name: 'open-it', description: 'Open it', markdown: md }, page(false));
+  assert.match(saved, /Saved flow "open-it"/);
+});
