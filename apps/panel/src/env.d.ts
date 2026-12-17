@@ -356,11 +356,13 @@ export type ProfList = { current: string; names: string[]; default: string; ask:
 
 /** One operation of a site's guide, as the panel lists it. */
 export type GuideOperation = { name: string; id: string; description: string; inputs: string[]; steps: number }
+/** An operation Sqiril drafted from a task that went well, waiting for the user to add it to the guide or dismiss it. */
+export type GuideProposal = { id: string; at: string; name: string; description: string; inputs: string[]; steps: string[]; doneWhen: string; askFirst: string }
 export type GuideChecks = { ok?: boolean; errors: string[]; warnings: string[]; operations?: GuideOperation[] }
 export type ShortcutInfo = { url: string; description: string; status: string; successes: number; fails: number; lastUsed: string }
 /** What Sqiril knows about one site (a folder in site-packs/). */
 export type SiteGuide = { host: string; name: string; operations: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }
-export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; operations: GuideOperation[]; guideChecks: { errors: string[]; warnings: string[] }; maps: string[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string }
+export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; operations: GuideOperation[]; guideChecks: { errors: string[]; warnings: string[] }; proposals: GuideProposal[]; maps: string[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string }
 
 export type PermissionKind = { kind: string; label: string; hint: string; scope: "site" | "connector" | "all"; strict?: boolean }
 export type PermissionGrant = { kind: string; scope: string; how: "always" | "session" }

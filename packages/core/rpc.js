@@ -77,6 +77,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
   // Same, but says how it went: "opened" (the panel is showing it), "badge" (Chrome needs a click on the toolbar icon), "offline" (the extension is not connected).
   const askChatStatus = async (a) => { try { const r = await callExt("chat.ask", a); return r && r.opened ? "opened" : "badge"; } catch { return "offline"; } };
   permissions.setOnChange(() => push("permissions:changed"));
+  siteKnowledge.setOnChanged(() => push("packs:changed")); // a suggestion drafted after a task shows up on an open Site packs page
   recorder.onRecordingState((st) => push("record:state", st)); // the chat shows the task and the Done / Cancel buttons
   recorder.hooks.saved = (rec) => { if (siteKnowledge.ensurePackFor(String(rec?.start || ""))) push("packs:changed"); }; // a recording on a site gives that site a pack
   const H = {
@@ -328,6 +329,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:icons": () => { const out = {}; try { for (const x of siteKnowledge.list()) { const h = hostOf(x.matches); const i = h ? iconFor(h, () => push("packs:changed")) : ""; if (i) out[x.path] = i; } } catch { /* letters are shown */ } return out; },
     "packs:guideCheck": (text, host) => { const v = validateGuide(String(text ?? ""), { host: String(host || "") }); return { ok: v.ok, errors: v.errors, warnings: v.warnings, operations: v.guide.operations.map((o) => ({ name: o.name, id: o.id, description: o.useWhen, inputs: o.inputs.map((i) => i.name), steps: o.steps.length })) }; },
     "packs:guideTemplate": (host, name) => guideTemplate(String(host || "example.com"), String(name || "")),
+    "packs:proposalAccept": fileCall((p, id) => { const r = siteKnowledge.acceptProposal(packOf(p), String(id)); return { name: r.name, warnings: r.warnings }; }),
+    "packs:proposalDismiss": fileCall((p, id) => { siteKnowledge.dismissProposal(packOf(p), String(id)); }),
     "packs:guideSave": fileCall((p, t) => siteKnowledge.writePackFile(packOf(p), "GUIDE.md", String(t ?? ""))),
     "packs:files": fileCall((p) => siteKnowledge.listFiles(packOf(p))),
     "packs:fileGet": fileCall((p, f) => ({ text: siteKnowledge.readPackFile(packOf(p), f) })),

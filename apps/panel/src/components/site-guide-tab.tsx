@@ -1,4 +1,4 @@
-import { FilePlus, Save } from "lucide-react"
+import { Check, FilePlus, Save, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -40,9 +40,36 @@ export function Guide({ x, flash }: { x: SitePack; flash: Flash }) {
     setText(await rpc<string>("packs:guideTemplate", x.host, x.name))
   }
   const ops = checks.operations ?? []
+  const accept = async (id: string) => {
+    const r = await rpc<{ ok: boolean; error?: string; name?: string }>("packs:proposalAccept", x.path, id)
+    if (r.ok) flash(`Added "${r.name}" to the guide.`); else flash(r.error || "Could not add it.", true)
+  }
+  const dismiss = async (id: string) => {
+    const r = await rpc<{ ok: boolean; error?: string }>("packs:proposalDismiss", x.path, id)
+    if (!r.ok) flash(r.error || "Could not dismiss it.", true)
+  }
 
   return (
     <section className="grid gap-4 text-sm">
+      {x.proposals.length > 0 && (
+        <div className="grid gap-2">
+          <p className="text-xs font-medium">Suggested from your tasks ({x.proposals.length})</p>
+          <p className="-mt-1 text-xs text-muted-foreground">Sqiril noticed you finished these and wrote them down so it can follow them next time. Nothing is added until you say so. Read the steps: they come from what happened on the page, so check them before you add one.</p>
+          {x.proposals.map((p) => (
+            <div key={p.id} className="grid gap-1.5 rounded-lg border border-dashed p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex-1 text-sm font-medium">{p.name}</span>
+                <Button size="sm" disabled={dirty} title={dirty ? "Save or discard your edits to the guide first" : "Add this operation to the guide"} onClick={() => void accept(p.id)}><Check />Add to guide</Button>
+                <Button variant="ghost" size="sm" title="Dismiss: Sqiril will not suggest this one again" onClick={() => void dismiss(p.id)}><X />Dismiss</Button>
+              </div>
+              <span className="text-muted-foreground">{p.description}</span>
+              <ol className="ml-4 grid list-decimal gap-0.5">{p.steps.map((st, i) => <li key={i}>{st}</li>)}</ol>
+              <span className="text-muted-foreground">{[p.inputs.length ? `Asks for ${p.inputs.join(", ")}` : "", p.doneWhen ? `Done when: ${p.doneWhen.replace(/\.$/, "")}` : "", p.askFirst ? `Asks first: ${p.askFirst.replace(/\.$/, "")}` : ""].filter(Boolean).join(" · ")}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="grid gap-1">
         <p className="text-xs font-medium">Operations Sqiril can follow here ({ops.length})</p>
         {ops.length ? (

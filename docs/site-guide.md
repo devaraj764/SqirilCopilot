@@ -141,3 +141,16 @@ the Copilot inside a marked block with any tag-like text defused. Steps that ask
 Earlier versions kept step-by-step *flows* in `flows/*.md`. They are not read any more: the first start moves each pack's `flows/`
 folder to `.old-flows/` (nothing is deleted, you can remove it yourself). A project's `.sqiril/flows` (building blocks for web tests,
 `Do flow "…"`) are a different thing and are unchanged.
+
+## Suggestions from your tasks
+
+After a task that finished (not in a private tab, and with "learn from chats" on), Sqiril may draft the task as one operation for the
+site it mostly happened on. It is **only a suggestion**: it waits in Site packs → the site → **Guide**, under "Suggested from your
+tasks", until you press **Add to guide** or **Dismiss**. Nothing reaches `GUIDE.md` by itself, because the guide is text the Copilot
+reads as background on every later task and what a page said during one task must not get in unseen.
+
+- A draft is dropped when it has a secret, over 12 steps, a name the guide already has, a request an existing operation already covers,
+  or when the guide would stop passing its checks. Five at most wait at a time; a dismissed one is not offered again.
+- The steps come from what happened on the page, so read them before adding one. Typed values should show as `{inputs}`, never as the
+  value; if one slipped in, edit the guide after adding.
+- Suggestions are kept in the pack's hidden `.proposals/` folder.

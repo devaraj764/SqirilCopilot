@@ -12,6 +12,7 @@
 // learn.js writes it after tasks, a project's .sqiril folder can be added (importProject), and the Site knowledge page lets the user read,
 // edit, switch off or delete it. What a website publishes about itself is kept apart (site-owner.js) and joined in allForUrl.
 import { defang } from '../safety/action-guard.js';
+import * as proposals from './guide-proposals.js';
 import { app } from '../base/app-shim.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -382,6 +383,50 @@ export function saveOperation(url, input, { replace = true } = {}) {
   return { host, name: op.name, warnings: g.warnings, packWarnings: r.warnings };
 }
 
+const opToInput = (op) => ({ name: op.name, use_when: op.useWhen, inputs: op.inputs, start: op.start, steps: op.steps, done_when: op.doneWhen.join(' '), ask_first: op.askFirst.join(' '), if_wrong: op.ifWrong });
+
+/**
+ * Keep an operation Sqiril drafted from a finished task as a PROPOSAL for the site (never written to the guide: a person adds it or
+ * dismisses it, see acceptProposal). `input` is what operationFromInput reads. Returns { ok: true, name, id } or { ok: false, reason }.
+ * Not kept: a secret, an operation the guide already has or covers, one dismissed before, too many waiting, or a guide that would
+ * stop passing its checks with it.
+ */
+export function proposeOperation(url, goal, input) {
+  let host;
+  try { host = ensurePackFor(url); } catch { host = ''; }
+  if (!host) return { ok: false, reason: 'not a secure site' };
+  let op;
+  try { op = operationFromInput(input); } catch (e) { return { ok: false, reason: String(e.message || e) }; }
+  const md = operationMarkdown(op);
+  if (SECRET_VALUE.test(md) || ASK_SECRET.test(md)) return { ok: false, reason: 'it contains a secret' };
+  const dir = siteFor(host), prev = read(path.join(dir, 'GUIDE.md'), GUIDE_MAX * 2);
+  const why = proposals.skipReason(dir, prev, { id: op.id, goal });
+  if (why) return { ok: false, reason: why };
+  const next = upsertOperation(prev, op, { replace: false });
+  if (next.length > GUIDE_MAX) return { ok: false, reason: 'the guide is full' };
+  if (!validateGuide(next, { host }).ok) return { ok: false, reason: 'it would not pass the guide checks' };
+  proposals.save(dir, { id: op.id, at: new Date().toISOString(), operation: opToInput(op) });
+  changed?.();
+  return { ok: true, name: op.name, id: op.id, host };
+}
+
+/** The proposals waiting for a pack, as the panel shows them. */
+export const proposalsOf = (dir) => proposals.pending(dir).map((p) => {
+  let op; try { op = operationFromInput(p.operation); } catch { return null; }
+  return { id: p.id, at: p.at, name: op.name, description: op.useWhen, inputs: op.inputs.map((i) => i.name), steps: op.steps, doneWhen: op.doneWhen.join(' '), askFirst: op.askFirst.join(' ') };
+}).filter(Boolean);
+
+/** Add a waiting proposal to the site's guide (the same checks as any save; an operation of the same name is not replaced). Throws a plain message and keeps it waiting when it cannot be added. */
+export function acceptProposal(packPath, id) {
+  const p = proposals.get(packPath, String(id));
+  if (!p) throw new Error('That suggestion is gone.');
+  const r = saveOperation(`https://${path.basename(packPath)}/`, p.operation, { replace: false });
+  proposals.remove(packPath, p.id);
+  changed?.();
+  return r;
+}
+export function dismissProposal(packPath, id) { proposals.dismiss(packPath, String(id)); changed?.(); }
+
 /**
  * Flows are gone. A flows/ folder left in a site's folder by an earlier version is moved to .old-flows/ (never read, never listed, nothing
  * deleted: the user can remove it). Done once per site, on start. Returns how many sites had one.
@@ -500,7 +545,7 @@ export function list() {
     const gv = validateGuide(guideOf(r.path, l), { host: path.basename(r.path) });
     const operations = gv.guide.operations.map((o) => ({ name: o.name, id: o.id, description: o.useWhen, inputs: o.inputs.map((i) => i.name), steps: o.steps.length }));
     const shortcuts = (l.pack.shortcuts || []).map((x) => ({ url: x.url, description: x.description || '', status: x.status || 'learned', successes: Number(x.successes) || 0, fails: Number(x.fails) || 0, lastUsed: x.last_used || '' }));
-    return { path: r.path, enabled: !!r.enabled, dev: false, ok: l.ok, errors: l.errors, id: l.pack.id, name: l.pack.name, host: path.basename(r.path), source: readManifest(r.path).source || '', projects: readManifest(r.path).projects || [], projectSynced: readManifest(r.path).projectSynced || 0, version: l.pack.version, description: l.pack.description, matches: l.pack.matches, operations, guideChecks: { errors: gv.errors, warnings: gv.warnings }, shortcuts, tips: readTips(r.path), guide: guideOf(r.path, l), maps: mapNames(r.path) };
+    return { path: r.path, enabled: !!r.enabled, dev: false, ok: l.ok, errors: l.errors, id: l.pack.id, name: l.pack.name, host: path.basename(r.path), source: readManifest(r.path).source || '', projects: readManifest(r.path).projects || [], projectSynced: readManifest(r.path).projectSynced || 0, version: l.pack.version, description: l.pack.description, matches: l.pack.matches, operations, guideChecks: { errors: gv.errors, warnings: gv.warnings }, proposals: proposalsOf(r.path), shortcuts, tips: readTips(r.path), guide: guideOf(r.path, l), maps: mapNames(r.path) };
   });
 }
 
