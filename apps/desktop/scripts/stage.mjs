@@ -25,6 +25,16 @@ for (const p of ["packages/cli", "packages/core", "apps/extension", "package.jso
 fs.mkdirSync(path.join(stage, "apps", "panel"), { recursive: true });
 fs.cpSync(path.join(ROOT, "apps", "panel", "dist"), path.join(stage, "apps", "panel", "dist"), { recursive: true });
 run("npm", ["ci", "--omit=dev", "--ignore-scripts"], { cwd: stage });
+// On Linux npm installs the musl (Alpine) build of a native module beside the glibc one. It cannot run here, and linuxdeploy, which builds the
+// AppImage, stops with "Failed to run ldd" on it. Leave every "-musl" package out of the bundle.
+if (process.platform === "linux") {
+  const nm = path.join(stage, "node_modules");
+  const dirs = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
+  for (const name of dirs(nm)) {
+    if (name.startsWith("@")) for (const sub of dirs(path.join(nm, name))) { if (/-musl$/.test(sub)) { fs.rmSync(path.join(nm, name, sub), { recursive: true, force: true }); console.log(`Left out ${name}/${sub} (musl)`); } }
+    else if (/-musl$/.test(name)) { fs.rmSync(path.join(nm, name), { recursive: true, force: true }); console.log(`Left out ${name} (musl)`); }
+  }
+}
 
 // 2. The native-messaging host (Rust), as a second sidecar. The app copies it to ~/.sqiril-copilot/bin and registers it with Chrome.
 const triple = execFileSync("rustc", ["-vV"]).toString().match(/host: (\S+)/)[1];
