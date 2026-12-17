@@ -321,16 +321,20 @@ export class PageTools {
       const mo = new MutationObserver(() => { last = Date.now(); });
       mo.observe(document, { childList: true, subtree: true, characterData: true });
       const busy = () => [...document.querySelectorAll('[role=progressbar],[aria-busy=true],progress,.spinner,[class*=spinner],[class*=loading]')]
-        .some((e) => { const b = e.getBoundingClientRect(); return b.width > 4 && b.height > 4 && getComputedStyle(e).visibility !== 'hidden'; });
+        .some((e) => { const b = e.getBoundingClientRect(); return b.width > 4 && b.height > 4 && b.bottom > 0 && b.top < innerHeight && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none' && Number(getComputedStyle(e).opacity) > 0.05; }); // only one a person could see now: a bar further down the page, or one faded out, is not the page loading
+      let calmAt = 0; // when the page first looked ready apart from a loading indicator
       const tick = () => {
-        const quiet = Date.now() - last >= 500, there = document.readyState !== 'loading' && (document.body && (document.body.innerText || '').trim().length > 20);
-        if (there && quiet && !busy()) { mo.disconnect(); res({ ok: true, ms: Date.now() - t0 }); }
+        const quiet = Date.now() - last >= 500, there = document.readyState !== 'loading' && !!document.body && ((document.body.innerText || '').trim().length > 20 || (document.readyState === 'complete' && !!document.querySelector('input:not([type=hidden]),textarea,select,button,a[href],[role=button],[role=textbox]'))); // a sparse page (a search box and a title) is there too once it has loaded and has something to use
+        const b = there && quiet ? busy() : false;
+        if (there && quiet && !calmAt && b) calmAt = Date.now();
+        // A "Loading more" bar or a spinner that never goes away (live feeds, chat widgets) must not hold every action for the full cap: after a short grace it is taken as part of the page.
+        if (there && quiet && (!b || Date.now() - calmAt > 2500)) { mo.disconnect(); res({ ok: true, ms: Date.now() - t0, indicator: !!b }); }
         else if (Date.now() - t0 > ${left}) { mo.disconnect(); res({ ok: false, ms: Date.now() - t0 }); }
         else setTimeout(tick, 150);
       };
       tick();
     })`), left + 1500).catch(() => null);
-    return r ? `${r.ok ? 'ready' : 'still changing after'} ${Date.now() - t0} ms` : 'readiness unknown';
+    return r ? `${r.ok ? 'ready' : 'still changing after'} ${Date.now() - t0} ms${r.indicator ? ' (a loading indicator stayed on, so it was treated as part of the page)' : ''}` : 'readiness unknown';
   }
 
   async waitForLoad(timeout = 15000) {

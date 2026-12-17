@@ -52,3 +52,32 @@ test('a wrapper with no refreshState (a plain browser view) still works from its
   const r = await new PageTools({ wc: () => wc }).untilReady(5000);
   assert.match(r, /^ready/);
 });
+
+// ---- real page: what keeps a page "busy"
+import http from 'node:http';
+import { launch, chromePath } from './cdp.mjs';
+const skip = chromePath() ? false : 'no Chromium';
+const PAGES = {
+  '/plain': '<!doctype html><title>p</title><h1>A plain page with enough text on it to count as there</h1>',
+  '/bar': '<!doctype html><title>b</title><h1>A feed with enough text on it to count as there</h1><div class="loading-more" style="height:30px;width:200px">Loading more…</div>',
+  '/below': '<!doctype html><title>b</title><h1>A page with enough text on it to count as there</h1><div style="height:3000px"></div><div class="spinner" style="height:30px;width:200px">Loading</div>',
+  '/hidden': '<!doctype html><title>h</title><h1>A page with enough text on it to count as there</h1><div class="spinner" style="height:30px;width:200px;opacity:0">x</div><div class="loading" style="display:none;height:30px;width:200px">x</div>',
+  '/sparse': '<!doctype html><title>s</title><h1>Search</h1><input aria-label="q">',
+  '/blank': '<!doctype html><title>x</title>',
+  '/real': '<!doctype html><title>r</title><h1>A page with enough text on it to count as there</h1><div id="sp" class="spinner" style="height:30px;width:200px">Loading</div><script>setTimeout(function(){document.getElementById("sp").remove()},1500)</script>',
+};
+test('a loading element that stays on, is out of sight, or is faded out no longer holds the page for the full cap; a real one that goes still does', { skip }, async () => {
+  const server = http.createServer((q, r) => { const h = PAGES[q.url.split('?')[0]]; r.setHeader('content-type', 'text/html'); r.end(h || ''); });
+  await new Promise((x) => server.listen(0, '127.0.0.1', x));
+  const base = `http://127.0.0.1:${server.address().port}`, page = await launch();
+  try {
+    const tools = new PageTools({ wc: () => ({ executeJavaScript: (s) => page.wc.executeJavaScript(s), isLoading: () => false, getURL: () => base }) });
+    const time = async (p) => { await page.navigate(base + p); const t0 = Date.now(); const r = await tools.untilReady(10000); return { ms: Date.now() - t0, r }; };
+    const plain = await time('/plain'); assert.ok(plain.ms < 1500, `plain ${plain.ms}`); assert.match(plain.r, /^ready/);
+    const bar = await time('/bar'); assert.ok(bar.ms >= 2500 && bar.ms < 5000, `a bar that stays: ${bar.ms}`); assert.match(bar.r, /^ready.*loading indicator stayed on/);
+    for (const p of ['/below', '/hidden']) { const x = await time(p); assert.ok(x.ms < 1500, `${p} ${x.ms}`); assert.doesNotMatch(x.r, /indicator/); }
+    const sparse = await time('/sparse'); assert.ok(sparse.ms < 1500, `a sparse page with a search box: ${sparse.ms}`); assert.match(sparse.r, /^ready/);
+    const blank = await time('/blank'); assert.match(blank.r, /^still changing/, 'an empty page is not ready: there is nothing there yet')
+    const real = await time('/real'); assert.ok(real.ms >= 1400 && real.ms < 3000, `a spinner that goes away is waited for: ${real.ms}`); assert.doesNotMatch(real.r, /indicator/);
+  } finally { page.close(); server.close(); }
+});
