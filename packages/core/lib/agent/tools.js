@@ -30,6 +30,7 @@ import { riskOf, secretField, defang } from '../safety/action-guard.js';
 import { ruleForUrl } from '../safety/platform-rules.js';
 import * as siteTerms from '../safety/site-terms.js';
 import * as settings from '../base/settings.js';
+import { runScript } from './script-tool.js';
 
 export const shotsDir = () => path.join(app.getPath('pictures'), 'Sqiril Copilot');
 
@@ -53,6 +54,7 @@ export const TOOLS = [
   { name: 'scroll', description: 'Scroll by most of a screen. Give id (any element inside a scrollable list or panel) to scroll that panel, as in mail, chat and dashboard apps. Without id the page scrolls, or the biggest panel in view when the page itself cannot. The snapshot text follows the scroll position.', input_schema: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down'] }, id: { type: 'integer', description: 'Optional: an element inside the panel to scroll' } }, required: ['direction'] } },
   { name: 'back', description: 'Go back in history.', input_schema: { type: 'object', properties: {} } },
   { name: 'do_steps', description: 'Run several browser actions in order in ONE call. Use it whenever you already know the next few steps (a saved flow, a form you can see, search then open the first result). Each step is an object with "tool" plus that tool\'s own arguments, for example [{"tool":"click","name":"Search"},{"tool":"type","field":"Search","text":"Deva","submit":true},{"tool":"click","name":"Deva (You)"}]. Allowed tools: navigate, click, type, press_key, select_option, fill_form, scroll, back, wait. Steps run one after another and stop at the first one that fails or that the user declines. You get one line per step, then the page as it is after the last step that ran, so read the result before planning more. Every step still goes through the same safety checks and approvals, and a click or type is found by name on the live page, so it does not need a snapshot first. Up to 15 steps.', input_schema: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { tool: { type: 'string', enum: ['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'scroll', 'back', 'wait'] }, name: { type: 'string', description: 'click: the element name' }, field: { type: 'string', description: 'type: the field name' }, text: { type: 'string', description: 'type: the text' }, submit: { type: 'boolean', description: 'type: press Enter after' }, id: { type: 'integer' }, url: { type: 'string', description: 'navigate: the address' }, key: { type: 'string', description: 'press_key: for example Enter' }, option: { type: 'string', description: 'select_option: the option text' }, direction: { type: 'string', description: 'scroll: up or down' }, ms: { type: 'integer', description: 'wait: milliseconds (at most 5000)' }, fields: { type: 'array', items: { type: 'object' }, description: 'fill_form: the fields' } }, required: ['tool'] } } }, required: ['steps'] } },
+  { name: 'run_script', description: "Run a short JavaScript function that calls the browser tools in loops and conditions, in ONE call, so a task repeated over many pages or items costs one reply instead of one per page. Use it ONLY when the same few actions repeat over a list you can get in code (open each result and read one value, fill the same form for each row, page through results until a condition). For a fixed list of steps use do_steps. `code` is the body of an async function: use await and end with a return of a small result. Available inside: `await tools.navigate({url})`, `tools.click({name})`, `tools.type({field,text,submit})`, `tools.fill_form({fields})`, `tools.select_option`, `tools.press_key`, `tools.scroll`, `tools.back`, `tools.wait({ms})`, `tools.read_elements({selector})`, `tools.read_network`, `tools.snapshot()`. Each returns the same text those tools return (a string), so parse it with split, match or JSON.parse. `console.log(...)` adds to the output. No network, files, timers or other tools. Every call goes through the same approvals and safety checks as the normal tools: a post, send, buy or delete still asks the user, and one 'no' stops the script. At most 60 calls and 120 seconds; the first failure you do not catch ends it. Example: `const out=[]; for (const u of urls) { await tools.navigate({url:u}); out.push(await tools.read_elements({selector:'h1'})); } return out;`. It must be turned on in Settings; if it is off the tool says so, then use do_steps.", input_schema: { type: 'object', properties: { code: { type: 'string', description: 'The body of an async function' } }, required: ['code'] } },
   { name: 'wait', description: 'Wait for the page to load or update (max 10000 ms). navigate already waits until the page is ready (finished loading, no spinner, quiet), so you rarely need this. Do NOT call it after click, type or press_key: those already wait for the page to settle and return the new page, so an extra wait only adds seconds. Pages that never stop changing (chat apps) make it wait the full time.', input_schema: { type: 'object', properties: { ms: { type: 'integer' } }, required: ['ms'] } },
   { name: 'new_tab', description: 'Open a new tab (optionally with a URL) and switch to it.', input_schema: { type: 'object', properties: { url: { type: 'string' } } } },
   { name: 'switch_tab', description: 'Switch to a tab by its index from the <tabs> list.', input_schema: { type: 'object', properties: { index: { type: 'integer' } }, required: ['index'] } },
@@ -214,6 +216,7 @@ async function runToolOuter(name, i, ctx) {
 // The approval rule in code (see action-guard.js): a click, Enter or form submit that would pay, send, post or delete asks the
 // user first, even if a page talked the model out of calling confirm_with_user. When the model did ask and the user approved,
 // the next such action in the following two minutes goes through without a second card.
+let scriptDepth = 0; // inside run_script no earlier approval carries over: a loop must not turn one "yes" into many
 let approvedUntil = 0;
 // Also, one approval of the Copilot's own question covers the rest of that site for a few minutes (never spending), so slow steps or a
 // second action do not bring a second card for the same thing.
@@ -249,8 +252,8 @@ async function guardAction(name, i, page, confirm, emit) {
     if (!r) return '';
     let host = ''; try { host = new URL(page.wc.getURL()).host; } catch { /* no page */ }
     const kind = permissions.kindOfWhat(r.what);
-    if (!permissions.isStrict(kind) && host && approvedSite.host === permissions.scopeOf('confirm', host) && Date.now() < approvedSite.until) { approvedSite.until = Math.min(Date.now() + SITE_WINDOW_MS, approvedSite.cap); return ''; }
-    if (Date.now() < approvedUntil) { approvedUntil = 0; return ''; }
+    if (!scriptDepth && !permissions.isStrict(kind) && host && approvedSite.host === permissions.scopeOf('confirm', host) && Date.now() < approvedSite.until) { approvedSite.until = Math.min(Date.now() + SITE_WINDOW_MS, approvedSite.cap); return ''; }
+    if (!scriptDepth && Date.now() < approvedUntil) { approvedUntil = 0; return ''; }
     if (!permissions.allowedHow(kind, host)) await page.focusTab?.(); // a saved permission answers without interrupting the user
     const rule = await platformHeadsUp(page, emit);
     const ok = await confirm(`This looks like it will ${r.what}: "${r.label}" on ${host || 'this page'}.${rule ? ` Heads-up: ${rule.note}` : ''} Allow it?`, { perm: { kind, scope: host } });
@@ -543,6 +546,16 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
         }
       }
       out = `${lines.join('\n')}\n${stopped2 || `All ${steps.length} steps ran.`}`;
+      break;
+    }
+    case 'run_script': {
+      if (settings.load().allowScripts !== true) return 'run_script is turned off. The user can turn on "Let the Copilot run short scripts" in Settings. Use do_steps instead.';
+      scriptDepth++;
+      try {
+        const r = await runScript(String(i.code || ''), { isStopped: () => stopped, callTool: (n, a) => runToolOuter(n, a, { page, confirm, noSnap: true, emit }) });
+        console.log(`[timing] run_script ${r.ok ? 'finished' : 'failed'}: ${r.text.replace(/\s+/g, ' ').slice(0, 160)}`);
+        out = r.text;
+      } finally { scriptDepth--; approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; }
       break;
     }
     case 'run_command': return runShell(i, { page, confirm });
