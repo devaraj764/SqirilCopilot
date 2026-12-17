@@ -3,6 +3,7 @@ import { recall, touch } from '../brain/memory.js';
 import { touch as touchItems } from '../brain/knowledge.js';
 import * as myfiles from '../brain/myfiles.js';
 import { dir as madeDir } from '../brain/madefiles.js';
+import { defang } from '../safety/action-guard.js';
 
 // Hand the AI the few memories that matter for this goal, and tell the user (in the chat) which ones.
 let lastRecall = { goal: '', at: 0, used: [], relations: [], items: [] };
@@ -86,5 +87,8 @@ export function cleanHistory(raw) {
 
 export function historyBlock(history) {
   if (!history.length) return '';
-  return 'Earlier in this conversation:\n' + history.map((h) => `${h.role === 'user' ? 'User' : 'Sqiril'}: ${h.text}`).join('\n\n') + '\n\n';
+  // A turn can quote a web page, so a line inside one must never look like the start of another turn: our tags are defanged and every
+  // line after the first is indented, so "User:" or "Sqiril:" can only start a turn that this function wrote.
+  const nest = (t) => defang(t).replace(/\r?\n/g, '\n    ');
+  return 'Earlier in this conversation:\n' + history.map((h) => `${h.role === 'user' ? 'User' : 'Sqiril'}: ${nest(h.text)}`).join('\n\n') + '\n\n';
 }

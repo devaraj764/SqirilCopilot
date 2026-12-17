@@ -69,8 +69,14 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   await pathReady(); // right after start-up the terminal's PATH may still be being read (shell-path.js)
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-'));
   stage('path+temp');
-  const server = await startMcpServer({ page, confirm, emit, deny });
+  // The watchdog below treats a quiet agent as hung only when nothing is waiting for the user and no tool has run for a long while.
+  let lastAct = Date.now(), asking = 0; const touch = () => { lastAct = Date.now(); };
+  const confirmW = confirm ? async (...a) => { asking++; try { return await confirm(...a); } finally { asking--; touch(); } } : confirm;
+  const emitW = (...a) => { touch(); return emit(...a); }; // `emit` is wrapped again below: this reads the current one
+  const server = await startMcpServer({ page, confirm: confirmW, emit: emitW, deny });
   stage('tool server');
+  let setupDone = false; // until the agent process (or the API loop) has its own clean-up, a failure here must close the tool server and remove the folder
+  try {
   let host = ''; try { host = page.hostOf(page.wc.getURL()); } catch { /* no web page open */ }
   const memory = noMemory ? '' : await recallFor(goal, emit, host); // memory off for this chat: nothing from memory goes to the AI
   stage('memory lookup');
@@ -127,6 +133,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
     : `${tabs ? `Open tabs (* = active), titles and addresses only:\n<tabs>\n${tabs}\n</tabs>\n` : ''}The current page has NOT been read. Decide from the goal and the address: call snapshot only if the goal needs what is on this page; if it is about another site, navigate there directly; if it needs no web page (a question you can answer, memory, files, a connector), do not touch the browser.`}`;
   const prompt = ON_COMMAND_LINE.has(provider) ? fitCommandLine(`${SYS}\n\n${NO_SHELL}\n\n`, history, memory, tail, emit, PROVIDERS[provider].name) : `${historyBlock(history)}${memory}${tail}`;
   if (provider === 'api') {
+    setupDone = true;
     try { await runApi({ cfg: loadSettings(), system: `${SYS}\n\n${NO_SHELL}`, prompt, server, emit, signal }); }
     finally { await server.close(); fs.rmSync(work, { recursive: true, force: true }); }
     return;
@@ -191,6 +198,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   args.push(...modelArgs(provider, model)); // after the prompt-bearing args; flags are order-independent
   const stdinText = provider === 'codex' ? `${SYS}\n\n${NO_SHELL}\n\n${prompt}` : provider === 'claude-code' ? prompt : '';
 
+  setupDone = true;
   try {
    for (let attempt = 0; attempt < 2; attempt++) {
     let retry = false;
@@ -207,14 +215,24 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
       };
       signal.addEventListener('abort', stop, { once: true });
       if (signal.aborted) stop();
-      let sawFinal = false, stderr = '';
+      let sawFinal = false, stderr = '', hung = '';
+      const START_MS = Number(process.env.SQIRIL_START_MS) || 180000, IDLE_MS = Number(process.env.SQIRIL_IDLE_MS) || 600000;
+      const quietFor = (ms) => `${PROVIDERS[provider]?.name || cmd} ${ms >= 120000 ? `went quiet for ${Math.round(ms / 60000)} minutes` : ms >= 1000 ? `went quiet for ${Math.round(ms / 1000)} seconds` : 'went quiet'} with nothing waiting for you, so Sqiril ended it. Try again, and check that it is signed in and online.`;
+      touch();
+      const dog = setInterval(() => {
+        if (signal.aborted || child.exitCode !== null || child.signalCode !== null || hung) return;
+        if (!firstOut) { if (Date.now() - t0 > START_MS) { hung = `${PROVIDERS[provider]?.name || cmd} did not start answering within ${START_MS >= 60000 ? Math.round(START_MS / 60000) + ' minutes' : START_MS + ' ms'}, so Sqiril ended it. Check that it is installed, signed in and online, then try again.`; stop(); } }
+        else if (!asking && Date.now() - lastAct > IDLE_MS) { hung = quietFor(IDLE_MS); stop(); }
+      }, Math.min(5000, Math.max(50, Math.floor(Math.min(START_MS, IDLE_MS) / 4))));
       const oc = { text: '', err: '' };
       const gm = { text: '' };
 
-      child.on('error', (e) => { emit('error', e.code === 'ENOENT' ? `"${cmd}" was not found on PATH. Install it and sign in, then try again.` : String(e)); resolve(); });
+      child.on('error', (e) => { clearInterval(dog); emit('error', e.code === 'ENOENT' ? `"${cmd}" was not found on PATH. Install it and sign in, then try again.` : String(e)); resolve(); });
       child.stderr.on('data', (d) => { stderr += d; });
       child.on('close', (code) => {
+        clearInterval(dog);
         signal.removeEventListener('abort', stop);
+        if (hung && !signal.aborted && !sawFinal) { emit('error', hung); resolve(); return; }
         if (provider === 'opencode' && !signal.aborted && oc.text.trim()) { sawFinal = true; emit('final', oc.text.trim()); }
         if (provider === 'gemini' && !signal.aborted && !sawFinal && gm.text.trim()) { sawFinal = true; emit('final', gm.text.trim()); }
         if (signal.aborted) emit('status', 'Stopped.');
@@ -237,6 +255,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
       });
 
       lines(child.stdout, (line) => {
+        touch();
         let ev; try { ev = JSON.parse(line); } catch { return; }
         if (!firstOut) { firstOut = Date.now(); dbg(`[timing] ${cmd} started in ${firstOut - t0} ms`); }
         if (provider === 'claude-code' && ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
@@ -301,5 +320,9 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
     if (provider === 'antigravity') await run('agy', ['mcp', 'remove', AGY_SERVER]);
     await server.close();
     fs.rmSync(work, { recursive: true, force: true });
+  }
+  } catch (e) {
+    if (!setupDone) { await server.close().catch(() => {}); fs.rmSync(work, { recursive: true, force: true }); }
+    throw e;
   }
 }

@@ -713,8 +713,9 @@ export function operationFor(url, goal) {
   try { return { name: best.op.name, id: best.op.id, host: best.host, text: readGuide(`https://${best.host}/`, best.op.id) }; } catch { return null; }
 }
 
-const SHORTCUTS_HEAD = 'Shortcuts (addresses that open a read-only page such as search results directly: use one only to skip navigation to such a page, with each {input} filled in and URL-encoded, then go on from that page. A shortcut never replaces an action (compose, send, post, buy, delete, submit) and never replaces a flow that fits the task: when a flow fits, follow the flow, and use a shortcut only for its opening step):';
-const shortcutLines = (list) => (list || []).filter((x) => x.status !== 'broken').map((x) => `- ${x.url}: ${x.description}${x.source === 'learned' && x.status !== 'verified' ? ' [learned]' : ''}`).join('\n');
+const SHORTCUTS_HEAD = 'Shortcuts (addresses that open a read-only page such as search results directly: use one only to skip navigation to such a page, with each {input} filled in and URL-encoded, then go on from that page. A shortcut never replaces an action (compose, send, post, buy, delete, submit) and never replaces an operation of the guide for the site that fits the task: when one fits, follow it, and use a shortcut only for its opening step):';
+// A learned description is the AI's own summary of a page, and a pack's shortcuts.json can come from someone else: defanged, so it cannot close <site_shortcuts>.
+const shortcutLines = (list) => (list || []).filter((x) => x.status !== 'broken').map((x) => defang(`- ${x.url}: ${x.description}${x.source === 'learned' && x.status !== 'verified' ? ' [learned]' : ''}`).replace(/\s*\n\s*/g, ' ')).join('\n');
 
 /** Shortcuts of the sites a task names ("search youtube for ...", "open the github issues of ..."), added to the task so the copilot can start there. */
 export function shortcutsForGoal(goal) {
