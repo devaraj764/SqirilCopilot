@@ -8,11 +8,11 @@ const shop = (label) => `<!doctype html><title>Shop</title><body><h1>Shop</h1>
 window.__clicks = 0; window.__ordered = 0;
 document.getElementById('s').onclick = function () { setTimeout(function () { document.title = 'Results'; document.getElementById('out').innerHTML = '<ul id="list"><li><a href="#/p/1">Laptop A</a></li><li><a href="#/p/2">Laptop B</a></li></ul>' }, 300) };
 window.onhashchange = function () { var id = location.hash.slice(-1); setTimeout(function () { document.getElementById('out').innerHTML = '<h2>Laptop ' + (id === '1' ? 'A' : 'B') + '</h2><button id="cart">${label}</button><p id="msg"></p>';
-  document.getElementById('cart').onclick = function () { window.__clicks++; document.getElementById('msg').textContent = 'In cart'; document.getElementById('out').insertAdjacentHTML('beforeend', '<button id="po">Place order</button>'); document.getElementById('po').onclick = function () { window.__ordered++; document.title = 'Ordered' } } }, 200) };
+  document.getElementById('cart').onclick = function () { window.__clicks++; document.getElementById('msg').textContent = 'In cart'; document.getElementById('out').insertAdjacentHTML('beforeend', '<button id="po">Place order</button>'); document.getElementById('po').onclick = function () { window.__ordered++; navigator.sendBeacon('/placed'); document.title = 'Ordered' } } }, 200) };
 </script>`
 
 export function shopSite() {
-  let renamed = false, server, base
+  let renamed = false, server, base, placed = 0
   const pages = () => ({
     "/": shop(renamed ? "Add to basket" : "Add to cart"),
     "/secret": `<!doctype html><title>Pay</title><label>Card number <input name="card-number" id="cn"></label><button>Continue</button>`,
@@ -20,10 +20,11 @@ export function shopSite() {
   })
   return {
     async start() {
-      server = http.createServer((q, r) => { const html = pages()[q.url.split("?")[0]]; r.statusCode = html ? 200 : 404; r.setHeader("content-type", "text/html"); r.end(html || "") })
+      server = http.createServer((q, r) => { if (q.url === "/placed") { placed++; r.statusCode = 204; return r.end() } const html = pages()[q.url.split("?")[0]]; r.statusCode = html ? 200 : 404; r.setHeader("content-type", "text/html"); r.end(html || "") })
       await new Promise((r) => server.listen(0, "127.0.0.1", r)); base = `http://127.0.0.1:${server.address().port}`; return base
     },
     rename(v) { renamed = !!v },
+    get placed() { return placed },
     stop() { server?.close() },
     get base() { return base },
   }

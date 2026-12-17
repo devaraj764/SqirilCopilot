@@ -63,7 +63,7 @@ test("explorer", { skip }, async (t) => {
     const approvals = []
     const r = await explore({ goal: "Buy", name: "buy-approved", host: "127.0.0.1", start: `${base}/`, wc: page.wc, env: envOf([...HAPPY, { do: "click", name: "Place order", role: "button" }], { confirm: async (c) => { approvals.push(c); return true } }) })
     assert.equal(r.ok, true); assert.equal(r.incomplete, false); assert.equal(approvals.length >= 1, true); assert.equal(r.map.steps.at(-1).risk, "changes")
-    assert.equal(await probe(page, "document.title"), "Ordered")
+    assert.equal(r.verified, "up-to-the-risky-step", "checked by code up to the step with an effect"); assert.equal(site.placed, 1, "the approved order was placed once: checking the map did not place it a second time"); assert.equal(approvals.length, 1, "and the user was asked once")
     const again = await runMap(r.map, { wc: page.wc, env: { navigate: (u) => page.navigate(u) }, inputs: r.inputsUsed })
     assert.equal(again.status, "needs_user", "a saved map still asks before the risky step, whoever wrote it"); assert.match(again.reason, /needs approval/)
   })

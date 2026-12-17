@@ -8,6 +8,7 @@ export const KINDS = {
   post: { label: 'Post publicly', hint: 'Post, publish or tweet', scope: 'site' },
   delete: { label: 'Delete or cancel', hint: 'Delete, close an account, cancel a plan', scope: 'site' },
   upload: { label: 'Attach your files', hint: 'Attach a file from My files to a page', scope: 'site' },
+  map: { label: 'Run saved site maps', hint: 'Run a saved map of a whole task on the site. Anything that pays, sends, posts or deletes still asks.', scope: 'site' },
   confirm: { label: 'Other actions it asks about', hint: 'Anything else the Copilot asks you to approve while working on the site', scope: 'site' },
   'api-read': { label: 'Read from a connected service', hint: 'Read data through the service\'s API after reading web pages', scope: 'connector' },
   'api-write': { label: 'Change data in a connected service', hint: 'POST, PUT, PATCH or DELETE through the API', scope: 'connector' },

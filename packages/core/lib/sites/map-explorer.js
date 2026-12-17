@@ -33,7 +33,7 @@ const slug = (s) => String(s || 'task').toLowerCase().replace(/[^a-z0-9]+/g, '-'
 export async function explore({ goal, start, host = '', name, wc, env, maxSteps = 25, verify = true } = {}) {
   if (!wc || !env || typeof env.plan !== 'function') throw new Error('explore needs wc and env.plan.');
   const steps = [], inputs = {}, used = {}, notes = [], history = [];
-  let n = 0, badTurns = 0, stoppedBefore = null, incomplete = false;
+  let n = 0, badTurns = 0, stoppedBefore = null, incomplete = false, firstRisky = null; // firstRisky: the first step with an effect, done or not: checking the map stops there, so nothing is done twice
   const id = (base) => { let k = slug(base), i = 2; const have = new Set(steps.map((s) => s.id)); while (have.has(k)) k = `${slug(base)}-${i++}`; return k; };
   const htmlFor = new Map();
   const renderOf = async (url, bundle) => {
@@ -121,6 +121,7 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
     const why = riskOf({ do: decision.do, risk: decision.risk, label: c.name }, primary.bundle);
     if (why) {
       step.risk = decision.risk || 'changes';
+      firstRisky ||= step.id;
       const ok = env.confirm ? await env.confirm({ step: step.id, question: `Do "${c.name}" for real while writing the map? (${why})`, reason: why }) : false;
       if (ok !== true) { steps.push(step); stoppedBefore = step.id; incomplete = true; notes.push(`stopped before "${step.id}": ${why}. The step is in the map, not done.`); break; }
     }
@@ -154,9 +155,10 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
   if (!verify || !env.navigate || !steps.length) return out;
 
   // Prove it: run the map again by code alone, with nobody to ask and no AI. A map that needs help to run is a draft, and says why.
-  const replay = await runMap(v.map, { wc, env: { navigate: env.navigate, confirm: env.confirm }, inputs: used });
+  // Nobody can approve here (no confirm): the replay stops at the first risky step, so a purchase the user approved while exploring is not made a second time.
+  const replay = await runMap(v.map, { wc, env: { navigate: env.navigate }, inputs: used });
   out.replay = { status: replay.status, reason: replay.reason, stoppedAt: replay.stoppedAt, steps: replay.steps.length };
-  out.verified = replay.status === 'done' ? true : stoppedBefore && replay.status === 'needs_user' && replay.stoppedAt === stoppedBefore ? 'up-to-the-risky-step' : false;
+  out.verified = replay.status === 'done' ? true : firstRisky && replay.status === 'needs_user' && replay.stoppedAt === firstRisky ? 'up-to-the-risky-step' : false;
   if (out.verified === false) notes.push(`the map did not run by itself when replayed (${replay.status}${replay.reason ? ': ' + replay.reason : ''}), so it is a draft`);
   out.inputsUsed = used;
   return out;

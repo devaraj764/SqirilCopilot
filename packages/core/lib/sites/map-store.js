@@ -163,10 +163,10 @@ export function suggestFlowUpdate({ packPath, flowName, map, note }) {
  * Run a saved map and learn from it. env is the runner's (navigate, ask, confirm, ai). `flow` ({ packPath, flowName }) names a flow to keep in step.
  * Returns { report, status, changes, suggestion, flow }.
  */
-export async function runAndLearn({ dir, host, name, wc, env, inputs, flow }) {
+export async function runAndLearn({ dir, host, name, wc, env, inputs, flow, from = 0 }) {
   const stored = loadMap({ dir, host, name });
   if (!stored) throw new Error(`There is no map "${name}" for ${host}.`);
-  const report = await runMap(stored, { wc, env, inputs });
+  const report = await runMap(stored, { wc, env, inputs, from });
   const stats = loadStats({ dir, host, name });
   if (report.status === 'invalid') return { report, status: 'invalid', changes: [], suggestion: null, flow: null };
   const res = applyRun(stored, stats, report);
