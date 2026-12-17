@@ -17,6 +17,7 @@ import { actElement } from '../browser/act.js';
 import { resolveElement } from '../browser/resolve.js';
 import { scoutPage } from '../browser/scout.js';
 import { pageLimits, limitsText, METHODS, METHOD_TOOLS } from '../browser/limits.js';
+import { clickAt, pressKeys, typeKeys } from '../browser/input.js';
 
 const STATE = `(() => ({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 200000) }))()`;
 const RETRYABLE = new Set(['STALE', 'COVERED', 'HIDDEN', 'DISABLED']); // failures that happen before anything is done, so trying again is safe
@@ -102,12 +103,16 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
       return a === 'done' ? { status: 'ok', attempts, note: 'the user did it themselves' } : a == null ? { status: 'needs_user', reason: step.say, attempts } : { status: 'declined', reason: 'the user cancelled the handoff', attempts };
     }
 
-    // click, type, select, wait_for
+    // Real keys to whatever has focus, when the step names no element to focus first.
+    if (step.do === 'press' && !step.target) { await pressKeys(wc, step.keys, { noFocus: true }); return await ok({}); }
+
+    // click, type, select, check, hover, focus, scroll, press (after focusing its element), point, wait_for
     const text = step.do === 'type' ? fillText(step.text, answers) : null, option = step.do === 'select' ? fillText(step.option, answers) : null;
     if (text?.missing || option?.missing) return { status: 'needs_user', reason: `the input {${(text || option).missing}} is missing`, attempts };
     // When the step has an expectation (an address, a title, text, an element) the check that follows waits for it itself, so acting need not also wait for quiet.
     const quick = step.expect && Object.keys(step.expect).some((k) => k !== 'changed' && k !== 'within') ? { settle: false } : {};
-    const action = step.do === 'click' ? { kind: 'click', ...quick } : step.do === 'type' ? { kind: 'type', text: text.text, ...(step.submit ? { submit: true } : {}), ...quick } : step.do === 'select' ? { kind: 'select', option: option.text, ...quick } : null;
+    const KIND = { check: { kind: 'check', on: step.on }, hover: { kind: 'hover' }, focus: { kind: 'focus' }, scroll: { kind: 'scroll', to: step.to }, press: { kind: 'focus' }, point: { kind: 'box' } };
+    const action = KIND[step.do] ? { ...KIND[step.do], ...quick } : step.do === 'click' ? { kind: 'click', ...quick } : step.do === 'type' ? { kind: 'type', text: text.text, ...(step.submit ? { submit: true } : {}), ...quick } : step.do === 'select' ? { kind: 'select', option: option.text, ...quick } : null;
     const wait = WAIT[render] ?? WAIT.unknown;
     let approved = false;
 
@@ -141,7 +146,19 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
         const t = await tryBundle(f.bundle, j);
         if (t.halt) return { done: t.halt };
         last = t.ans;
-        if (last.ok) return { done: await ok({ ans: last }) };
+        if (last.ok) {
+          // The two that finish with REAL input, after the element was found and focused (press) or measured (point). Nothing here can check what was hit; the step's expectation does.
+          if (step.do === 'press') { await pressKeys(wc, step.keys, { noFocus: true }); await sleep(100); }
+          if (step.do === 'point') {
+            const bx = last.box, v = last.view;
+            if (!bx || bx.w < 2 || bx.h < 2) return { done: { status: 'failed', reason: 'the element has no size to aim at', attempts } };
+            const px = Math.min(v.w - 1, Math.max(0, bx.x + bx.w * step.at.x)), py = Math.min(v.h - 1, Math.max(0, bx.y + bx.h * step.at.y));
+            await clickAt(wc, px, py, { double: step.click === 'double', right: step.click === 'right', noFocus: true });
+            if (step.text) await typeKeys(wc, fillText(step.text, answers).text ?? step.text, { noFocus: true });
+            await sleep(150);
+          }
+          return { done: await ok({ ans: last }) };
+        }
         if (last.code === 'SECRET') return { done: await handoff(last) };
         if (!MOVE_ON.has(last.code) && !RETRYABLE.has(last.code)) break; // UNSUPPORTED, MISMATCH...: another locator for the same element will not help
       }

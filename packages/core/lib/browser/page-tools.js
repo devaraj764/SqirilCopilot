@@ -256,7 +256,7 @@ export class PageTools {
     try {
       const r = await this.wc.executeJavaScript(candidatesScript({ max: 400 }));
       const c = (r.items || []).find((x) => x.sid === String(id));
-      if (!c || c.secret || c.limit || c.disabled || (kind === 'select' && c.tag !== 'select') || (kind === 'type' && !/^(input|textarea)$/.test(c.tag))) { this.learnOk = false; return null; }
+      if (!c || c.secret || c.limit || c.disabled || (kind === 'select' && c.tag !== 'select') || (kind === 'type' && !c.editable && !/^(input|textarea)$/.test(c.tag))) { this.learnOk = false; return null; }
       const bundles = bundlesFor(c, r.items);
       if (!bundles.length) { this.learnOk = false; return null; }
       return { do: kind, url: bareUrl(r.url), bundles, label: c.name }; // the address without its query or title: those can carry what a person typed

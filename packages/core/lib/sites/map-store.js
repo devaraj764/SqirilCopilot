@@ -118,6 +118,12 @@ export function stepView(step, n) {
   else if (step.do === 'click') text = `Click ${name ? q(name) : describeBundle(step.target)}`;
   else if (step.do === 'type') text = `Type ${val(step.text)} into ${name ? q(name) : describeBundle(step.target)}${step.submit ? ' and press Enter' : ''}`;
   else if (step.do === 'select') text = `Choose ${q(step.option)} in ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'check') text = `${step.on === false ? 'Clear' : 'Tick'} ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'hover') text = `Hover over ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'focus') text = `Put the cursor in ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'scroll') text = `Scroll ${step.to === 'top' ? 'to the top of' : step.to === 'bottom' ? 'to the bottom of' : step.to === 'up' ? 'up in' : step.to === 'down' ? 'down in' : 'to'} ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'press') text = `Press ${step.keys}${step.target ? ` in ${name ? q(name) : describeBundle(step.target)}` : ''}`;
+  else if (step.do === 'point') text = `Click by position (${Math.round((step.at?.x ?? 0.5) * 100)}%, ${Math.round((step.at?.y ?? 0.5) * 100)}%) inside ${name ? q(name) : describeBundle(step.target)}${step.text ? ' and type ' + val(step.text) : ''}`;
   else if (step.do === 'wait_for') text = `Wait until ${name ? q(name) : describeBundle(step.target)} shows`;
   else if (step.do === 'ask') text = `Ask you: ${step.question}`;
   else if (step.do === 'confirm') text = `Ask you to approve: ${step.question}`;

@@ -14,6 +14,12 @@ const TYPE = new RegExp(`^\\s*(?:Type|Enter|Fill in|Write)\\s+${VAL}\\s+(?:into|
 const CHOOSE = new RegExp(`^\\s*(?:Choose|Select|Pick)\\s+${VAL}\\s+(?:in|from)\\s+(?:the\\s+)?${NAME}`, 'i');
 const GO = /^\s*(?:Go to|Open|Navigate to|Visit)\s+(https:\/\/\S+|\/\S*)\s*\.?\s*$/i;
 const CLICK = new RegExp(`^\\s*(?:Click|Press|Tap|Open|Select|Choose)\\s+(?:on\\s+)?(?:the\\s+)?${NAME}`, 'i');
+// More ways to act on an element, each with its own executor (browser/act.js): tick or clear a box or switch, hover, scroll a list that scrolls by itself, press keys.
+const KEY = '(?:(?:Ctrl|Cmd|Alt|Shift)\\+)*(?:Enter|Return|Escape|Esc|Tab|Space|Backspace|Delete|Home|End|PageUp|PageDown|Up|Down|Left|Right|F\\d{1,2}|[A-Za-z0-9])';
+const PRESS = new RegExp(`^\\s*Press\\s+(${KEY}(?:\\s+${KEY})*)(?:\\s+(?:in|on)\\s+(?:the\\s+)?${NAME})?\\s*\\.?\\s*$`, 'i');
+const TICK = new RegExp(`^\\s*(?:(Tick|Turn on|Enable|Switch on)|(Untick|Uncheck|Turn off|Disable|Switch off)|Check\\s+the\\s+(?:box|checkbox|switch|option))\\s+(?:the\\s+)?${NAME}`, 'i');
+const HOVER = new RegExp(`^\\s*(?:Hover|Move the (?:mouse|pointer))\\s+(?:over|on|to)\\s+(?:the\\s+)?${NAME}`, 'i');
+const SCROLL = new RegExp(`^\\s*Scroll\\s+(?:(down|up)|to\\s+the\\s+(top|bottom))\\s+(?:of|in)\\s+(?:the\\s+)?${NAME}`, 'i');
 const CLICKISH = /^\s*(?:Click|Press|Tap|Open|Select|Choose|Pick)\b/i;
 const LOOKS = /^\s*(?:Check|Verify|Confirm|Make sure|Ensure|Wait|Note|Look|Read|See|Review|Scroll)\b/i;
 const ENTER = /\b(?:and|then)\s+press\s+(?:Enter|Return)\b/i;
@@ -54,6 +60,15 @@ export function mapFromOperation({ host, operation, origin }) {
     } else if ((m = GO.exec(line))) {
       const u = urlOf(m[1]); if (!u) return { ok: false, why: `step ${n} goes to an address a map cannot use (${short(m[1])})` };
       add({ do: 'navigate', url: u });
+    } else if ((m = PRESS.exec(line))) {
+      const keys = m[1].replace(/\bEsc\b/gi, 'Escape').replace(/\bReturn\b/gi, 'Enter');
+      add({ do: 'press', keys, ...(m[2] ? { target: { name: m[2] }, label: m[2] } : {}) });
+    } else if ((m = TICK.exec(line))) {
+      add({ do: 'check', target: { name: m[3] }, label: m[3], on: !m[2] });
+    } else if ((m = HOVER.exec(line))) {
+      add({ do: 'hover', target: { name: m[1] }, label: m[1] });
+    } else if ((m = SCROLL.exec(line))) {
+      add({ do: 'scroll', target: { name: m[3] }, label: m[3], to: m[2] ? m[2].toLowerCase() : m[1].toLowerCase() });
     } else if ((m = CLICK.exec(line))) {
       const risk = riskFor(m[1]);
       add({ do: 'click', target: { name: m[1] }, label: m[1], ...(risk ? { risk } : {}) });
@@ -65,7 +80,7 @@ export function mapFromOperation({ host, operation, origin }) {
       return { ok: false, why: `step ${n} ("${short(line)}") is a judgment, not an action a map can do` };
     }
   }
-  if (!out.some((s) => s.do !== 'navigate')) return { ok: false, why: 'there is nothing in it to click or type' };
+  if (!out.some((s) => s.do !== 'navigate' && s.do !== 'press' && s.do !== 'scroll' && s.do !== 'hover')) return { ok: false, why: 'there is nothing in it to click or type' };
 
   // What the guide says to ask first is asked before the last action, as a plain question to the user.
   const askFirst = String(op.ask_first || '').replace(/\s+/g, ' ').trim();

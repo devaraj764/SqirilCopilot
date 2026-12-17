@@ -43,7 +43,7 @@ test("a bad map says what to fix, in plain words, for each problem", () => {
   assert.match(bad((m) => { m.steps[3].retries = 9 }), /retries must be 0 to 3/)
   assert.match(bad((m) => { m.steps[4].who = "code" }), /always the user's/)
   assert.match(bad((m) => { m.steps[3].who = "user" }), /cannot be the user's step/)
-  assert.match(bad((m) => { m.steps[4].do = "navigate"; m.steps[4].who = "ai" }), /only click, type, select and wait_for can be an AI step/)
+  assert.match(bad((m) => { m.steps[4].do = "navigate"; m.steps[4].who = "ai" }), /only click, type, select, check, hover, wait_for can be an AI step/)
   assert.match(bad((m) => { m.steps[1].text = "{nope}" }), /\{nope\} is not an input/)
   assert.match(bad((m) => { m.steps[1].expect = { within: 5 } }), /within must be 100 to 15000/)
   assert.match(bad((m) => { m.steps[1].expect = { vibes: "good" } }), /unknown field vibes/)

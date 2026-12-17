@@ -14,7 +14,11 @@
 // Placeholders {name} in text, option, url and in a bundle's strings are filled from the inputs. A secret is never an input: Sqiril never types passwords or card details, use a handoff step.
 
 export const VERSION = 1;
-export const DO = ['navigate', 'click', 'type', 'select', 'wait_for', 'ask', 'confirm', 'handoff'];
+// Code steps. click/type/select/check/hover/focus/scroll act on ONE element found by a locator. press sends real keys to what has focus (after focusing its target, when it has one).
+// point is the last resort: a real mouse click aimed INSIDE the box of a found element (a canvas, a frame from another site, a closed component), at a spot given as fractions of its size.
+export const DO = ['navigate', 'click', 'type', 'select', 'check', 'hover', 'focus', 'scroll', 'press', 'point', 'wait_for', 'ask', 'confirm', 'handoff'];
+export const ON_ELEMENT = ['click', 'type', 'select', 'check', 'hover', 'focus', 'scroll', 'point', 'wait_for'];
+export const AI_DO = ['click', 'type', 'select', 'check', 'hover', 'wait_for'];
 export const USER_DO = ['ask', 'confirm', 'handoff'];
 export const RISKS = ['sends', 'buys', 'deletes', 'posts', 'changes'];
 export const ON_FAIL = ['ai', 'ask', 'stop', 'skip'];
@@ -78,7 +82,7 @@ export function validateMap(raw) {
     if (!['code', 'ai', 'user'].includes(who)) { errors.push(`${at}: who must be code, ai or user.`); who = 'code'; }
     if (user && who !== 'user') errors.push(`${at}: ${s.do} is always the user's, so who must be "user".`);
     if (!user && who === 'user') errors.push(`${at}: ${s.do} cannot be the user's step; use ask, confirm or handoff.`);
-    if (who === 'ai' && !['click', 'type', 'select', 'wait_for'].includes(s.do)) errors.push(`${at}: only click, type, select and wait_for can be an AI step.`);
+    if (who === 'ai' && !AI_DO.includes(s.do)) errors.push(`${at}: only ${AI_DO.join(', ')} can be an AI step.`);
     const step = { id, do: s.do, who, alternates: [], retries: 1 };
     if (s.risk != null) { if (RISKS.includes(s.risk)) step.risk = s.risk; else errors.push(`${at}: risk must be one of ${RISKS.join(', ')}.`); }
     if (s.on_fail != null && !ON_FAIL.includes(s.on_fail)) errors.push(`${at}: on_fail must be one of ${ON_FAIL.join(', ')}.`);
@@ -89,7 +93,7 @@ export function validateMap(raw) {
     if (s.why) step.why = str(s.why, 300);
     if (s.goal) step.goal = str(s.goal, 300);
     if (s.label) step.label = str(s.label, 80); // the element's visible name, kept for messages when the locator is an id or a test id
-    if (['click', 'type', 'select', 'wait_for'].includes(s.do)) {
+    if (ON_ELEMENT.includes(s.do) || (s.do === 'press' && s.target != null)) {
       if (s.target != null) step.target = bundleOf(s.target, `${at}.target`, errors);
       else if (who !== 'ai') errors.push(`${at}: a ${s.do} step needs a target (a locator), or who:"ai" with a goal.`);
       if (who === 'ai' && !step.goal) errors.push(`${at}: an AI step needs a goal saying what to find.`);
@@ -97,6 +101,17 @@ export function validateMap(raw) {
     }
     if (s.do === 'type') { if (typeof s.text === 'string') step.text = s.text.slice(0, 5000); else errors.push(`${at}: type needs text (a string; {name} fills an input).`); if (s.submit === true) step.submit = true; /* press Enter after typing */ }
     if (s.do === 'select') { if (s.option != null && str(s.option)) step.option = str(s.option, 200); else errors.push(`${at}: select needs option.`); }
+    if (s.do === 'check') step.on = s.on !== false; // true (the default) checks it, false clears it
+    if (s.do === 'scroll') { if (s.to == null || ['into-view', 'top', 'bottom', 'down', 'up'].includes(s.to)) step.to = s.to || 'into-view'; else errors.push(`${at}: scroll "to" must be into-view, top, bottom, down or up.`); }
+    if (s.do === 'press') { const k = str(s.keys, 120); if (k && /^[\w+\- ]+$/.test(k)) step.keys = k; else errors.push(`${at}: press needs keys such as "Enter", "Escape" or "Down Down Enter".`); }
+    if (s.do === 'point') {
+      const at2 = s.at && typeof s.at === 'object' ? s.at : { x: 0.5, y: 0.5 };
+      const fx = Number(at2.x ?? 0.5), fy = Number(at2.y ?? 0.5);
+      if (![fx, fy].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) errors.push(`${at}: point "at" must be fractions of the element's size, x and y between 0 and 1.`);
+      else step.at = { x: fx, y: fy };
+      step.click = ['click', 'double', 'right'].includes(s.click) ? s.click : 'click';
+      if (s.text != null) { if (typeof s.text === 'string') step.text = s.text.slice(0, 5000); else errors.push(`${at}: point text must be a string.`); } // typed with real keys after the click
+    }
     if (s.do === 'navigate') { if (SAFE_URL.test(str(s.url))) step.url = str(s.url, 500); else errors.push(`${at}: navigate needs an https:// address (or a {input}).`); }
     if (s.do === 'ask') {
       const key = str(s.input, 40).toLowerCase();
@@ -143,6 +158,7 @@ export function riskOf(step, bundle) {
   if (step.risk) return `it ${step.risk} something`;
   // The words come from the locator, the step's visible label, or (the runner looks it up) the element itself: a locator that is only an id says nothing on its own.
   const words = `${bundle?.name || ''} ${bundle?.text || ''} ${step.label || ''}`.trim();
+  if (step.do === 'point' && !step.risk) return 'a click by position cannot know what is under it';
   if (step.do === 'click' && RISKY_WORDS.test(words)) return `"${bundle?.name || bundle?.text || step.label}" sounds like it spends, sends or removes something`;
   // Enter in a field sends what is in it (a message, a comment) unless the field only searches or filters.
   if (step.do === 'type' && step.submit && !SEARCHY.test(words)) return `pressing Enter in "${bundle?.name || step.label || 'the field'}" may send what was typed`;

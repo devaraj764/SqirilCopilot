@@ -33,7 +33,7 @@ test("limits: what locators cannot reach is found by code, with why and which wa
 
   await t.test("every kind of limit is reported once, with its reach and a method that exists", async () => {
     const res = await pageLimits(page.wc)
-    assert.deepEqual(kinds(res), ["canvas", "captcha", "cross-origin-frame", "file-input", "frame", "open-shadow", "rich-editor"])
+    assert.deepEqual(kinds(res), ["canvas", "captcha", "cross-origin-frame", "file-input"])
     for (const f of res.findings) { assert.ok(METHODS.has(f.method), f.kind + " names a real method"); assert.ok(f.why.length > 10); assert.ok(f.count >= 1) }
     assert.equal(res.findings.find((f) => f.kind === "captcha").count, 2, "a captcha frame and a captcha widget")
     assert.equal(res.findings.find((f) => f.kind === "captcha").method, "user")
@@ -49,23 +49,24 @@ test("limits: what locators cannot reach is found by code, with why and which wa
     await page.navigate(url(main))
   })
 
-  await t.test("what resolve cannot see really is out of its reach (the report is not guessing)", async () => {
-    for (const name of ["Open shadow button", "Inside same-origin frame", "Far button"]) assert.equal((await resolveElement(page.wc, { role: "button", name })).code, "NO_MATCH", name)
-    assert.equal((await resolveElement(page.wc, { role: "button", name: "Plain button" })).code, "OK")
+  await t.test("what resolve cannot see really is out of its reach (the report is not guessing); what it walks into is not reported", async () => {
+    assert.equal((await resolveElement(page.wc, { role: "button", name: "Far button" })).code, "NO_MATCH", "a frame from another site cannot be read by script")
+    for (const name of ["Open shadow button", "Inside same-origin frame", "Plain button"]) assert.equal((await resolveElement(page.wc, { role: "button", name })).code, "OK", name)
   })
 
-  await t.test("a file input is never clicked, and a rich editor is never given a value: both name the tool that can", async () => {
+  await t.test("a file input is never clicked and names the tool that can; a rich editor is typed into like a person types", async () => {
     const f = await actElement(page.wc, { name: "Upload file" }, { kind: "click" })
     assert.equal(f.code, "UNSUPPORTED"); assert.equal(f.acted, false); assert.equal(f.method, "upload-tool")
     const e = await actElement(page.wc, { role: "textbox", name: "Rich editor" }, { kind: "type", text: "hi" })
-    assert.equal(e.code, "UNSUPPORTED"); assert.equal(e.method, "key-presses"); assert.match(e.why, /rich editor/)
-    assert.equal(await page.wc.executeJavaScript("document.querySelector('[contenteditable]').textContent"), "x", "nothing was written")
+    assert.equal(e.ok, true, JSON.stringify(e)); assert.equal(e.verified, true)
+    assert.equal(await page.wc.executeJavaScript("document.querySelector('[contenteditable]').textContent"), "hi", "the editor's old text was replaced")
   })
 
   await t.test("the candidate list marks them, so the planner is told before it chooses", async () => {
     const l = await listCandidates(page.wc)
-    assert.deepEqual(l.items.filter((c) => c.limit).map((c) => c.limit).sort(), ["file-input", "rich-editor"])
-    assert.match(formatCandidates(l), /a file input: use the upload tool/); assert.match(formatCandidates(l), /a rich editor: needs key presses/)
+    assert.deepEqual(l.items.filter((c) => c.limit).map((c) => c.limit).sort(), ["file-input"])
+    assert.match(formatCandidates(l), /a file input: use the upload tool/); assert.match(formatCandidates(l), /an editor: typing works/)
+    assert.equal(l.items.find((c) => c.name === "Rich editor").editable, true)
   })
 
   await t.test("page_map's note is true: it does not look inside frames, the snapshot tool does", async () => {
@@ -84,7 +85,7 @@ test("runner: where code cannot go the run hands over with the tool to use, and 
   const far = await serve('<button id="far">Far</button>')
   const main = await serve(`<!doctype html><title>H</title><body>
     <button id="plain" onclick="window.__plain=1">Plain</button>
-    <iframe srcdoc="<button>Inside</button>" width="200" height="60"></iframe>
+    <iframe src="http://127.0.0.1:${far.address().port}/" width="200" height="60"></iframe>
     <input type="file" aria-label="Upload file" id="up">`)
   const cap = await serve(`<!doctype html><title>C</title><body><button id="plain">Plain</button><div class="g-recaptcha" style="width:100px;height:40px">c</div>`)
   const plainOnly = await serve(`<!doctype html><title>P</title><body><button id="plain">Plain</button>`)
@@ -101,17 +102,17 @@ test("runner: where code cannot go the run hands over with the tool to use, and 
     assert.ok(r.handover.limits.some((f) => f.kind === "file-input"))
   })
 
-  await t.test("an element inside a frame: not found by code, and no AI, so the agent takes over with the frame tools", async () => {
-    const r = await runMap(map(url(main), { id: "in", do: "click", target: { role: "button", name: "Inside" } }), { wc: page.wc, env: env() })
+  await t.test("an element inside a frame from another site: not found by code, and no AI, so the agent takes over with the frame tools", async () => {
+    const r = await runMap(map(url(main), { id: "in", do: "click", target: { role: "button", name: "Far" } }), { wc: page.wc, env: env() })
     assert.equal(r.status, "handover", JSON.stringify(r)); assert.equal(r.handover.method, "frame-tools"); assert.match(r.reason, /frame \(x1\)/)
     assert.equal(r.steps.at(-1).attempts.at(-1).code, "TIMEOUT", "the attempts still say what code saw (nothing matched within the wait)")
   })
 
   await t.test("the AI is told the limits, may name a way in the page really needs, and is refused one it does not", async () => {
     let seen = ""
-    const good = await runMap(map(url(main), { id: "in", do: "click", target: { role: "button", name: "Inside" } }), { wc: page.wc, env: env({ ai: (q) => { seen = q.limits; return { use: "frame-tools", why: "the button is in a frame" } } }) })
+    const good = await runMap(map(url(main), { id: "in", do: "click", target: { role: "button", name: "Far" } }), { wc: page.wc, env: env({ ai: (q) => { seen = q.limits; return { use: "frame-tools", why: "the button is in a frame" } } }) })
     assert.equal(good.status, "handover"); assert.equal(good.handover.method, "frame-tools"); assert.match(good.reason, /the button is in a frame/); assert.match(seen, /<page_limits/); assert.match(seen, /frame x1/)
-    const bad = await runMap(map(url(main), { id: "in", do: "click", target: { role: "button", name: "Inside" } }), { wc: page.wc, env: env({ ai: () => ({ use: "coordinates" }) }) })
+    const bad = await runMap(map(url(main), { id: "in", do: "click", target: { role: "button", name: "Far" } }), { wc: page.wc, env: env({ ai: () => ({ use: "coordinates" }) }) })
     assert.equal(bad.status, "stopped", JSON.stringify(bad)); assert.match(bad.reason, /does not call for/)
     const made = await runMap(map(url(main), { id: "in", do: "click", target: { id: "plain" }, on_fail: "ai" }), { wc: page.wc, env: env({ ai: () => ({ use: "upload-tool" }) }) })
     assert.equal(made.status, "done", "a step that works never reaches the AI")

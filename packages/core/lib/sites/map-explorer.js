@@ -82,7 +82,7 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
       if (a !== 'done') { notes.push('a password or card field needs the user'); incomplete = true; break; }
       history.push({ did: 'handoff', name: c.name }); continue;
     }
-    if (c.limit) { history.push({ failed: decision.do, why: `"${c.name}" is ${c.limit === 'file-input' ? 'a file input: code cannot choose files, use the upload tool or hand over' : 'a rich editor: code cannot set its value, hand over for key presses'}` }); notes.push(`"${c.name}" needs another tool (${c.limit}); it is not in the map`); if (++badTurns > 3) { incomplete = true; break; } continue; }
+    if (c.limit) { history.push({ failed: decision.do, why: `"${c.name}" is ${c.limit === 'file-input' ? 'a file input: code cannot choose files, use the upload tool or hand over' : 'not something code can act on'}` }); notes.push(`"${c.name}" needs another tool (${c.limit}); it is not in the map`); if (++badTurns > 3) { incomplete = true; break; } continue; }
     if (c.disabled) { history.push({ failed: decision.do, why: `"${c.name}" is disabled` }); if (++badTurns > 3) { incomplete = true; break; } continue; }
 
     // Locators for it, each proved to find THIS element, steadiest first.

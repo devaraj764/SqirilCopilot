@@ -10,7 +10,7 @@ import { normalize, resolveScript } from "../packages/core/lib/browser/resolve.j
 const chrome = [process.env.SQIRIL_TEST_CHROME, path.join(os.homedir(), ".cache/ms-playwright/chromium-1200/chrome-linux64/chrome")].find((p) => p && fs.existsSync(p))
 
 test("an action is made safe: a known kind, text for type, an option for select, bounded length", () => {
-  assert.deepEqual(KINDS, ["click", "type", "select"])
+  assert.deepEqual(KINDS, ["click", "type", "select", "check", "hover", "focus", "scroll", "box"])
   assert.throws(() => normalizeAction({ kind: "drag" }), /must be one of/)
   assert.throws(() => normalizeAction({ kind: "type" }), /needs text/)
   assert.throws(() => normalizeAction({ kind: "select", option: "" }), /needs option/)
@@ -59,7 +59,7 @@ const CASES = [
   [{ id: "country" }, { kind: "select", option: "Atlantis" }, "NO_MATCH"],
   [{ id: "country" }, { kind: "select", option: "Nowhere" }, "DISABLED"],
   [{ id: "pw" }, { kind: "type", text: "hunter2" }, "SECRET"],
-  [{ role: "textbox", name: "Rich" }, { kind: "type", text: "x" }, "UNSUPPORTED"],
+  [{ role: "textbox", name: "Rich" }, { kind: "type", text: "x" }, "OK"],
   [{ id: "chk" }, { kind: "type", text: "x" }, "UNSUPPORTED"],
   [{ id: "name" }, { kind: "select", option: "x" }, "UNSUPPORTED"],
   [{ role: "button", name: "Off" }, { kind: "click" }, "DISABLED"],
@@ -92,7 +92,8 @@ test("in a real browser each verb acts on what was resolved, reports what change
     assert.equal(country.chose, "India")
     for (const i of [5, 6]) assert.equal(res[i].acted, false)
     assert.deepEqual(res[5].options.slice(0, 2), ["Germany", "India"], "a missing option lists what exists")
-    for (const i of [7, 8, 9, 10, 11, 12, 13, 14]) assert.equal(res[i].acted, false, `case ${i} must not act`)
+    for (const i of [7, 9, 10, 11, 12, 13, 14]) assert.equal(res[i].acted, false, `case ${i} must not act`)
+    assert.equal(res[8].acted, true); assert.equal(res[8].verified, true, "an editor is typed into and read back")
     assert.equal(res[12].coveredBy.tag, "div")
     const end = res[CASES.length]
     assert.equal(end.log, "clicked"); assert.equal(end.name, "Ada Lovelace"); assert.equal(end.bio, "line one\nline two"); assert.equal(end.pw, "", "a password field was never typed into")

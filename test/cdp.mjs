@@ -1,6 +1,7 @@
 // A real headless Chromium for tests, driven over the debugging pipe: no extension, no core, no network beyond a local server.
 // launch() -> { wc, navigate(url), screenshot(file, {width, height}), close() }. wc.executeJavaScript(src) is what the page tools expect: the expression is evaluated in the page and awaited.
 import { spawn } from "node:child_process"
+import { ChromeWc } from "../packages/core/lib/browser/chrome-wc.js"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -33,6 +34,10 @@ export async function launch() {
       return r.result.value
     },
   }
+  // Real mouse and key events, through the same mapping the extension path uses (ChromeWc.sendInputEvent), so tests of the real-input steps exercise that code.
+  const ctx = { q: Promise.resolve(), cmd: (m, p) => send(m, p, sessionId) }
+  wc.sendInputEvent = (e) => ChromeWc.prototype.sendInputEvent.call(ctx, e)
+  wc.flush = () => ctx.q
   const navigate = async (url) => {
     const loaded = new Promise((resolve) => { const l = (m) => { if (m.method === "Page.loadEventFired" && m.sessionId === sessionId) { listeners.delete(l); resolve() } }; listeners.add(l) })
     await send("Page.navigate", { url }, sessionId); await loaded

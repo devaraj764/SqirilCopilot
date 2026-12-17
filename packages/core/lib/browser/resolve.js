@@ -11,7 +11,7 @@ export const MAX_WAIT = 8000;
 
 // Runs inside the page (it is turned into source text, so it must not use anything from this file).
 async function resolveInPage(o, H) {
-  const { clean, secret, visible, handle, roleOf, accName, landmarkOf, coveredBy } = H;
+  const { clean, secret, visible, handle, roleOf, accName, landmarkOf, coveredBy, deepRoots, deepAll } = H;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const lc = (s) => clean(s).toLowerCase();
   const lit = (s) => String(s).replace(/["\\]/g, '');
@@ -21,12 +21,13 @@ async function resolveInPage(o, H) {
   const find = () => {
     const out = [];
     const take = (list, via, grade) => { const l = [...list]; if (l.length) { out.push({ via, grade, list: l }); return true; } return false; };
-    const q = (sel) => { try { return document.querySelectorAll(sel); } catch { return []; } };
+    const roots = deepRoots(); // the page, open shadow roots and same-origin frames: found by the same locators
+    const q = (sel) => deepAll(sel, roots);
     if (o.testid) for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa']) if (take(q(`[${a}="${lit(o.testid)}"]`), 'testid', 'A')) break;
-    if (!out.length && o.id) { const e = document.getElementById(o.id); if (e) take([e], 'id', 'A'); }
+    if (!out.length && o.id) take(q(`[id="${lit(o.id)}"]`), 'id', 'A');
     if (!out.length && (o.role || o.name)) {
       const want = o.name != null ? lc(o.name) : '';
-      const pool = q('a,button,input,select,textarea,summary,h1,h2,h3,h4,h5,h6,img,ul,ol,li,nav,main,table,form,dialog,[role],[tabindex],[contenteditable=true]');
+      const pool = q('a,button,input,select,textarea,summary,canvas,iframe,video,[aria-label],h1,h2,h3,h4,h5,h6,img,ul,ol,li,nav,main,table,form,dialog,[role],[tabindex],[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only]');
       const hits = [];
       for (const e of pool) {
         if (o.role && roleOf(e) !== o.role) continue;
