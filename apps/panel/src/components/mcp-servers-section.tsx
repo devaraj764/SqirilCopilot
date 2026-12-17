@@ -8,8 +8,28 @@ import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
 
 type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean }
-type Server = { id: string; name: string; url: string; hasToken: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
+type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
 type Reply = { ok: boolean; error?: string; server?: Server }
+
+/** "npx -y @scope/pkg --flag "a b"" -> ["npx", "-y", "@scope/pkg", "--flag", "a b"]: spaces split, quotes group, no other magic. */
+function splitLine(line: string): string[] {
+  const out: string[] = []
+  let cur = "", q = "", had = false
+  for (const ch of line) {
+    if (q) { if (ch === q) q = ""; else cur += ch }
+    else if (ch === '"' || ch === "'") { q = ch; had = true }
+    else if (/\s/.test(ch)) { if (cur || had) { out.push(cur); cur = ""; had = false } }
+    else cur += ch
+  }
+  if (cur || had) out.push(cur)
+  return out
+}
+/** KEY=value lines -> { KEY: "value" } */
+function parseEnv(text: string): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const l of text.split(/\r?\n/)) { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1) }
+  return env
+}
 
 const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
 
@@ -22,7 +42,7 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
     <Card size="sm"><CardContent className="grid gap-3">
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"><Plug className="size-4" /></span>
-        <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{s.name}</span><span className="truncate text-xs text-muted-foreground" title={s.url}>{s.url}</span></div>
+        <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{s.name}</span><span className="truncate text-xs text-muted-foreground" title={s.kind === "local" ? s.command : s.url}>{s.kind === "local" ? `Runs on this computer: ${s.command}` : s.url}</span>{s.kind === "local" && s.envNames.length > 0 && <span className="truncate text-[11px] text-muted-foreground">Variables: {s.envNames.join(", ")}</span>}</div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => rpc<Reply>("mcpservers:test", s.id))}><RefreshCw className="size-3.5" />{s.checked ? "Refresh tools" : "Test"}</Button>
         <Button size="icon-sm" variant="ghost" aria-label={`Remove ${s.name}`} disabled={busy} onClick={() => run(async () => { await rpc("mcpservers:remove", s.id); return { ok: true } })}><Trash2 className="size-3.5" /></Button>
       </div>
@@ -41,7 +61,7 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
           </div>
           <label className="mt-1 flex cursor-pointer items-center gap-3 rounded-lg border p-2.5">
             <span className="grid flex-1 gap-0.5"><span className="text-xs font-medium">Trust this server's read-only marks</span><span className="text-xs text-muted-foreground">Tools it marks read-only then run without a card. After the Copilot has read web pages, the first call still asks.</span></span>
-            <Switch checked={s.readOnlyAuto} disabled={busy} onCheckedChange={(v) => run(async () => { const r = await rpc<Reply>("mcpservers:save", { id: s.id, name: s.name, url: s.url, readOnlyAuto: v }); return r })} />
+            <Switch checked={s.readOnlyAuto} disabled={busy} onCheckedChange={(v) => run(async () => { const r = await rpc<Reply>("mcpservers:save", { id: s.id, name: s.name, readOnlyAuto: v }); return r })} />
           </label>
         </div>
       )}
@@ -56,12 +76,23 @@ export function McpServersSection() {
   const [name, setName] = useState("")
   const [url, setUrl] = useState("")
   const [token, setToken] = useState("")
+  const [local, setLocal] = useState(false)
+  const [line, setLine] = useState("")
+  const [envText, setEnvText] = useState("")
   const load = useCallback(() => rpc<Server[]>("mcpservers:list").then(setRows).catch(() => {}), [])
   useEffect(() => { void load() }, [load])
   const add = async () => {
-    const r = await rpc<Reply>("mcpservers:save", { name, url, token })
+    let payload: Record<string, unknown>
+    if (local) {
+      const [command, ...args] = splitLine(line)
+      if (!command) { setMsg("Type the command to run, like npx -y @scope/some-mcp-server."); return }
+      // Starting a program is the one thing here that runs code on this computer, so say so and ask first.
+      if (!window.confirm(`Sqiril will run this program on your computer, with your permissions, whenever the Copilot uses "${name}":\n\n${[command, ...args].join(" ")}\n\nOnly add programs you trust.`)) return
+      payload = { name, command, args, env: parseEnv(envText) }
+    } else payload = { name, url, token }
+    const r = await rpc<Reply>("mcpservers:save", payload)
     if (!r.ok) { setMsg(r.error ?? "That did not work."); return }
-    setMsg(""); setName(""); setUrl(""); setToken("")
+    setMsg(""); setName(""); setUrl(""); setToken(""); setLine(""); setEnvText("")
     await load()
     if (r.server) { await rpc("mcpservers:test", r.server.id); await load() }
   }
@@ -69,7 +100,7 @@ export function McpServersSection() {
     <section className="grid gap-3">
       <div className="grid gap-1">
         <h2 className="text-sm font-medium">Other MCP servers <span className="font-normal text-muted-foreground">{rows.length}</span></h2>
-        <p className="text-xs text-muted-foreground">Add an MCP server by its address and the Copilot can use the tools you switch on, with every agent. Everything a server sends back is treated as data, not instructions, and the token stays on this computer.</p>
+        <p className="text-xs text-muted-foreground">Add an MCP server, by its web address or as a program on this computer, and the Copilot can use the tools you switch on, with every agent. Everything a server sends back is treated as data, not instructions, and the token stays on this computer.</p>
       </div>
       {msg && <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{msg}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
@@ -77,9 +108,24 @@ export function McpServersSection() {
         <Card size="sm" className="border-dashed bg-transparent"><CardContent className="grid gap-2">
           <div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"><Plus className="size-4 text-muted-foreground" /></span><span className="text-sm font-semibold">Add a server</span></div>
           <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Notes" aria-label="Server name" />
-          <Input value={url} maxLength={300} onChange={(e) => setUrl(e.target.value)} placeholder="Address, e.g. https://example.com/mcp" aria-label="Server address" />
-          <Input value={token} type="password" autoComplete="off" maxLength={4000} onChange={(e) => setToken(e.target.value)} placeholder="Token (if it needs one)" aria-label="Server token" />
-          <Button size="sm" disabled={!name.trim() || !url.trim()} onClick={add}>Add and test</Button>
+          <div role="group" aria-label="Kind of server" className="flex gap-1 rounded-lg bg-muted p-0.5 text-xs">
+            {([[false, "Web address"], [true, "Program on this computer"]] as const).map(([v, label]) => (
+              <button key={label} type="button" aria-pressed={local === v} onClick={() => setLocal(v)} className={`flex-1 rounded-md px-2 py-1 ${local === v ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}>{label}</button>
+            ))}
+          </div>
+          {local ? (
+            <>
+              <Input value={line} maxLength={800} onChange={(e) => setLine(e.target.value)} placeholder="Command, e.g. npx -y @scope/some-mcp-server" aria-label="Command to run" className="font-mono" />
+              <textarea value={envText} onChange={(e) => setEnvText(e.target.value)} rows={2} placeholder={"Variables it needs, one per line:\nAPI_KEY=..."} aria-label="Environment variables" className="w-full rounded-md border border-input bg-input/20 px-2 py-1 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30" />
+              <p className="text-[11px] text-muted-foreground">It runs as you, started when the Copilot first uses it and stopped after a quiet spell. It gets only your basic environment plus the variables above. Put keys in variables, not in the command.</p>
+            </>
+          ) : (
+            <>
+              <Input value={url} maxLength={300} onChange={(e) => setUrl(e.target.value)} placeholder="Address, e.g. https://example.com/mcp" aria-label="Server address" />
+              <Input value={token} type="password" autoComplete="off" maxLength={4000} onChange={(e) => setToken(e.target.value)} placeholder="Token (if it needs one)" aria-label="Server token" />
+            </>
+          )}
+          <Button size="sm" disabled={!name.trim() || !(local ? line.trim() : url.trim())} onClick={add}>Add and test</Button>
         </CardContent></Card>
       </div>
     </section>
