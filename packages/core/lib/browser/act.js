@@ -36,8 +36,9 @@ async function actInPage(a, H) {
     mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     function finish() { clearTimeout(t); clearTimeout(cap); mo.disconnect(); done(); }
   });
-  const done = async (extra) => { await settle(); const after = state(); return { ok: true, code: 'OK', acted: true, element: d, before, after, changed: before.url !== after.url || before.title !== after.title || before.text !== after.text, ...extra }; };
+  const done = async (extra) => { if (a.settle !== false) await settle(); const after = state(); return { ok: true, code: 'OK', acted: true, element: d, before, after, changed: before.url !== after.url || before.title !== after.title || before.text !== after.text, ...extra }; };
 
+  if (a.kind === 'click' && el.tagName === 'INPUT' && el.type === 'file') return { ok: false, code: 'UNSUPPORTED', acted: false, element: d, why: 'a file input: a click cannot choose files', method: 'upload-tool' };
   if (a.kind === 'click') {
     const b = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, button: 0 };
     el.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', isPrimary: true })); el.dispatchEvent(new MouseEvent('mousedown', o));
@@ -47,7 +48,7 @@ async function actInPage(a, H) {
     return await done({});
   }
   if (a.kind === 'type') {
-    if (!/^(INPUT|TEXTAREA)$/.test(el.tagName) || /^(checkbox|radio|button|submit|reset|file|image|range|color)$/.test(el.type || '')) return { ok: false, code: 'UNSUPPORTED', acted: false, element: d, why: 'only text fields can be typed into this way' };
+    if (!/^(INPUT|TEXTAREA)$/.test(el.tagName) || /^(checkbox|radio|button|submit|reset|file|image|range|color)$/.test(el.type || '')) return { ok: false, code: 'UNSUPPORTED', acted: false, element: d, why: el.isContentEditable ? 'a rich editor: it has no value to set, it needs key presses' : el.type === 'file' ? 'a file input: files are attached with the upload tool' : 'only text fields can be typed into this way', ...(el.isContentEditable ? { method: 'key-presses' } : el.type === 'file' ? { method: 'upload-tool' } : {}) };
     el.focus();
     const setter = Object.getOwnPropertyDescriptor(el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value').set;
     setter.call(el, a.text); // the native setter, so a framework that watches the value (React and the like) notices the change
@@ -76,6 +77,7 @@ export function normalizeAction(a = {}) {
   const kind = String(a.kind || '');
   if (!KINDS.includes(kind)) throw new Error(`action.kind must be one of: ${KINDS.join(', ')}.`);
   const out = { kind };
+  if (a.settle === false) out.settle = false;
   if (kind === 'type') { if (typeof a.text !== 'string') throw new Error('type needs text (a string).'); out.text = a.text.slice(0, MAX_TEXT); }
   if (kind === 'select') { if (a.option == null || String(a.option) === '') throw new Error('select needs option (the option text or value).'); out.option = String(a.option).slice(0, 200); }
   return out;

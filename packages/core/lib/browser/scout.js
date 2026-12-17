@@ -87,8 +87,8 @@ export function format(m) {
     out.push(`form${f.label ? ' "' + q(f.label) + '"' : ''}: ${fields.join('; ') || 'no fields'}${f.buttons?.length ? `; buttons: ${f.buttons.map(q).join(', ')}` : ''}`);
   }
   const hints = [];
-  if (m.canvases) hints.push(`${m.canvases} canvas element(s): their contents are not readable as elements, use a screenshot`);
-  if (m.frames) hints.push(`${m.frames} frame(s): snapshot reads inside them`);
+  if (m.canvases) hints.push(`${m.canvases} canvas element(s): their contents are not elements; use a screenshot and click_at`);
+  if (m.frames) hints.push(`${m.frames} frame(s): this map and resolve do not look inside frames; the snapshot tool does`);
   if (!out.length) out.push(`nothing repeated or form-like was found (${m.links} links, ${m.buttons} buttons): use snapshot`);
   return `<page_map url="${q(m.url)}" title="${q(m.title).slice(0, 120)}">\n${out.join('\n')}${hints.length ? '\nnote: ' + hints.join('; ') : ''}\n</page_map>`;
 }

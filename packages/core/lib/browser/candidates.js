@@ -22,7 +22,7 @@ function candidatesInPage(o, H) {
     els.push(e);
     items.push({
       n: items.length + 1, tag: e.tagName.toLowerCase(), role: roleOf(e), name: accName(e).slice(0, 80), handle: isSecret ? '' : handle(e), landmark: landmarkOf(e),
-      href, type: e.type || '', secret: isSecret, disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', heading: /^H[1-3]$/.test(e.tagName),
+      href, type: e.type || '', secret: isSecret, limit: e.tagName === 'INPUT' && e.type === 'file' ? 'file-input' : e.isContentEditable ? 'rich-editor' : '', disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', heading: /^H[1-3]$/.test(e.tagName),
     });
   }
   window.__sqiril_cands = els; // the elements behind the numbers, so a locator can be proved to find THE one that was listed (a page reference, no change to the page)
@@ -42,7 +42,7 @@ export function formatCandidates(list) {
   const q = (s) => defang(String(s == null ? '' : s)).replace(/"/g, "'");
   const lines = (list.items || []).map((c) => {
     const what = c.heading ? `heading "${q(c.name)}"` : c.secret ? `${c.role || 'field'} "${q(c.name)}" (a password or card field: the user fills it in, never Sqiril)` : `${c.role || c.tag}${c.name ? ` "${q(c.name)}"` : ''}`;
-    return `${c.n}. ${what}${c.landmark ? ` in ${q(c.landmark)}` : ''}${c.disabled ? ' (disabled)' : ''}`;
+    return `${c.n}. ${what}${c.landmark ? ` in ${q(c.landmark)}` : ''}${c.disabled ? ' (disabled)' : ''}${c.limit === 'file-input' ? ' (a file input: use the upload tool, a click cannot choose files)' : c.limit === 'rich-editor' ? ' (a rich editor: needs key presses, a value cannot be set)' : ''}`;
   });
   return `<page_candidates url="${q(list.url)}" title="${q(list.title).slice(0, 100)}">\n${lines.join('\n') || '(nothing to use on this page)'}\n</page_candidates>`;
 }

@@ -4,9 +4,11 @@
 //   env.navigate(url)          open an address and wait for it to load (required for a navigate step)
 //   env.ask({ kind, question, choices?, input? })  -> string | null    ask the user; null means there is nobody to ask right now
 //   env.confirm({ step, question, reason }) -> true | false | null     approval for a risky step; null means nobody to ask
-//   env.ai({ step, code, candidates, page, url, title, answer? }) -> { bundle } | { ask } | { skip } | { stop, reason } | null
+//   env.ai({ step, code, candidates, page, limits, url, title, answer? }) -> { bundle } | { ask } | { skip } | { use, why } | { stop, reason } | null
+//     `use` names another way in (see browser/limits.js METHODS) for something locators cannot reach; it is accepted only if this page really has such a limit.
 //   env.sleep(ms), env.now()   (for tests)
-// What the AI can do is narrow on purpose: it may only CHOOSE a locator (or ask the user a question, skip an optional step, or stop). The click or typing is still done by
+// Where code cannot go (a canvas, a frame, a file input, a rich editor, a captcha) the run stops with status 'handover' and says which tool is the way in; the agent that
+// called the runner does that step by hand and runs again from `after`. A captcha always goes to the user. What the AI can do is narrow on purpose: it may only CHOOSE a locator (or ask the user a question, skip an optional step, name another way in, or stop). The click or typing is still done by
 // code, through the same checks as every other step: a risky step still asks the user, a password or card field is still refused.
 // An action is never repeated once it has happened. Retries cover only the failures that come BEFORE acting (not there yet, covered, replaced, hidden, disabled).
 // Self-repair is reported, not saved: `repairs` lists the locators the AI found, for the caller to keep after a run that succeeded.
@@ -14,6 +16,7 @@ import { validateMap, fillText, fillBundle, riskOf } from './site-map.js';
 import { actElement } from '../browser/act.js';
 import { resolveElement } from '../browser/resolve.js';
 import { scoutPage } from '../browser/scout.js';
+import { pageLimits, limitsText, METHODS, METHOD_TOOLS } from '../browser/limits.js';
 
 const STATE = `(() => ({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 200000) }))()`;
 const RETRYABLE = new Set(['STALE', 'COVERED', 'HIDDEN', 'DISABLED']); // failures that happen before anything is done, so trying again is safe
@@ -55,6 +58,7 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
     try { r = await runStep(step); } catch (e) { r = { status: 'failed', reason: String(e.message || e).slice(0, 200) }; }
     report.steps.push({ id: step.id, do: step.do, who: step.who, ms: now() - t1, ...r, attempts: r.attempts || [] });
     if (r.status === 'failed' || r.status === 'declined') return finish('stopped', { reason: r.reason, stoppedAt: step.id, resume: { from: i, inputs: { ...answers } } });
+    if (r.status === 'handover') return finish('handover', { reason: r.reason, stoppedAt: step.id, handover: { step: step.id, method: r.method, tools: METHOD_TOOLS[r.method] || r.method, limits: r.limits || [] }, resume: { from: i, inputs: { ...answers } }, after: { from: i + 1, inputs: { ...answers } } });
     if (r.status === 'needs_user') return finish('needs_user', { reason: r.reason, stoppedAt: step.id, resume: { from: i, inputs: { ...answers } } });
   }
   return finish('done');
@@ -101,7 +105,9 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
     // click, type, select, wait_for
     const text = step.do === 'type' ? fillText(step.text, answers) : null, option = step.do === 'select' ? fillText(step.option, answers) : null;
     if (text?.missing || option?.missing) return { status: 'needs_user', reason: `the input {${(text || option).missing}} is missing`, attempts };
-    const action = step.do === 'click' ? { kind: 'click' } : step.do === 'type' ? { kind: 'type', text: text.text } : step.do === 'select' ? { kind: 'select', option: option.text } : null;
+    // When the step has an expectation (an address, a title, text, an element) the check that follows waits for it itself, so acting need not also wait for quiet.
+    const quick = step.expect && Object.keys(step.expect).some((k) => k !== 'changed' && k !== 'within') ? { settle: false } : {};
+    const action = step.do === 'click' ? { kind: 'click', ...quick } : step.do === 'type' ? { kind: 'type', text: text.text, ...quick } : step.do === 'select' ? { kind: 'select', option: option.text, ...quick } : null;
     const wait = WAIT[render] ?? WAIT.unknown;
     let approved = false;
 
@@ -126,7 +132,7 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
       return { ans };
     };
 
-    let last = null;
+    let last = null, lim = null;
     const locators = [step.target, ...step.alternates].filter(Boolean);
     const walk = async () => {
       for (const [j, b] of locators.entries()) {
@@ -149,10 +155,17 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
     let w = await walk();
     if (w.done) return w.done;
 
-    // Not done by the locators as written: the ladder on_fail names.
+    // Not done by the locators as written: first what code knows about where it cannot go, then the ladder on_fail names.
     const code = last ? last.code : 'AI_STEP';
-    const failure = (why) => ({ status: 'failed', reason: why || `could not do "${step.id}": ${code}`, attempts });
+    const failure = (why) => ({ status: 'failed', reason: why || `could not do "${step.id}": ${code}`, attempts, ...(lim ? { limits: lim.findings } : {}) });
+    const handover = (method, why) => ({ status: 'handover', method, reason: why, attempts, limits: lim ? lim.findings : [] });
+    // A refusal that names another way in (a file input, a rich editor) is a handover, not a missing element: no other locator or AI choice will help.
+    if (last && last.method && METHODS.has(last.method) && step.on_fail !== 'skip') { lim = await pageLimits(wc).catch(() => null); return handover(last.method, `${last.why || 'code cannot do this step'}; the way in is ${METHOD_TOOLS[last.method]}`); }
+    // Not found: is it because the page has parts no locator reaches? That is a different problem from an element that is gone.
+    if (last && (last.code === 'NO_MATCH' || last.code === 'TIMEOUT')) lim = await pageLimits(wc).catch(() => null);
+    const unreachable = (lim ? lim.findings : []).filter((f) => f.reach === 'none');
     if (step.on_fail === 'skip') return { status: 'skipped', attempts, note: `${code}; skipped as the map says` };
+    if (unreachable.some((f) => f.kind === 'captcha')) return { status: 'needs_user', reason: 'a captcha or human check is on the page: only you can pass it', attempts, limits: lim.findings };
     if (step.on_fail === 'stop') return failure();
     if (step.on_fail === 'ai' || step.who === 'ai') { // an AI step goes to the AI first, whatever on_fail says: that is what who:"ai" means
       if (env.ai) {
@@ -160,8 +173,13 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
         for (let turn = 0; turn < 3; turn++) {
           let page = ''; try { page = await scoutPage(wc); } catch { /* the AI decides without a map */ }
           const s = await state().catch(() => ({}));
-          const d = await env.ai({ step: { id: step.id, do: step.do, goal: step.goal || '', why: step.why || '', text: text?.text, option: option?.text }, code, candidates: last?.candidates || [], page, url: s.url, title: s.title, ...(answer != null ? { answer } : {}) });
+          const d = await env.ai({ limits: lim ? limitsText(lim) : '', step: { id: step.id, do: step.do, goal: step.goal || '', why: step.why || '', text: text?.text, option: option?.text }, code, candidates: last?.candidates || [], page, url: s.url, title: s.title, ...(answer != null ? { answer } : {}) });
           if (!d || d.stop) return failure(d?.reason || 'the AI could not find a way');
+          if (d.use) { // another way in: only one this page really needs, or the AI could talk the run into skipping its checks
+            const m = String(d.use);
+            if (METHODS.has(m) && (unreachable.some((f) => f.method === m) || last?.method === m)) return handover(m, String(d.why || `the AI chose ${m}`).slice(0, 200));
+            return failure(`the AI named a way in (${m.slice(0, 30)}) that this page does not call for`);
+          }
           if (d.skip) return step.optional ? { status: 'skipped', attempts, note: 'skipped on the AI\'s advice' } : failure('the AI wanted to skip a step that is not optional');
           if (d.ask) { const a = await ask({ kind: 'question', question: String(d.ask).slice(0, 300), step: step.id }); if (a == null) return { status: 'needs_user', reason: String(d.ask).slice(0, 300), attempts }; answer = String(a); answers[`${step.id}_answer`] = answer; continue; }
           if (d.bundle) {
@@ -175,6 +193,8 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
         }
       }
     }
+    // Parts of the page no locator reaches: the agent has tools for them (screenshot and click_at, the snapshot, upload), so hand over before bothering the user.
+    if (unreachable.length) return handover(unreachable[0].method, `locators cannot reach ${unreachable.map((f) => `${f.kind} (x${f.count})`).join(', ')} on this page`);
     // The user, when the map says so, or when the AI could not help.
     if (env.ask) {
       const c = await ask({ kind: 'failure', question: `I could not do "${step.id}" (${last ? last.code : code}${last?.why ? ': ' + last.why : ''}). What now?`, choices: ['retry', 'skip', 'stop'], step: step.id, code });
@@ -205,7 +225,7 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
       }
       if (!why) return { met: true };
       if (now() >= end) return { met: false, why };
-      await sleep(150);
+      await sleep(50);
     }
   }
 }

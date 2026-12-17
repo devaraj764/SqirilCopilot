@@ -12,6 +12,7 @@
 //   env.navigate(url)   env.plan(ctx) -> decision   env.confirm?({step, question, reason})   env.ask?(q)   env.fetchHtml?(url) -> raw html (marks ssr / csr)
 //   decision: { do: 'click'|'type'|'select', pick, text?|option?, input?, question?, why?, goal?, risk?, optional?, on_fail? } | { do: 'navigate', url }
 //           | { do: 'ask', input, question } | { do: 'confirm', question } | { do: 'handoff', say } | { do: 'done', summary? } | { do: 'stop', reason }
+import { pageLimits, limitsText } from '../browser/limits.js';
 import { listCandidates, formatCandidates, bundlesFor } from '../browser/candidates.js';
 import { resolveElement, resolveScript, normalize } from '../browser/resolve.js';
 import { actElement } from '../browser/act.js';
@@ -21,7 +22,7 @@ import { runMap } from './map-runner.js';
 const WAIT = 1500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sig = (l) => `${l.url}|${l.title}|${(l.items || []).map((x) => `${x.role}:${x.name}:${x.landmark}`).join('\n')}`;
-/** The list once the page has stopped changing: a page that draws its results a moment after a click is looked at when they are there (two looks 250 ms apart agree, at most about 2 s). */
+/** The list once the page has stopped changing: a page that draws its results a moment after a click is looked at when they are there (two looks 250 ms apart agree, at most about 2 s). It is slow on purpose: exploring happens once per map, and a faster poll looked before a page that draws 300 ms after a click had drawn it). */
 async function settledList(wc) {
   let prev = await listCandidates(wc);
   for (let i = 0; i < 8; i++) { await sleep(250); const cur = await listCandidates(wc); if (sig(cur) === sig(prev)) return cur; prev = cur; }
@@ -47,7 +48,8 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
 
   for (let turn = 0; turn < maxSteps; turn++) {
     const before = await settledList(wc);
-    const decision = await env.plan({ goal, url: before.url, title: before.title, page: formatCandidates(before), candidates: before.items, history: history.slice(-12), turn });
+    const lim = await pageLimits(wc).catch(() => null);
+    const decision = await env.plan({ limits: lim ? limitsText(lim) : '', goal, url: before.url, title: before.title, page: formatCandidates(before), candidates: before.items, history: history.slice(-12), turn });
     if (!decision || decision.do === 'stop') { notes.push(decision?.reason || 'the planner stopped'); incomplete = true; break; }
     if (decision.do === 'done') break;
 
@@ -80,6 +82,7 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
       if (a !== 'done') { notes.push('a password or card field needs the user'); incomplete = true; break; }
       history.push({ did: 'handoff', name: c.name }); continue;
     }
+    if (c.limit) { history.push({ failed: decision.do, why: `"${c.name}" is ${c.limit === 'file-input' ? 'a file input: code cannot choose files, use the upload tool or hand over' : 'a rich editor: code cannot set its value, hand over for key presses'}` }); notes.push(`"${c.name}" needs another tool (${c.limit}); it is not in the map`); if (++badTurns > 3) { incomplete = true; break; } continue; }
     if (c.disabled) { history.push({ failed: decision.do, why: `"${c.name}" is disabled` }); if (++badTurns > 3) { incomplete = true; break; } continue; }
 
     // Locators for it, each proved to find THIS element, steadiest first.

@@ -33,7 +33,7 @@ export function domHelpers() {
   };
   const nameOf = (e) => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder || e.name || e.title || '').slice(0, 60);
   const ROLE = { A: 'link', BUTTON: 'button', SUMMARY: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading', NAV: 'navigation', MAIN: 'main', TABLE: 'table', UL: 'list', OL: 'list', LI: 'listitem', IMG: 'img', FORM: 'form', DIALOG: 'dialog' };
-  const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', image: 'button', search: 'searchbox', range: 'slider', number: 'spinbutton' };
+  const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', image: 'button', search: 'searchbox', range: 'slider', number: 'spinbutton', file: 'button' };
   /** The ARIA role: the role attribute, or what the tag means (a link needs an href; an input depends on its type). '' when it has none. */
   const roleOf = (e) => {
     const r = clean(e.getAttribute('role')).split(' ')[0];
