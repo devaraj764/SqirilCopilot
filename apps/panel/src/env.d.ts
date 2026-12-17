@@ -186,7 +186,7 @@ export interface SqirilApi {
   setDark(dark: boolean): void
   onOverlaySnap(cb: (dataUrl: string | null) => void): () => void
   askSqiril(text: string): void
-  openApp(name: `files/${string}` | 'settings' | 'ai' | 'memory' | 'reminders' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'connectors' | 'webtest' | 'mcp' | 'mcpservers' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
+  openApp(name: `files/${string}` | 'settings' | 'ai' | 'memory' | 'reminders' | 'welcome' | 'overview' | 'brain' | 'packs' | 'usage' | 'files' | 'chats' | 'activity' | 'apps' | 'connectors' | 'webtest' | 'mcp' | 'mcpservers' | 'updates' | 'setup' | 'health' | 'settings#profiles' | 'settings#browsing' | 'settings#extensions' | 'knowledge' | 'history' | 'downloads' | 'bookmarks' | 'clear' | 'passwords'): void
   shotData(name: string): Promise<string | null>
   docOpen(id: number): void
   closeSelf(): void

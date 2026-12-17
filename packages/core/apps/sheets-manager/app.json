@@ -1,0 +1,36 @@
+{
+  "id": "sheets-manager",
+  "name": "Excel spreadsheets",
+  "version": "1.0.0",
+  "description": "Lets the Copilot read, make and edit Excel (.xlsx) files in the folders you choose.",
+  "about": "Read every sheet of a workbook as CSV, make a new workbook from CSV, or change cells. Edits are saved as a copy unless you say to overwrite.",
+  "author": "Sqiril",
+  "homepage": "https://github.com/devaraj764/SqirilCopilot",
+  "license": "MIT",
+  "icon": "icon.svg",
+  "minSqirilVersion": "0.1.0",
+  "run": {
+    "command": "node",
+    "args": [
+      "server.js"
+    ]
+  },
+  "folders": true,
+  "tools": [
+    {
+      "name": "xlsx_read",
+      "does": "Read the sheets and cells of an Excel file",
+      "changes": false
+    },
+    {
+      "name": "xlsx_create",
+      "does": "Make a new Excel file from CSV text",
+      "changes": true
+    },
+    {
+      "name": "xlsx_set_cells",
+      "does": "Change cells in an Excel file (saved as a copy unless you say to overwrite)",
+      "changes": true
+    }
+  ]
+}

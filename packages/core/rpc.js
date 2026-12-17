@@ -14,6 +14,7 @@ import * as madefiles from "./lib/brain/madefiles.js";
 import * as converter from "./lib/brain/convert.js";
 import * as connectors from "./lib/sites/connectors.js";
 import * as mcpServers from "./lib/sites/mcp-servers.js";
+import * as apps from "./lib/sites/apps.js";
 import * as mcpImport from "./lib/sites/mcp-import.js";
 import * as activity from "./lib/base/activity.js";
 import * as schedule from "./lib/sites/schedule.js";
@@ -455,11 +456,20 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "connectors:test": async (id) => { try { return await connectors.check(String(id || "")); } catch (e) { return { ok: false, status: 0, note: String(e.message || e) }; } },
     "connectors:guide": (id) => connectors.guideFor(String(id || "")),
     "connectors:remove": (id) => connectors.remove(String(id || "")),
-    "mcpservers:list": () => mcpServers.list(),
-    "mcpservers:save": (v) => { try { return { ok: true, server: mcpServers.save(v && typeof v === "object" ? v : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    // Servers made by an installed app belong to the Apps page: here they are not listed, and cannot be changed behind the app's back.
+    "mcpservers:list": () => mcpServers.list().filter((s) => !s.id.startsWith("app-")),
+    "mcpservers:save": (v) => { try { return { ok: true, server: mcpServers.save(v && typeof v === "object" ? { ...v, _app: false } : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:test": async (id) => { try { return { ok: true, server: await mcpServers.refresh(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
-    "mcpservers:tools": (id, names) => { try { return { ok: true, server: mcpServers.setTools(String(id || ""), names) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
-    "mcpservers:remove": (id) => mcpServers.remove(String(id || "")),
+    "mcpservers:tools": (id, names) => { try { if (String(id || "").startsWith("app-")) throw new Error("This belongs to an app. Change it on the Apps page."); return { ok: true, server: mcpServers.setTools(String(id || ""), names) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:remove": (id) => (String(id || "").startsWith("app-") ? false : mcpServers.remove(String(id || ""))),
+    // Apps: small add-ons with their own tools (Word and Excel file managers, and apps from a folder). The screen never sees a token or a path outside what it shows.
+    "apps:list": () => apps.list(),
+    "apps:registry": async (fresh) => { try { return { ok: true, apps: await apps.registryList({ fresh: !!fresh }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:preview": async (src) => { try { return { ok: true, preview: await apps.preview(src && typeof src === "object" ? src : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:install": async (src, folders) => { try { return { ok: true, ...(await apps.install(src && typeof src === "object" ? src : {}, { folders })) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:remove": (id) => apps.remove(String(id || "")),
     "mcpservers:signin": async (id) => { try { return { ok: true, ...(await mcpServers.beginSignIn(String(id || ""), `http://127.0.0.1:${port}/oauth/callback`)) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:signout": (id) => { try { return { ok: true, server: mcpServers.signOut(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:scan": () => { try { return { ok: true, found: mcpImport.scan({ ports: [port, port + 1] }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },

@@ -1,0 +1,105 @@
+// The apps list on the Sqiril site, and downloading an app from it.
+//
+//   <site>/apps/index.json   { "apps": [ { id, name, version, description, author, license, homepage, icon (data address), url, sha256, size, minSqirilVersion } ] }
+//   <site>/apps/<id>/<id>-<version>.zip   the app: app.json and its files at the top of the zip, with a program that needs nothing installed
+//
+// Nothing is trusted because it came from the list: the zip must match the SHA-256 in the list (so it is what the list's publisher meant),
+// stay under the size limits, have only plain file names that stay inside the app folder, and carry an app.json that says the same id and
+// version. The SHA-256 proves the download is the listed file; it does not make the program safe. An app is still a program that runs as
+// the user, so the install screen says so and every change it makes asks first.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { unzip } from '../brain/extract.js';
+import { iconFromDataUrl } from './apps-icon.js';
+
+export const DEFAULT_INDEX = 'https://devaraj764.github.io/sqiril-copilot-site/apps/index.json';
+export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000, cacheMs: 10 * 60 * 1000 };
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
+const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
+const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+/** The address of the list: the Sqiril site, unless SQIRIL_APPS_INDEX names another (https, or http on this computer, for tests and for people who run their own list). */
+export function indexUrl() {
+  const raw = String(process.env.SQIRIL_APPS_INDEX || '').trim() || DEFAULT_INDEX;
+  let u; try { u = new URL(raw); } catch { throw new Error('SQIRIL_APPS_INDEX is not a web address.'); }
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  if (u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))) throw new Error('The apps list must be on an https address (http only on this computer).');
+  return u.toString();
+}
+
+/** The bytes at a web address, up to `max`; throws a plain sentence on a failure or a larger file. */
+async function getBytes(url, max, what) {
+  let res;
+  try { res = await fetch(url, { signal: AbortSignal.timeout(LIMITS.fetchMs), redirect: 'follow', headers: { 'user-agent': 'sqiril-copilot' } }); }
+  catch { throw new Error(`Could not reach the apps list to get ${what}. Check your internet connection and try again.`); }
+  if (!res.ok) throw new Error(`The apps list answered ${res.status} for ${what}.`);
+  const declared = Number(res.headers.get('content-length') || 0);
+  if (declared > max) throw new Error(`${what} is larger than ${Math.round(max / 1024)} KB, so it was not downloaded.`);
+  const chunks = []; let n = 0;
+  for await (const c of res.body) { n += c.length; if (n > max) throw new Error(`${what} is larger than ${Math.round(max / 1024)} KB, so it was not downloaded.`); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+
+/** The list's entries, cleaned: anything malformed is left out. A returned `url` always lies on the same site as the list. */
+export function cleanIndex(raw, base) {
+  const out = [], seen = new Set();
+  for (const e of (Array.isArray(raw?.apps) ? raw.apps : []).slice(0, LIMITS.apps)) {
+    try {
+      const id = String(e?.id ?? ''), version = String(e?.version ?? '');
+      if (!ID_RE.test(id) || !VERSION_RE.test(version) || seen.has(id)) continue;
+      const sha256 = String(e?.sha256 ?? '').toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(sha256)) continue;
+      const url = new URL(String(e?.url ?? ''), base);
+      if (url.host !== new URL(base).host || url.protocol !== new URL(base).protocol || url.username || url.password) continue;
+      const size = Number(e?.size) || 0;
+      if (size < 0 || size > LIMITS.zip) continue;
+      let icon = ''; try { icon = e.icon ? iconFromDataUrl(e.icon) : ''; } catch { icon = ''; }
+      const home = String(e?.homepage ?? '').trim();
+      seen.add(id);
+      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, url: url.toString(), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '' });
+    } catch { /* a malformed entry is left out */ }
+  }
+  return out;
+}
+
+let cache = { at: 0, url: '', apps: [] };
+/** Every app on the list. Cached for ten minutes; `fresh` asks again. */
+export async function list({ fresh = false } = {}) {
+  const url = indexUrl();
+  if (!fresh && cache.url === url && Date.now() - cache.at < LIMITS.cacheMs) return cache.apps;
+  const buf = await getBytes(url, LIMITS.index, 'the apps list');
+  let json; try { json = JSON.parse(buf.toString('utf8')); } catch { throw new Error('The apps list is not readable.'); }
+  cache = { at: Date.now(), url, apps: cleanIndex(json, url) };
+  return cache.apps;
+}
+
+/** A name inside a zip that is safe to write: plain, relative, no "..", no backslash, no hidden control characters. */
+const safeName = (n) => n.length > 0 && n.length <= 200 && !n.endsWith('/') && !/[\\\0-\x1f]/.test(n) && !n.startsWith('/') && !/^[A-Za-z]:/.test(n) && !n.split('/').some((p) => p === '' || p === '.' || p === '..');
+
+/** Download one app into a new folder in the temp area. Returns { dir, entry, cleanup }. Throws a plain sentence if any check fails. */
+export async function download(id) {
+  const entry = (await list()).find((a) => a.id === id);
+  if (!entry) throw new Error('That app is not on the apps list.');
+  const zip = await getBytes(entry.url, LIMITS.zip, `${entry.name} ${entry.version}`);
+  const sha = crypto.createHash('sha256').update(zip).digest('hex');
+  if (sha !== entry.sha256) throw new Error(`${entry.name} did not match the fingerprint on the apps list, so it was not installed. Try again later; if it keeps happening the list or the file has been changed.`);
+  const files = unzip(zip, (n) => !n.endsWith('/')), names = Object.keys(files); // a folder entry in the zip is just a folder: skipped
+  if (!names.length) throw new Error(`${entry.name} is not a readable zip file.`);
+  if (names.length > LIMITS.files) throw new Error(`${entry.name} has more than ${LIMITS.files} files.`);
+  let total = 0;
+  for (const n of names) {
+    if (!safeName(n)) throw new Error(`${entry.name} contains a file name that is not allowed (${JSON.stringify(n.slice(0, 60))}), so it was not installed.`);
+    if (!files[n]) throw new Error(`${entry.name} has a damaged file.`);
+    total += files[n].length;
+  }
+  if (total > LIMITS.unpacked) throw new Error(`${entry.name} is larger than ${LIMITS.unpacked / 1024 / 1024} MB once unpacked.`);
+  if (!files['app.json']) throw new Error(`${entry.name} has no app.json at the top of the zip.`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-app-'));
+  const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    for (const n of names) { const f = path.join(dir, ...n.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, files[n]); }
+  } catch (e) { cleanup(); throw e; }
+  return { dir, entry, cleanup };
+}

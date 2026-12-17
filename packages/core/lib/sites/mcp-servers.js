@@ -90,10 +90,11 @@ export const list = () => Object.entries(readAll()).map(([id, s]) => rowOf(id, s
  * Add or change a server: a remote one (url, token) or a local program (command, args, env). token '' keeps the saved one; env
  * undefined keeps the saved variables. Returns the public row.
  */
-export function save({ id, name, url, token, clientId, clientSecret, command, args, env, readOnlyAuto } = {}) {
+export function save({ id, name, url, token, clientId, clientSecret, command, args, env, readOnlyAuto, _app } = {}) {
   const all = readAll();
   const nid = String(id || slug(name) || '').toLowerCase();
   if (!ID_RE.test(nid)) throw new Error('Give the server a short name, like "notes".');
+  if (nid.startsWith('app-') && _app !== true) throw new Error('Names that start with "app-" are used by the Apps page. Pick another name.'); // an installed app's server is managed there, and hidden from this page
   if (!all[nid] && Object.keys(all).length >= LIMITS.servers) throw new Error(`At most ${LIMITS.servers} servers.`);
   const prev = all[nid] || {};
   const local = command !== undefined ? !!String(command).trim() : isLocal(prev);

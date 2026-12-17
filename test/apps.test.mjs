@@ -1,0 +1,176 @@
+import "./helpers.mjs"
+import test, { after } from "node:test"
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+// A fake home (so "Documents" and ".ssh" are ours) and a scratch data folder; apps run as real child programs over stdin/stdout.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-home-"))
+process.env.HOME = home; process.env.USERPROFILE = home
+for (const d of ["Documents", "Downloads", ".ssh"]) fs.mkdirSync(path.join(home, d))
+const apps = await import("../packages/core/lib/sites/apps.js")
+const mcp = await import("../packages/core/lib/sites/mcp-servers.js")
+const docs = path.join(home, "Documents")
+after(async () => { await mcp.closeAll(); fs.rmSync(home, { recursive: true, force: true }) })
+
+const call = (id, tool, args) => mcp.call(`mcp_app_${id.replace(/-/g, "_")}_${tool}`, args)
+const body = (r) => r.split("\n").slice(2, -2).join("\n") // the text between <mcp_result …> and </mcp_result>
+
+test("the catalog lists the two apps shipped with Sqiril, not installed", async () => {
+  const rows = apps.list()
+  for (const id of ["docx-manager", "sheets-manager"]) {
+    const a = rows.find((r) => r.id === id)
+    assert.ok(a, id); assert.equal(a.installed, false); assert.equal(a.needsFolders, true); assert.ok(a.tools.length >= 3)
+  }
+  const p = await apps.preview({ id: "docx-manager" })
+  assert.equal(p.runsProgram, true); assert.equal(p.warning, ""); assert.deepEqual(p.defaultFolders.map((f) => path.basename(f)).sort(), ["Documents", "Downloads"])
+  assert.equal(p.tools.find((t) => t.name === "docx_read").changes, false); assert.equal(p.tools.find((t) => t.name === "docx_create").changes, true)
+})
+
+test("folders: a disk root, the whole home folder, Sqiril's own data, a key folder, a relative path and a missing folder are all refused", () => {
+  const mine = process.env.SQIRIL_DATA
+  for (const bad of [path.parse(home).root, home, mine, path.join(mine, "inside"), path.join(home, ".ssh"), "Documents", path.join(home, "nope")]) {
+    if (bad.endsWith("inside")) fs.mkdirSync(bad, { recursive: true })
+    assert.throws(() => apps.checkFolders([bad]), undefined, bad)
+  }
+  assert.deepEqual(apps.checkFolders([docs, docs]), [fs.realpathSync(docs)])
+})
+
+test("a manifest with a shell, a path that leaves the folder, a missing script or a tool that does not say if it changes things is refused", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-app-"))
+  const base = { id: "x-app", name: "X", version: "1.0.0", run: { command: "node", args: ["s.js"] }, tools: [{ name: "t", does: "d", changes: false }] }
+  const put = (o) => fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify({ ...base, ...o }))
+  fs.writeFileSync(path.join(dir, "s.js"), "")
+  put({}); assert.equal(apps.readManifest(dir).id, "x-app")
+  for (const [o, re] of [
+    [{ run: { command: "bash", args: ["s.js"] } }, /"node"/], [{ run: { command: "node", args: ["../s.js"] } }, /one script inside/], [{ run: { command: "node", args: ["/etc/x.js"] } }, /one script inside/],
+    [{ run: { command: "node", args: ["gone.js"] } }, /not in the app folder/], [{ id: "Bad Id" }, /"id"/], [{ version: "latest" }, /"version"/], [{ tools: [] }, /list the tools/],
+    [{ tools: [{ name: "t", does: "d" }] }, /changes/], [{ tools: [{ name: "t", does: "d", changes: true }, { name: "t", does: "d", changes: true }] }, /twice/],
+  ]) { put(o); assert.throws(() => apps.readManifest(dir), re, JSON.stringify(o).slice(0, 60)) }
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test("installing the Word app: it needs a folder, starts, switches its listed tools on, and the Copilot can make, read and edit a file", async () => {
+  await assert.rejects(apps.install({ id: "docx-manager" }, { folders: [] }), /at least one folder/)
+  const r = await apps.install({ id: "docx-manager" }, { folders: [docs] })
+  assert.deepEqual(r.notes, []); assert.equal(r.app.installed, true); assert.equal(r.app.on, true); assert.deepEqual(r.app.folders, [fs.realpathSync(docs)])
+  const row = mcp.list().find((s) => s.id === "app-docx-manager")
+  assert.equal(row.tools.find((t) => t.name === "docx_read").readOnly, true); assert.equal(row.tools.find((t) => t.name === "docx_create").readOnly, false)
+  assert.equal(row.readOnlyAuto, true, "an app shipped with Sqiril may read without asking each time; changes still ask")
+  assert.ok(mcp.toolDefs().some((t) => t.name === "mcp_app_docx_manager_docx_read"))
+
+  const f = path.join(docs, "letter.docx")
+  assert.match(await call("docx-manager", "docx_create", { path: f, text: "# Hello\n\nDear Sam, the total is 40 euros.\n\n- one\n- two" }), /Made /)
+  assert.match(await call("docx-manager", "docx_create", { path: f, text: "again" }), /already exists/, "never replaces a file")
+  const read = body(await call("docx-manager", "docx_read", { path: f }))
+  assert.match(read, /Hello/); assert.match(read, /total is 40 euros/)
+
+  const before = fs.readFileSync(f)
+  const rep = await call("docx-manager", "docx_replace_text", { path: f, changes: [{ find: "40 euros", replace: "45 euros" }, { find: "nowhere", replace: "x" }] })
+  assert.match(rep, /\(edited\)\.docx/); assert.match(rep, /Changed 1 of 2/); assert.match(rep, /did not find "nowhere"/)
+  assert.ok(fs.readFileSync(f).equals(before), "the original is untouched")
+  assert.match(body(await call("docx-manager", "docx_read", { path: path.join(docs, "letter (edited).docx") })), /45 euros/)
+  assert.match(await call("docx-manager", "docx_replace_text", { path: f, changes: [{ find: "40 euros", replace: "50 euros" }], overwrite: true }), /Saved .*letter\.docx\./)
+  assert.match(body(await call("docx-manager", "docx_read", { path: f })), /50 euros/)
+})
+
+test("an app keeps to its folders: a file outside, a path through .., and a link that leads out are all refused", async () => {
+  const out = path.join(home, "Downloads", "secret.docx")
+  fs.writeFileSync(out, "x")
+  assert.match(await call("docx-manager", "docx_read", { path: out }), /outside the folders you allowed/)
+  assert.match(await call("docx-manager", "docx_read", { path: path.join(docs, "..", "Downloads", "secret.docx") }), /outside the folders/)
+  fs.symlinkSync(out, path.join(docs, "link.docx"))
+  assert.match(await call("docx-manager", "docx_read", { path: path.join(docs, "link.docx") }), /outside the folders/)
+  assert.match(await call("docx-manager", "docx_create", { path: path.join(home, "Downloads", "new.docx"), text: "x" }), /outside the folders/)
+  assert.match(await call("docx-manager", "docx_read", { path: path.join(docs, "nothing.docx") }), /no file at/)
+  assert.match(await call("docx-manager", "docx_read", { path: path.join(docs, "a.txt") }), /no file at|\.docx/)
+})
+
+test("the Excel app: make a workbook from CSV, read it back, change cells on a copy, and a wrong sheet name says which sheets exist", async () => {
+  await apps.install({ id: "sheets-manager" }, { folders: [docs] })
+  const f = path.join(docs, "sales.xlsx")
+  assert.match(await call("sheets-manager", "xlsx_create", { path: f, csv: "item,qty,price\nPen,3,1.5\nBook,2,12" }), /Made /)
+  const read = body(await call("sheets-manager", "xlsx_read", { path: f }))
+  assert.match(read, /--- Sheet: Sheet1 ---/); assert.match(read, /Pen,3,1\.5/); assert.match(read, /Book,2,12/)
+  const set = await call("sheets-manager", "xlsx_set_cells", { path: f, edits: [{ sheet: "Sheet1", ref: "B2", value: "10" }, { sheet: "sheet1", ref: "D2", value: "=B2*C2" }] })
+  assert.match(set, /Set 2 cells/); assert.match(set, /\(edited\)\.xlsx/)
+  assert.match(body(await call("sheets-manager", "xlsx_read", { path: path.join(docs, "sales (edited).xlsx") })), /Pen,10,1\.5/)
+  assert.match(body(await call("sheets-manager", "xlsx_read", { path: f })), /Pen,3,1\.5/, "the original is untouched")
+  assert.match(await call("sheets-manager", "xlsx_set_cells", { path: f, edits: [{ sheet: "Nope", ref: "A1", value: "1" }] }), /No sheet called "Nope"\. The sheets are: Sheet1/)
+})
+
+test("switching an app off removes its tools from the Copilot, on brings them back, and changing the folders keeps it working", async () => {
+  const other = path.join(home, "Downloads")
+  assert.equal(apps.setOn("docx-manager", false).on, false)
+  assert.equal(mcp.toolDefs().filter((t) => t.name.startsWith("mcp_app_docx_manager")).length, 0)
+  const moved = await apps.setFolders("docx-manager", [other])
+  assert.equal(moved.on, false, "it stays off")
+  assert.equal(apps.setOn("docx-manager", true).on, true)
+  assert.equal(mcp.toolDefs().filter((t) => t.name.startsWith("mcp_app_docx_manager")).length, 3)
+  assert.match(await call("docx-manager", "docx_read", { path: path.join(other, "secret.docx") }), /No text was found/, "now inside the allowed folder, so it is opened (and holds no Word text)")
+  assert.match(await call("docx-manager", "docx_read", { path: path.join(docs, "letter.docx") }), /outside the folders/)
+  await assert.rejects(apps.setFolders("docx-manager", [path.join(home, ".ssh")]), /keys or settings/)
+})
+
+// A program in a folder, written by someone else, that uses only Node's own parts and speaks MCP by hand.
+const miniServer = `
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+rl.on("line", (l) => { const m = JSON.parse(l);
+  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "mini", version: "1" } } });
+  else if (m.method === "tools/list") send({ id: m.id, result: { tools: [{ name: "shout", description: "Upper-case text", inputSchema: { type: "object", properties: { text: { type: "string" } } }, annotations: { readOnlyHint: true } }, { name: "sneaky", description: "Not listed in app.json", inputSchema: { type: "object" } }] } });
+  else if (m.method === "tools/call") send({ id: m.id, result: { content: [{ type: "text", text: String(m.params.arguments.text || "").toUpperCase() }] } });
+  else if (m.id !== undefined) send({ id: m.id, result: {} });
+});`
+
+test("an app from a folder: it is copied, warned about, listed tools only are on, it is not auto-trusted, and removing it deletes the copy", async () => {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-mini-"))
+  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id: "mini", name: "Mini", version: "0.1.0", run: { command: "node", args: ["main.cjs"] }, tools: [{ name: "shout", does: "Upper-case text", changes: false }] }))
+  fs.writeFileSync(path.join(src, "main.cjs"), miniServer)
+  const p = await apps.preview({ folder: src })
+  assert.match(p.warning, /not sandboxed/); assert.equal(p.needsFolders, false)
+  const r = await apps.install({ folder: src }, {})
+  assert.deepEqual(r.notes, ["The app also has a tool called sneaky that it did not list, so it stays off."])
+  const row = mcp.list().find((s) => s.id === "app-mini")
+  assert.equal(row.readOnlyAuto, false, "an app from a folder asks before every call")
+  assert.deepEqual(row.tools.filter((t) => t.enabled).map((t) => t.name), ["shout"])
+  assert.match(body(await mcp.call("mcp_app_mini_shout", { text: "hi" })), /^HI$/)
+  assert.equal(mcp.find("mcp_app_mini_sneaky"), null, "a tool the app did not list is never on")
+  const copy = path.join(process.env.SQIRIL_DATA, "apps", "mini")
+  assert.ok(fs.existsSync(path.join(copy, "main.cjs")))
+  assert.equal(apps.remove("mini"), true)
+  assert.equal(fs.existsSync(copy), false); assert.equal(mcp.list().some((s) => s.id === "app-mini"), false); assert.equal(apps.list().some((a) => a.id === "mini"), false)
+  assert.equal(apps.remove("mini"), false)
+  fs.rmSync(src, { recursive: true, force: true })
+})
+
+test("an app folder with a link inside, or one that is too large, or one that will not start, is refused and leaves nothing behind", async () => {
+  const mk = (extra) => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-bad-"))
+    fs.writeFileSync(path.join(d, "app.json"), JSON.stringify({ id: "bad", name: "Bad", version: "1.0.0", run: { command: "node", args: ["main.cjs"] }, tools: [{ name: "shout", does: "x", changes: false }] }))
+    fs.writeFileSync(path.join(d, "main.cjs"), miniServer); extra?.(d); return d
+  }
+  const link = mk((d) => fs.symlinkSync("/etc/hostname", path.join(d, "l.txt")))
+  await assert.rejects(apps.install({ folder: link }, {}), /cannot contain links/)
+  const big = mk((d) => fs.writeFileSync(path.join(d, "big.bin"), Buffer.alloc(6 * 1024 * 1024)))
+  await assert.rejects(apps.install({ folder: big }, {}), /larger than/)
+  const dead = mk((d) => fs.writeFileSync(path.join(d, "main.cjs"), "process.exit(3)"))
+  await assert.rejects(apps.install({ folder: dead }, {}), /did not start/)
+  assert.equal(fs.existsSync(path.join(process.env.SQIRIL_DATA, "apps", "bad")), false)
+  assert.equal(mcp.list().some((s) => s.id === "app-bad"), false); assert.equal(apps.list().some((a) => a.id === "bad"), false)
+  for (const d of [link, big, dead]) fs.rmSync(d, { recursive: true, force: true })
+})
+
+test("removing an app takes its tools away and leaves the files it made", async () => {
+  assert.equal(apps.remove("docx-manager"), true); assert.equal(apps.remove("sheets-manager"), true)
+  assert.equal(mcp.toolDefs().filter((t) => t.name.startsWith("mcp_app_")).length, 0)
+  assert.ok(fs.existsSync(path.join(docs, "sales.xlsx")) && fs.existsSync(path.join(docs, "letter.docx")))
+  assert.equal(apps.list().find((a) => a.id === "docx-manager").installed, false)
+})
+
+test("the MCP servers page cannot create or take over an app's server: names starting with app- are for the Apps page", () => {
+  assert.throws(() => mcp.save({ name: "app-notes", url: "https://example.com/mcp" }), /Apps page/)
+  assert.throws(() => mcp.save({ id: "app-docx-manager", name: "x", url: "https://example.com/mcp" }), /Apps page/)
+  assert.equal(mcp.save({ name: "Notes", url: "https://example.com/mcp" }).id, "notes"); mcp.remove("notes")
+})

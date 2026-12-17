@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { ArrowLeft, ArrowUpCircle, CalendarClock, Database, HeartPulse, Plug, Blocks, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react"
+import { LayoutGrid, ArrowLeft, ArrowUpCircle, CalendarClock, Database, HeartPulse, Plug, Blocks, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
 import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
@@ -21,6 +21,7 @@ const KnowledgePanel = lazyPage(() => import("@/components/knowledge-panel"), "K
 const SiteKnowledgePage = lazyPage(() => import("@/components/site-packs-page"), "SiteKnowledgePage")
 const ConnectorsPage = lazyPage(() => import("@/components/connectors-page"), "ConnectorsPage")
 const McpServersPage = lazyPage(() => import("@/components/mcp-servers-section"), "McpServersPage")
+const AppsPage = lazyPage(() => import("@/components/apps-page"), "AppsPage")
 const WebTestingPage = lazyPage(() => import("@/components/web-testing-page"), "WebTestingPage")
 const FilesRoute = lazyPage(() => import("@/components/file-page"), "FilesRoute")
 const SettingsPanel = lazyPage(() => import("@/components/settings-panel"), "SettingsPanel")
@@ -31,7 +32,7 @@ const MaintenancePanel = lazyPage(() => import("@/components/maintenance-panel")
 const setup = () => import("@/components/setup-page")
 const Onboarding = lazyPage(() => import("@/components/onboarding"), "Onboarding"), HealthPage = lazyPage(setup, "HealthPage"), AgentsTab = lazyPage(setup, "AgentsTab")
 
-type Page = "overview" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "mcpservers" | "updates" | "setup" | "health" | "settings" | "ai" | "memory" | "reminders"
+type Page = "overview" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "mcpservers" | "apps" | "updates" | "setup" | "health" | "settings" | "ai" | "memory" | "reminders"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
   { label: "Workspace", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -45,6 +46,7 @@ const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIco
   { label: "Tools", items: [
     { id: "connectors", label: "Connectors", icon: KeyRound },
     { id: "webtest", label: "Web testing", icon: FlaskConical },
+    { id: "apps", label: "Apps", icon: LayoutGrid },
     { id: "mcpservers", label: "MCP servers", icon: Blocks },
   ] },
   { label: "System", items: [
@@ -180,6 +182,7 @@ export default function App() {
         {page === "files" && <FilesRoute />}
         {page === "health" && <HealthPage />}
         {page === "mcpservers" && <McpServersPage />}
+        {page === "apps" && <AppsPage />}
         {page === "mcp" && <PageShell icon={Plug} title="Use Sqiril from your coding agent" description="Let Claude Code, Codex and other coding agents drive your Chrome through Sqiril Copilot. (To give the Copilot tools from other MCP servers, see MCP servers.)" actions={<Button size="sm" variant="ghost" onClick={() => go("ai")}><ArrowLeft className="size-3.5" />Models & agents</Button>}><AgentsTab /></PageShell>}
         {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}

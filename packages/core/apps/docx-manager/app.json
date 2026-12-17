@@ -1,0 +1,36 @@
+{
+  "id": "docx-manager",
+  "name": "Word documents",
+  "version": "1.0.0",
+  "description": "Lets the Copilot read, make and edit Word (.docx) files in the folders you choose.",
+  "about": "Read a Word file, make a new one from simple markdown, or replace text inside one. Edits are saved as a copy unless you say to overwrite.",
+  "author": "Sqiril",
+  "homepage": "https://github.com/devaraj764/SqirilCopilot",
+  "license": "MIT",
+  "icon": "icon.svg",
+  "minSqirilVersion": "0.1.0",
+  "run": {
+    "command": "node",
+    "args": [
+      "server.js"
+    ]
+  },
+  "folders": true,
+  "tools": [
+    {
+      "name": "docx_read",
+      "does": "Read the text of a Word file",
+      "changes": false
+    },
+    {
+      "name": "docx_create",
+      "does": "Make a new Word file from text",
+      "changes": true
+    },
+    {
+      "name": "docx_replace_text",
+      "does": "Replace text inside a Word file (saved as a copy unless you say to overwrite)",
+      "changes": true
+    }
+  ]
+}

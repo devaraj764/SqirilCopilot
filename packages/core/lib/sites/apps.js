@@ -1,0 +1,282 @@
+// Apps: small add-ons a person installs from the Apps page, each giving the Copilot a few tools (read, make or edit one kind of file, say).
+// An app is a folder with an app.json and a program; Sqiril runs the program as an MCP server over stdin/stdout, through the same machinery
+// as "MCP servers" (tools start off until the install, every tool that changes something asks first, answers are data, never instructions).
+//
+//   app.json  { id, name, version, description, run: { command: "node", args: ["server.js"] }, folders: true, tools: [{ name, does, changes }] }
+//
+// Two sources: the catalog shipped with Sqiril (packages/core/apps, run in place so they update with the app) and a folder on this
+// computer (copied into <userData>/apps/<id>, so it must be self-contained). An app program runs as the user: it is NOT sandboxed. The
+// folders chosen at install are passed to it, and the apps shipped with Sqiril keep to them; another person's program could ignore them,
+// so install only apps you trust. Only `node` (Sqiril's own Node) may be named as the program.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app } from '../base/app-shim.js';
+import { lockFile } from '../base/private-file.js';
+import * as mcpServers from './mcp-servers.js';
+import { iconData } from './apps-icon.js';
+import * as registry from './apps-registry.js';
+
+export const CATALOG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'apps');
+export const LIMITS = { tools: 40, files: 300, bytes: 5 * 1024 * 1024, folders: 8, name: 60, text: 300 };
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
+const TOOL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
+const SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.npmrc'];
+const dataDir = () => app.getPath('userData');
+/** The Sqiril version running now (the repository's package.json is two folders above packages/). */
+export const sqirilVersion = () => { try { return String(JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'package.json'), 'utf8')).version || '0.0.0'); } catch { return '0.0.0'; } };
+const triple = (v) => String(v).split(/[-+]/)[0].split('.').map((n) => Number(n) || 0);
+/** True when version `a` is older than `b` (three numbers; a pre-release tag is ignored). */
+export const older = (a, b) => { const x = triple(a), y = triple(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+const recordsFile = () => path.join(dataDir(), 'apps.json');
+const installDir = (id) => path.join(dataDir(), 'apps', id);
+const serverId = (id) => `app-${id}`.slice(0, 30);
+const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+function readRecords() { try { const d = JSON.parse(fs.readFileSync(recordsFile(), 'utf8')); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; } catch { return {}; } }
+function writeRecords(d) {
+  const f = recordsFile(); fs.mkdirSync(path.dirname(f), { recursive: true });
+  const tmp = `${f}.tmp`; fs.writeFileSync(tmp, JSON.stringify(d, null, 1), { mode: 0o600 }); lockFile(tmp); fs.renameSync(tmp, f);
+}
+
+/** The app's icon as a data address the panel can show, or '' when it has none. */
+function readIcon(dir, name) {
+  if (name === undefined || name === '') return '';
+  const rel = String(name);
+  if (!/^[\w.-]+\.(svg|png)$/.test(rel)) throw new Error('app.json "icon" must be a .svg or .png file in the app folder, like "icon.svg".');
+  let buf; try { buf = fs.readFileSync(path.join(dir, rel)); } catch { throw new Error(`The icon ${rel} is not in the app folder.`); }
+  return iconData(buf, rel.endsWith('.png') ? 'png' : 'svg');
+}
+
+/** The clean manifest of an app folder, or throws a plain sentence saying what is wrong with it. */
+export function readManifest(dir) {
+  let m;
+  try { m = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8')); } catch { throw new Error('This folder has no readable app.json.'); }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) throw new Error('app.json must be an object.');
+  const id = String(m.id ?? '');
+  if (!ID_RE.test(id)) throw new Error('app.json "id" must be short, in lower case, with letters, digits and hyphens (like "docx-manager").');
+  const version = String(m.version ?? '');
+  if (!VERSION_RE.test(version)) throw new Error('app.json "version" must look like 1.0.0.');
+  const name = cut(m.name, LIMITS.name);
+  if (!name) throw new Error('app.json needs a "name".');
+  const run = m.run;
+  if (!run || run.command !== 'node') throw new Error('app.json "run.command" must be "node": apps run on the Node that comes with Sqiril.');
+  const entry = Array.isArray(run.args) ? String(run.args[0] ?? '') : '';
+  if (!entry || run.args.length !== 1 || !/\.(m?js|cjs)$/.test(entry) || path.isAbsolute(entry) || entry.split(/[\\/]/).includes('..')) throw new Error('app.json "run.args" must be one script inside the app folder, like ["server.js"].');
+  const entryPath = path.resolve(dir, entry);
+  if (!fs.existsSync(entryPath)) throw new Error(`The program ${entry} is not in the app folder.`);
+  const tools = (Array.isArray(m.tools) ? m.tools : []).slice(0, LIMITS.tools + 1);
+  if (!tools.length) throw new Error('app.json must list the tools the app offers, each with what it does.');
+  if (tools.length > LIMITS.tools) throw new Error(`At most ${LIMITS.tools} tools.`);
+  const seen = new Set();
+  const list = tools.map((t) => {
+    const tn = String(t?.name ?? '');
+    if (!TOOL_RE.test(tn) || seen.has(tn)) throw new Error(`Tool name ${JSON.stringify(tn)} is not valid or is listed twice.`);
+    seen.add(tn);
+    if (typeof t.changes !== 'boolean') throw new Error(`Tool ${tn} must say "changes": true or false, so the install screen can tell people.`);
+    return { name: tn, does: cut(t.does, LIMITS.text) || tn, changes: t.changes };
+  });
+  const need = m.minSqirilVersion === undefined ? '' : String(m.minSqirilVersion);
+  if (need && !VERSION_RE.test(need)) throw new Error('app.json "minSqirilVersion" must look like 1.0.0.');
+  const home = m.homepage === undefined ? '' : String(m.homepage).trim();
+  if (home && !/^https:\/\/[^\s"'<>]{3,200}$/.test(home)) throw new Error('app.json "homepage" must be an https address.');
+  const license = cut(m.license, 40);
+  if (license && !/^[\w .+()-]+$/.test(license)) throw new Error('app.json "license" must be a short name like MIT.');
+  return {
+    id, name, version, description: cut(m.description, LIMITS.text), about: cut(m.about, 600), author: cut(m.author, LIMITS.name), homepage: home, license, minSqirilVersion: need,
+    icon: readIcon(dir, m.icon), folders: m.folders === true, entry: entryPath, tools: list,
+  };
+}
+
+/** Folders to offer: the person's Documents and Downloads, when they exist. */
+export const defaultFolders = () => ['Documents', 'Downloads'].map((n) => path.join(os.homedir(), n)).filter((p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
+
+const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const inside = (root, p) => { const r = path.relative(root, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+
+/** The folders as full real paths, or a plain sentence saying which one is not allowed. */
+export function checkFolders(list) {
+  const raw = (Array.isArray(list) ? list : []).map((s) => String(s ?? '').trim()).filter(Boolean);
+  if (raw.length > LIMITS.folders) throw new Error(`At most ${LIMITS.folders} folders.`);
+  const home = real(os.homedir()), mine = real(dataDir());
+  const out = [];
+  for (const r of raw) {
+    if (/\0/.test(r) || !path.isAbsolute(r)) throw new Error(`${JSON.stringify(r)} is not a full folder path.`);
+    let f; try { f = fs.realpathSync(r); if (!fs.statSync(f).isDirectory()) throw new Error('x'); } catch { throw new Error(`${r} is not a folder that exists.`); }
+    if (f === path.parse(f).root) throw new Error('Not the whole disk: choose a folder.');
+    if (f === home) throw new Error('Not your whole home folder: choose a folder inside it, like Documents.');
+    if (inside(f, mine) || inside(mine, f)) throw new Error('Sqiril keeps its own keys and settings there, so apps cannot be given that folder.');
+    if (SECRET_DIRS.some((d) => inside(path.join(home, d), f))) throw new Error(`${r} holds keys or settings for other programs, so apps cannot be given it.`);
+    if (!out.includes(f)) out.push(f);
+  }
+  return out;
+}
+
+const catalogDirs = () => { try { return fs.readdirSync(CATALOG_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => path.join(CATALOG_DIR, d.name)); } catch { return []; } };
+function catalogApps() {
+  const out = [];
+  for (const d of catalogDirs()) { try { out.push({ ...readManifest(d), dir: d }); } catch { /* a broken catalog entry is not shown */ } }
+  return out;
+}
+
+const view = (m, rec, srv) => ({
+  id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, needsFolders: m.folders,
+  source: rec?.source ?? m.source ?? 'catalog', installed: !!rec, installedVersion: rec?.version ?? '',
+  updateAvailable: !!rec && rec.source === 'catalog' && rec.version !== m.version, on: !!rec && !!srv && srv.tools.some((t) => t.enabled),
+  folders: rec?.folders ?? [], error: srv?.error ?? '',
+  tools: m.tools.map((t) => ({ ...t, enabled: !!srv?.tools.find((x) => x.name === t.name)?.enabled })),
+});
+
+/** Every app: the catalog and what is installed, with whether it is on and which folders it may use. */
+export function list() {
+  const recs = readRecords(), servers = new Map(mcpServers.list().map((s) => [s.id, s]));
+  const rows = catalogApps().map((m) => view({ ...m, source: 'catalog' }, recs[m.id], servers.get(serverId(m.id))));
+  for (const [id, rec] of Object.entries(recs)) {
+    if (rows.some((r) => r.id === id)) continue;
+    try { rows.push(view({ ...readManifest(installDir(id)), source: rec.source }, rec, servers.get(serverId(id)))); } catch { rows.push({ id, name: rec.name || id, version: rec.version, description: '', about: '', author: '', homepage: '', license: '', icon: '', needsFolders: false, source: rec.source, installed: true, installedVersion: rec.version, updateAvailable: false, on: false, folders: rec.folders || [], error: 'This app\'s files are damaged. Remove it and install it again.', tools: [] }); }
+  }
+  return rows;
+}
+
+// The source of an install: { id } for a catalog app, { folder } for a folder on this computer, { registry } for an app on the apps list.
+// A registry app is downloaded and checked first; the caller must call `cleanup` when done with the folder.
+async function resolveSource(src) {
+  if (src?.id) { const m = catalogApps().find((a) => a.id === String(src.id)); if (!m) throw new Error('There is no such app in the catalog.'); return { ...m, source: 'catalog', from: m.dir, cleanup() {} }; }
+  if (src?.folder) {
+    const f = path.resolve(String(src.folder));
+    let st; try { st = fs.statSync(f); } catch { throw new Error(`${f} is not a folder that exists.`); }
+    if (!st.isDirectory()) throw new Error(`${f} is not a folder.`);
+    const m = readManifest(f); needNewer(m);
+    return { ...m, source: 'folder', from: f, cleanup() {} };
+  }
+  if (src?.registry) {
+    const d = await registry.download(String(src.registry));
+    try {
+      const m = readManifest(d.dir);
+      if (m.id !== d.entry.id || m.version !== d.entry.version) throw new Error(`${d.entry.name} says it is ${m.id} ${m.version}, not ${d.entry.id} ${d.entry.version} as the list says, so it was not installed.`);
+      needNewer(m);
+      return { ...m, source: 'registry', from: d.dir, sha256: d.entry.sha256, cleanup: d.cleanup };
+    } catch (e) { d.cleanup(); throw e; }
+  }
+  throw new Error('Say which app: one from the list, or a folder.');
+}
+const needNewer = (m) => { if (m.minSqirilVersion && older(sqirilVersion(), m.minSqirilVersion)) throw new Error(`${m.name} needs Sqiril ${m.minSqirilVersion} or newer; this is ${sqirilVersion()}. Update Sqiril first.`); };
+
+/** What the install screen shows, before anything is installed. */
+export async function preview(src) {
+  const m = await resolveSource(src);
+  m.cleanup();
+  return {
+    id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, source: m.source, needsFolders: m.folders, defaultFolders: m.folders ? defaultFolders() : [],
+    tools: m.tools, runsProgram: true,
+    warning: m.source === 'catalog' ? '' : m.source === 'registry' ? 'This app was downloaded from the Sqiril apps list and matched its fingerprint, which shows it is the file that was listed, not that it is safe. It runs a program on your computer with your permissions and is not sandboxed: install it only if you trust who made it.' : 'This app comes from a folder, not from Sqiril. It runs a program on your computer with your permissions and is not sandboxed: install it only if you trust where it came from.',
+  };
+}
+
+function copyApp(from, to) {
+  let files = 0, bytes = 0;
+  const walk = (src, dst) => {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+      if (e.name === '.git') continue;
+      const s = path.join(src, e.name), d = path.join(dst, e.name);
+      if (e.isSymbolicLink()) throw new Error(`${e.name} is a link; apps cannot contain links.`);
+      if (e.isDirectory()) walk(s, d);
+      else if (e.isFile()) {
+        const st = fs.statSync(s);
+        if (++files > LIMITS.files || (bytes += st.size) > LIMITS.bytes) throw new Error(`The app is larger than ${LIMITS.files} files or ${LIMITS.bytes / 1024 / 1024} MB.`);
+        fs.copyFileSync(s, d);
+      }
+    }
+  };
+  walk(from, to);
+}
+
+async function connect(m, id, folders, source) {
+  const sid = serverId(id);
+  const env = folders.length ? { SQIRIL_APP_FOLDERS: folders.join(path.delimiter) } : {};
+  mcpServers.save({ id: sid, name: m.name, command: process.execPath, args: [m.entry], env, readOnlyAuto: source === 'catalog', _app: true });
+  const row = await mcpServers.refresh(sid);
+  if (row.error) { mcpServers.remove(sid); throw new Error(`The app did not start: ${row.error}`); }
+  const have = new Set(row.tools.map((t) => t.name)), declared = new Set(m.tools.map((t) => t.name));
+  const missing = [...declared].filter((n) => !have.has(n)), extra = [...have].filter((n) => !declared.has(n));
+  mcpServers.setTools(sid, [...have].filter((n) => declared.has(n))); // a tool the app did not list is never switched on
+  return { missing, extra };
+}
+
+/** Install (or update) an app. `folders` are the folders it may use. Returns { app, notes }. */
+export async function install(src, { folders } = {}) {
+  const m = await resolveSource(src);
+  try { return await installResolved(m, folders); } finally { m.cleanup(); }
+}
+
+async function installResolved(m, folders) {
+  const granted = m.folders ? checkFolders(folders) : [];
+  if (m.folders && !granted.length) throw new Error('Choose at least one folder for this app to work in.');
+  const recs = readRecords(), prev = recs[m.id];
+  if (prev && prev.source !== m.source) throw new Error(`An app called ${m.id} is already installed from another source. Remove it first.`);
+  let run = m;
+  if (m.source !== 'catalog') {
+    const dest = installDir(m.id), tmp = `${dest}.new`;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    try { copyApp(m.from, tmp); run = { ...readManifest(tmp) }; } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
+    fs.rmSync(dest, { recursive: true, force: true }); fs.renameSync(tmp, dest);
+    run = { ...readManifest(dest) };
+  }
+  let notes;
+  try { notes = await connect(run, m.id, granted, m.source); }
+  catch (e) { if (m.source !== 'catalog' && !prev) fs.rmSync(installDir(m.id), { recursive: true, force: true }); throw e; }
+  recs[m.id] = { name: m.name, version: m.version, source: m.source, folders: granted, ...(m.sha256 ? { sha256: m.sha256 } : {}), installed: new Date().toISOString() };
+  writeRecords(recs);
+  return { app: list().find((a) => a.id === m.id), notes: [...notes.missing.map((n) => `The app does not offer ${n}.`), ...notes.extra.map((n) => `The app also has a tool called ${n} that it did not list, so it stays off.`)] };
+}
+
+const manifestOf = (id, rec) => (rec.source === 'catalog' ? catalogApps().find((a) => a.id === id) : { ...readManifest(installDir(id)) });
+
+/** Change the folders an installed app may use. */
+export async function setFolders(id, folders) {
+  const recs = readRecords(), rec = recs[id];
+  if (!rec) throw new Error('That app is not installed.');
+  const m = manifestOf(id, rec); if (!m) throw new Error('That app is no longer in the catalog. Remove it.');
+  if (!m.folders) throw new Error('This app does not use folders.');
+  const granted = checkFolders(folders);
+  if (!granted.length) throw new Error('Choose at least one folder.');
+  const was = list().find((a) => a.id === id)?.on;
+  await connect(m, id, granted, rec.source);
+  if (was === false) mcpServers.setTools(serverId(id), []);
+  recs[id] = { ...rec, folders: granted }; writeRecords(recs);
+  return list().find((a) => a.id === id);
+}
+
+/** Switch an installed app on or off: its tools are offered to the Copilot, or not. */
+export function setOn(id, on) {
+  const rec = readRecords()[id];
+  if (!rec) throw new Error('That app is not installed.');
+  const m = manifestOf(id, rec); if (!m) throw new Error('That app is no longer in the catalog. Remove it.');
+  const srv = mcpServers.list().find((s) => s.id === serverId(id));
+  if (!srv) throw new Error('That app is not set up. Remove it and install it again.');
+  const declared = new Set(m.tools.map((t) => t.name));
+  mcpServers.setTools(serverId(id), on ? srv.tools.map((t) => t.name).filter((n) => declared.has(n)) : []);
+  return list().find((a) => a.id === id);
+}
+
+/** Take an app away: its tools, its settings and (for a folder install) its copied files. Files the app made in your folders are not touched. */
+export function remove(id) {
+  const recs = readRecords();
+  if (!recs[id]) return false;
+  mcpServers.remove(serverId(id));
+  fs.rmSync(installDir(id), { recursive: true, force: true });
+  delete recs[id]; writeRecords(recs);
+  return true;
+}
+
+/** The apps list on the site, with whether each is installed and whether a newer version is there. */
+export async function registryList({ fresh = false } = {}) {
+  const recs = readRecords();
+  return (await registry.list({ fresh })).map((a) => {
+    const rec = recs[a.id];
+    return { ...a, installed: !!rec, installedVersion: rec?.version ?? '', installedFrom: rec?.source ?? '', updateAvailable: !!rec && rec.source === 'registry' && older(rec.version, a.version), tooOld: !!a.minSqirilVersion && older(sqirilVersion(), a.minSqirilVersion) };
+  });
+}
