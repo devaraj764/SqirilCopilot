@@ -20,6 +20,7 @@ import * as schedule from "./lib/sites/schedule.js";
 import { serveExt } from "./lib/base/ext-ipc.js";
 import { verdict, bundledVersion } from "./lib/base/ext-version.js";
 import { EXTENSION_DIR } from "./health.js";
+import { readStoredToken } from "./lib/base/credential-store.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
 export const MCP_PORT = Number(process.env.SQIRIL_MCP_PORT || PORT + 1); // for outside agents, when the user turns it on
@@ -33,10 +34,14 @@ const TOKEN_FILE = path.join(DIR, "token");
 // The pairing token file is readable by this user only. Modes do nothing on Windows, so lockFile also removes the inherited
 // permissions there (icacls). An existing file is locked again at each start, which also fixes one made by an older version.
 // The desktop app keeps the token in the operating system's credential store and hands it to the core in SQIRIL_TOKEN;
-// then no token file is read or written. Without it (the command line, or a system with no credential store) the file is used.
+// then no token file is read or written. A core started on its own (npm run app:dev, the command line) has no SQIRIL_TOKEN, so it
+// reads that same entry from the credential store (credential-store.js) and the two agree; only when there is none (no app was ever
+// installed, another system, no credential store) is the file used.
 export function loadToken() {
   const given = (process.env.SQIRIL_TOKEN || "").trim();
   if (/^[A-Za-z0-9]{32,}$/.test(given)) return given;
+  const stored = readStoredToken();
+  if (stored) return stored;
   try {
     const t = fs.readFileSync(TOKEN_FILE, "utf8").trim();
     if (t.length >= 32) { if (process.platform === "win32" && !tokenLocked) { lockFile(TOKEN_FILE); tokenLocked = true; } return t; }
