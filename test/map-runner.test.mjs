@@ -17,6 +17,7 @@ const PAGES = {
   "/": SHOP,
   "/secret": `<!doctype html><title>Pay</title><label>Card number <input name="card-number" id="cn"></label><button>Continue</button>`,
   "/dup": `<!doctype html><title>Dup</title><main><button>Save</button></main><div role="dialog" aria-label="Settings"><button onclick="document.title='saved-in-dialog'">Save</button></div>`,
+  "/order": `<!doctype html><title>Order</title><script>window.__ordered=0</script><button id="po" onclick="window.__ordered++">Place order</button><button id="ok">Fine</button>`,
   "/cover": `<!doctype html><title>Cover</title><script>window.__clicks=0</script><div style="position:relative;width:120px;height:40px"><button id="b" style="width:120px;height:40px" onclick="window.__clicks++">Go</button><div id="ov" style="position:absolute;left:0;top:0;right:0;bottom:0"></div></div><script>setTimeout(function(){document.getElementById('ov').remove()},500)</script>`,
   "/late": `<!doctype html><title>Late</title><div id="x"></div><script>setTimeout(function(){document.getElementById('x').innerHTML='<button id="late" onclick="document.title=\\'late-clicked\\'">Late one</button>'},800)</script>`,
 }
@@ -78,6 +79,18 @@ test("runner", { skip }, async (t) => {
     const env = envOf({ confirm: () => true })
     const r = await runMap(m, { wc: page.wc, env, inputs: INPUTS })
     assert.equal(r.steps.at(-1).id, "danger"); assert.equal(env.calls.confirm.length, 1, "only the Place order step asks"); assert.match(env.calls.confirm[0].reason, /"Place order" sounds like/)
+  })
+
+  await t.test("a risky click is recognised even when its locator is only an id, or the AI chose it: the element's own name is looked up first", async () => {
+    const m = (target, extra = { on_fail: "stop" }) => ({ version: 1, name: "o", steps: [{ id: "open", do: "navigate", url: `${base}/order` }, { id: "go", do: "click", target, ...extra }] })
+    const byId = await runMap(m({ id: "po" }), { wc: page.wc, env: envOf() })
+    assert.equal(byId.status, "needs_user"); assert.match(byId.reason, /"Place order" sounds like/); assert.equal(await probe("window.__ordered"), 0, "nothing was clicked")
+    const approved = await runMap(m({ id: "po" }), { wc: page.wc, env: envOf({ confirm: () => true }) })
+    assert.equal(approved.status, "done", JSON.stringify(approved)); assert.equal(await probe("window.__ordered"), 1)
+    // a harmless step whose locator misses: the AI points at the risky button by id, and that still asks
+    const ai = envOf({ ai: () => ({ bundle: { id: "po" } }) })
+    const viaAi = await runMap(m({ role: "button", name: "Nope" }, {}), { wc: page.wc, env: { ...ai, navigate: (u) => page.navigate(u) } })
+    assert.equal(viaAi.status, "needs_user", "the AI's choice went through the approval too"); assert.match(viaAi.reason, /needs approval/); assert.equal(await probe("window.__ordered"), 0)
   })
 
   await t.test("a locator that is not found falls to the alternate, with no AI call", async () => {

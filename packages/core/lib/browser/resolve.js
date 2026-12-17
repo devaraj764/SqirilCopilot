@@ -35,7 +35,7 @@ async function resolveInPage(o, H) {
       }
       take(hits, 'role+name', 'B');
     }
-    if (!out.length && o.href) take([...q('a[href]')].filter((a) => { try { const u = new URL(a.href, location.href); return u.pathname + u.search === o.href || u.href === o.href; } catch { return false; } }), 'href', 'B');
+    if (!out.length && o.href) take([...q('a[href]')].filter((a) => { try { const u = new URL(a.href, location.href); return u.pathname + u.search === o.href || u.pathname + u.search + u.hash === o.href || u.href === o.href; } catch { return false; } }), 'href', 'B');
     if (!out.length && o.text) take([...q('a,button,summary,label,h1,h2,h3,h4,h5,h6,li,td,th,span,p,div')].filter((e) => !e.children.length && lc(e.innerText) === lc(o.text)), 'text', 'C');
     return out[0] || { via: '', grade: '', list: [] };
   };

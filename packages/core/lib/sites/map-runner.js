@@ -106,8 +106,11 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
     let approved = false;
 
     // One locator: ask first if the step is risky, then resolve and act, trying again only for failures that happen before acting.
-    const tryBundle = async (b) => {
-      const why = !approved && riskOf(step, b);
+    const tryBundle = async (b, loc) => {
+      // A locator that is only an id or a test id has no words: look up the element's own name (read-only) so a risky click is recognised whoever chose the locator.
+      let gate = b;
+      if (!approved && step.do === 'click' && !(b.name || b.text)) { const peek = await resolveElement(wc, { ...b, wait }).catch(() => null); if (peek && peek.element && peek.element.name) gate = { ...b, name: peek.element.name }; }
+      const why = !approved && riskOf(step, gate);
       if (why) {
         const c = env.confirm ? await env.confirm({ step: step.id, question: `Step "${step.id}": ${why}. Go ahead?`, reason: why }) : null;
         if (c !== true) return { halt: c === false ? { status: 'declined', reason: 'the user did not approve a risky step', attempts } : { status: 'needs_user', reason: `needs approval: ${why}`, attempts } };
@@ -116,7 +119,7 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
       let ans;
       for (let n = 0; n <= step.retries; n++) {
         ans = action ? await actElement(wc, { ...b, wait }, action) : await resolveElement(wc, { ...b, wait });
-        attempts.push({ via: ans.via || '', code: ans.code });
+        attempts.push({ via: ans.via || '', code: ans.code, loc }); // loc: 0 the target, 1.. the alternates, 'ai' a locator the AI chose
         if (ans.ok || !RETRYABLE.has(ans.code)) break;
         await sleep(300);
       }
@@ -126,10 +129,10 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
     let last = null;
     const locators = [step.target, ...step.alternates].filter(Boolean);
     const walk = async () => {
-      for (const b of locators) {
+      for (const [j, b] of locators.entries()) {
         const f = fillBundle(b, answers);
         if (f.missing) return { done: { status: 'needs_user', reason: `the input {${f.missing}} is missing`, attempts } };
-        const t = await tryBundle(f.bundle);
+        const t = await tryBundle(f.bundle, j);
         if (t.halt) return { done: t.halt };
         last = t.ans;
         if (last.ok) return { done: await ok({ ans: last }) };
@@ -162,10 +165,10 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
           if (d.skip) return step.optional ? { status: 'skipped', attempts, note: 'skipped on the AI\'s advice' } : failure('the AI wanted to skip a step that is not optional');
           if (d.ask) { const a = await ask({ kind: 'question', question: String(d.ask).slice(0, 300), step: step.id }); if (a == null) return { status: 'needs_user', reason: String(d.ask).slice(0, 300), attempts }; answer = String(a); answers[`${step.id}_answer`] = answer; continue; }
           if (d.bundle) {
-            let t; try { t = await tryBundle(d.bundle); } catch (e) { return failure(`the AI gave an unusable locator: ${String(e.message).slice(0, 100)}`); }
+            let t; try { t = await tryBundle(d.bundle, 'ai'); } catch (e) { return failure(`the AI gave an unusable locator: ${String(e.message).slice(0, 100)}`); }
             if (t.halt) return t.halt;
             last = t.ans;
-            if (last.ok) { report.repairs.push({ id: step.id, from: step.target || null, to: d.bundle, via: last.via, grade: last.grade }); return await ok({ ans: last, repaired: true }); }
+            if (last.ok) { report.repairs.push({ id: step.id, from: step.target || null, to: d.bundle, via: last.via, grade: last.grade, ...(last.element && last.element.name ? { label: last.element.name } : {}) }); return await ok({ ans: last, repaired: true }); }
             if (last.code === 'SECRET') return await handoff(last);
           }
           break;

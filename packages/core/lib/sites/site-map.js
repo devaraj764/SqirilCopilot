@@ -3,7 +3,7 @@
 //
 // { version: 1, name, host, render?: 'ssr'|'csr', budget?: { steps, ms },
 //   inputs?: { key: { ask: 'question', required?: true, default? } },
-//   steps: [ { id, do, who?, target?, alternates?, goal?, why?, text?, option?, url?, input?, question?, say?, risk?, expect?, on_fail?, retries?, render?, optional? } ] }
+//   steps: [ { id, do, who?, target?, alternates?, label?, goal?, why?, text?, option?, url?, input?, question?, say?, risk?, expect?, on_fail?, retries?, render?, optional? } ] }
 //
 // do:   navigate | click | type | select | wait_for   (code runs them)      ask | confirm | handoff   (the user)
 // who:  code (default for the first group) | ai (a judgment: the AI chooses among elements the code found) | user (always, for ask / confirm / handoff)
@@ -86,6 +86,7 @@ export function validateMap(raw) {
     if (['ssr', 'csr'].includes(s.render)) step.render = s.render;
     if (s.why) step.why = str(s.why, 300);
     if (s.goal) step.goal = str(s.goal, 300);
+    if (s.label) step.label = str(s.label, 80); // the element's visible name, kept for flows and messages when the locator is an id or a test id
     if (['click', 'type', 'select', 'wait_for'].includes(s.do)) {
       if (s.target != null) step.target = bundleOf(s.target, `${at}.target`, errors);
       else if (who !== 'ai') errors.push(`${at}: a ${s.do} step needs a target (a locator), or who:"ai" with a goal.`);
@@ -138,7 +139,9 @@ export function fillBundle(b, answers = {}) {
 /** Does this step need the user's approval before it acts? Declared risk, or a click that sounds risky. Returns the reason or ''. */
 export function riskOf(step, bundle) {
   if (step.risk) return `it ${step.risk} something`;
-  if (step.do === 'click' && bundle && RISKY_WORDS.test(`${bundle.name || ''} ${bundle.text || ''}`)) return `"${bundle.name || bundle.text}" sounds like it spends, sends or removes something`;
+  // The words come from the locator, the step's visible label, or (the runner looks it up) the element itself: a locator that is only an id says nothing on its own.
+  const words = `${bundle?.name || ''} ${bundle?.text || ''} ${step.label || ''}`.trim();
+  if (step.do === 'click' && RISKY_WORDS.test(words)) return `"${bundle?.name || bundle?.text || step.label}" sounds like it spends, sends or removes something`;
   return '';
 }
 

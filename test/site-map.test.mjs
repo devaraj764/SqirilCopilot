@@ -90,3 +90,9 @@ test("render kind: found in the HTML the server sent means ssr, drawn later by a
   }
   assert.equal(renderKind(ssr, { role: "button" }), "unknown"); assert.equal(renderKind(ssr, null), "unknown")
 })
+
+test("a click whose locator is only an id is still recognised as risky, from the step's label", () => {
+  assert.match(riskOf({ do: "click", label: "Place order" }, { id: "po" }), /"Place order" sounds like/)
+  assert.match(riskOf({ do: "click", label: "Delete account" }, { testid: "x" }), /sounds like/)
+  assert.equal(riskOf({ do: "click", label: "Next" }, { id: "n" }), "")
+})
