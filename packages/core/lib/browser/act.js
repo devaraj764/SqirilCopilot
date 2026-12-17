@@ -54,7 +54,14 @@ async function actInPage(a, H) {
     setter.call(el, a.text); // the native setter, so a framework that watches the value (React and the like) notices the change
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
     const kept = el.value === a.text;
-    const r = await done({ typed: a.text.length, verified: kept });
+    if (kept && a.submit) {
+      // Enter: the key events first (a page may handle them itself); when none of them was cancelled and the field is in a form, submit it as Enter would.
+      const key = (type) => el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      const held = !key('keydown') | !key('keypress');
+      if (!held && el.form && el.form.requestSubmit) { try { el.form.requestSubmit(); } catch { /* a form that refuses to submit */ } }
+      key('keyup');
+    }
+    const r = await done({ typed: a.text.length, verified: kept, ...(a.submit ? { submitted: true } : {}) });
     return kept ? r : { ...r, ok: false, code: 'MISMATCH', why: 'the page changed the value after it was typed' };
   }
   if (a.kind === 'select') {
@@ -78,7 +85,7 @@ export function normalizeAction(a = {}) {
   if (!KINDS.includes(kind)) throw new Error(`action.kind must be one of: ${KINDS.join(', ')}.`);
   const out = { kind };
   if (a.settle === false) out.settle = false;
-  if (kind === 'type') { if (typeof a.text !== 'string') throw new Error('type needs text (a string).'); out.text = a.text.slice(0, MAX_TEXT); }
+  if (kind === 'type') { if (typeof a.text !== 'string') throw new Error('type needs text (a string).'); out.text = a.text.slice(0, MAX_TEXT); if (a.submit === true) out.submit = true; }
   if (kind === 'select') { if (a.option == null || String(a.option) === '') throw new Error('select needs option (the option text or value).'); out.option = String(a.option).slice(0, 200); }
   return out;
 }
@@ -90,6 +97,13 @@ export async function actElement(wc, bundle, action) {
   const o = normalize(bundle), a = normalizeAction(action);
   const r = await wc.executeJavaScript(resolveScript(o, { keep: true }));
   if (!r || !r.ok) return { ...(r || { ok: false, code: 'NO_MATCH' }), acted: false };
-  const res = await wc.executeJavaScript(actScript(a));
+  let res;
+  try { res = await wc.executeJavaScript(actScript(a)); }
+  catch (e) {
+    // A click or an Enter that loads another page takes the page away while the script still waits for it to settle: the browser then reports that the target navigated.
+    // The action was done (that is why the page went), so it counts, as a change of page. Any other error is a real one.
+    if ((a.kind === 'click' || a.submit) && /navigated or closed|context was destroyed|detached|Target closed|Frame was detached/i.test(String(e?.message || e))) return { via: r.via, grade: r.grade, ok: true, code: 'OK', acted: true, changed: true, navigated: true };
+    throw e;
+  }
   return { via: r.via, grade: r.grade, ...res };
 }

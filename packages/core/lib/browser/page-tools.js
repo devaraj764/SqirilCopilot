@@ -5,6 +5,13 @@ import * as siteKnowledge from '../sites/site-packs.js';
 import * as siteOwner from '../sites/site-owner.js';
 import { isPackUrl } from '../sites/site-file.js';
 import { targetScript, secretField, defang } from '../safety/action-guard.js';
+import { candidatesScript, bundlesFor } from './candidates.js';
+
+// What the Copilot may do during a task and still have the task turned into a map afterwards: what a map can repeat (go to a page, click, type, choose in a list),
+// and looks and questions that change nothing. Anything else (a coordinate click, a key press, an upload, a script, a command, another tab, the API, a map run) means
+// the task cannot be written down as a map from what happened, so none is offered.
+const bareUrl = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
+const LEARN_OK_TOOLS = new Set(['navigate', 'click', 'type', 'select_option', 'fill_form', 'do_steps', 'snapshot', 'screenshot', 'read_sheet', 'copy_selection', 'read_elements', 'page_map', 'read_network', 'wait', 'scroll', 'read_guide', 'read_tabs', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'find_api', 'list_connectors', 'connector_guide', 'flow_progress', 'manage_permissions', 'map_list']);
 
 // Runs inside the page or one of its frames (it is turned into source text, so it must not use anything from this file).
 // Numbers the interactive elements from `start`, notes their state, and reads the text around the current view.
@@ -217,6 +224,9 @@ const KEPT_PAGE_WAIT = 700; // ms: how long to look at a page that was left as i
 
 export class PageTools {
   rec = []; // what an agent did, as test steps (for test_draft)
+  learn = []; // what the Copilot did this task with the real identifiers of each element, so a map can be made from it: [{ do, url, title, bundles, label, ... }]
+  learnOk = true; // false once the task did something a map cannot repeat
+  learnOn = false; // set per task by the runner (the "learn from chats" setting); off, nothing here costs anything
   record(step) { this.rec.push(step); if (this.rec.length > 200) this.rec.shift(); }
 
   constructor(browser) {
@@ -229,7 +239,7 @@ export class PageTools {
     this.siteSeen = new Map(); // site knowledge block -> when it was last shown to the AI (sent again after 10 minutes, for agents that connect without a new task)
   }
 
-  startRun() { this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
+  startRun() { this.learn = []; this.learnOk = true; this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
   get isPrivate() { return !!this.browser.isPrivate?.(); }
 
   hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
@@ -238,6 +248,25 @@ export class PageTools {
     const u = String(url || '').split('#')[0];
     if (/^https?:/i.test(u) && this.urls[this.urls.length - 1] !== u && this.urls.length < 100) this.urls.push(u);
   }
+
+  /** The element with this number as a map would find it again, read before it is acted on (never its value, never a secret). Null, and the task is marked not mappable, when it cannot be described steadily. */
+  async learnCapture(id, kind) {
+    if (!this.learnOn || !this.learnOk) return null;
+    try {
+      const r = await this.wc.executeJavaScript(candidatesScript({ max: 400 }));
+      const c = (r.items || []).find((x) => x.sid === String(id));
+      if (!c || c.secret || c.limit || c.disabled || (kind === 'select' && c.tag !== 'select') || (kind === 'type' && !/^(input|textarea)$/.test(c.tag))) { this.learnOk = false; return null; }
+      const bundles = bundlesFor(c, r.items);
+      if (!bundles.length) { this.learnOk = false; return null; }
+      return { do: kind, url: bareUrl(r.url), bundles, label: c.name }; // the address without its query or title: those can carry what a person typed
+    } catch { this.learnOk = false; return null; }
+  }
+  learnCommit(rec, extra = {}) {
+    if (!rec || !this.learnOn || !this.learnOk) return;
+    if (this.learn.length >= 60) { this.learnOk = false; return; }
+    this.learn.push({ ...rec, ...extra });
+  }
+  learnTool(name) { if (this.learnOn && this.learnOk && !LEARN_OK_TOOLS.has(name)) this.learnOk = false; }
 
   note(step, url = this.wc.getURL()) {
     if (this.isPrivate) this.sawPrivate = true;
@@ -393,6 +422,7 @@ export class PageTools {
     if (!/^[a-z]+:\/\//i.test(url)) url = 'https://' + url;
     if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs are allowed');
     this.note(`go to ${this.hostOf(url)}`, url);
+    if (this.learnOn && this.learnOk) this.learn.push({ do: 'goto', url: bareUrl(url) });
     this.record({ do: 'goto', url });
     if (this.browser.isBlank?.() || this.browser.isInternal?.()) { await this.browser.newTab(url); return `Navigated to ${url}`; } // from the blank new tab or a Sqiril page (onboarding, settings): open the address in a real tab
     // Where the site goes, in order: 1) the tab the user is on, if it is already on this site; 2) a tab that already has the site open;
@@ -490,6 +520,7 @@ export class PageTools {
   }
 
   async click(id) {
+    const lr = await this.learnCapture(id, 'click');
     const script = `(() => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;
@@ -516,6 +547,7 @@ export class PageTools {
     if (r.blocked) throw new Error(`Nothing was clicked: [${id}]${r.label ? ` "${r.label}"` : ''} is behind an open dialog ("${r.blocked}"), so a person could not click it either. Use the dialog's own buttons, or close it first (press Escape), then take a new snapshot.`);
     const { label, within } = r;
     this.note(`click "${label || 'unlabeled element'}"`);
+    this.learnCommit(lr);
     if (label) this.record({ do: 'click', text: label, ...(within ? { within } : {}) });
     return `Clicked [${id}]`;
   }
@@ -553,6 +585,7 @@ export class PageTools {
   }
 
   async type(id, text, submit = false) {
+    const lr = await this.learnCapture(id, 'type');
     // Never type a password or card number, whatever the model was told: the user types those in the tab themselves.
     const secret = secretField(await this.targetInfo({ id }));
     if (secret) throw new Error(`Refused: [${id}] is ${secret}. Sqiril never types passwords or card details. Ask the user to type it in the tab themselves (confirm_with_user with show_tab), then continue.`);
@@ -602,6 +635,7 @@ export class PageTools {
     if (r.kind === 'check') return this.setChecked(id, !/^(false|no|off|0|uncheck(ed)?)$/i.test(String(text).trim()));
     const { label } = r;
     this.note(`type into "${label || 'field'}"${submit ? ' and press Enter' : ''}`);
+    this.learnCommit(lr, submit ? { submit: true } : {}); // never the text: a map keeps {inputs}, not what a person typed
     if (label) this.record({ do: 'type', label, value: text, ...(submit ? { submit: true } : {}) });
     if (submit) {
       for (const type of ['keyDown', 'char', 'keyUp']) {
@@ -616,6 +650,7 @@ export class PageTools {
 
   // Tick or untick a checkbox, radio or switch, only clicking when it is not already as wanted.
   async setChecked(id, on = true) {
+    this.learnOk = false; // a checkbox toggles: what a repeat does depends on how it stands then, which a map cannot say
     const r = await this.inFrame(id, `(() => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;
@@ -631,6 +666,7 @@ export class PageTools {
 
   // Pick an option in a dropdown: a normal <select>, or a custom one (opened, then the option with that text is clicked).
   async selectOption(id, option) {
+    const lr = await this.learnCapture(id, 'select');
     const r = await this.inFrame(id, `(async () => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;
@@ -665,6 +701,7 @@ export class PageTools {
     if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
     if (r.error) throw new Error(r.error);
     this.note(`choose "${r.done}" in "${r.label || 'dropdown'}"`);
+    this.learnCommit(lr, { option: r.done });
     if (r.label) this.record({ do: 'type', label: r.label, value: r.done });
     return `Chose "${r.done}" in [${id}]`;
   }

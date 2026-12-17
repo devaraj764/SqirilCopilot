@@ -41,8 +41,8 @@ export function Guide({ x, flash }: { x: SitePack; flash: Flash }) {
   }
   const ops = checks.operations ?? []
   const accept = async (id: string) => {
-    const r = await rpc<{ ok: boolean; error?: string; name?: string }>("packs:proposalAccept", x.path, id)
-    if (r.ok) flash(`Added "${r.name}" to the guide.`); else flash(r.error || "Could not add it.", true)
+    const r = await rpc<{ ok: boolean; error?: string; name?: string; map?: string }>("packs:proposalAccept", x.path, id)
+    if (r.ok) flash(`Added "${r.name}" to the guide${r.map && !r.map.startsWith("kept") && !r.map.startsWith("the map could") ? `, with the map ${r.map}. It is checked the first time it runs.` : r.map ? `. ${r.map[0].toUpperCase()}${r.map.slice(1)}.` : "."}`); else flash(r.error || "Could not add it.", true)
   }
   const dismiss = async (id: string) => {
     const r = await rpc<{ ok: boolean; error?: string }>("packs:proposalDismiss", x.path, id)
@@ -64,6 +64,7 @@ export function Guide({ x, flash }: { x: SitePack; flash: Flash }) {
               </div>
               <span className="text-muted-foreground">{p.description}</span>
               <ol className="ml-4 grid list-decimal gap-0.5">{p.steps.map((st, i) => <li key={i}>{st}</li>)}</ol>
+              {p.map && <span className="rounded-md bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-400">A map comes with it: {p.map.steps} step{p.map.steps === 1 ? "" : "s"} that Sqiril can do by itself, without asking the AI at each one{p.map.risky ? `, and it asks you before ${p.map.risky === 1 ? "the step that" : "the " + p.map.risky + " steps that"} could send, buy or delete` : ""}. It is made from what Sqiril did just now and checked the first time it runs.</span>}
               <span className="text-muted-foreground">{[p.inputs.length ? `Asks for ${p.inputs.join(", ")}` : "", p.doneWhen ? `Done when: ${p.doneWhen.replace(/\.$/, "")}` : "", p.askFirst ? `Asks first: ${p.askFirst.replace(/\.$/, "")}` : ""].filter(Boolean).join(" · ")}</span>
             </div>
           ))}

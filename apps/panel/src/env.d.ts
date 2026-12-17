@@ -357,7 +357,7 @@ export type ProfList = { current: string; names: string[]; default: string; ask:
 /** One operation of a site's guide, as the panel lists it. */
 export type GuideOperation = { name: string; id: string; description: string; inputs: string[]; steps: number }
 /** An operation Sqiril drafted from a task that went well, waiting for the user to add it to the guide or dismiss it. */
-export type GuideProposal = { id: string; at: string; name: string; description: string; inputs: string[]; steps: string[]; doneWhen: string; askFirst: string }
+export type GuideProposal = { id: string; at: string; name: string; description: string; inputs: string[]; steps: string[]; doneWhen: string; askFirst: string; map: { steps: number; inputs: string[]; risky: number } | null }
 export type GuideChecks = { ok?: boolean; errors: string[]; warnings: string[]; operations?: GuideOperation[] }
 export type ShortcutInfo = { url: string; description: string; status: string; successes: number; fails: number; lastUsed: string }
 /** What Sqiril knows about one site (a folder in site-packs/). */

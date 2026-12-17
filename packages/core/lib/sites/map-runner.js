@@ -107,7 +107,7 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
     if (text?.missing || option?.missing) return { status: 'needs_user', reason: `the input {${(text || option).missing}} is missing`, attempts };
     // When the step has an expectation (an address, a title, text, an element) the check that follows waits for it itself, so acting need not also wait for quiet.
     const quick = step.expect && Object.keys(step.expect).some((k) => k !== 'changed' && k !== 'within') ? { settle: false } : {};
-    const action = step.do === 'click' ? { kind: 'click', ...quick } : step.do === 'type' ? { kind: 'type', text: text.text, ...quick } : step.do === 'select' ? { kind: 'select', option: option.text, ...quick } : null;
+    const action = step.do === 'click' ? { kind: 'click', ...quick } : step.do === 'type' ? { kind: 'type', text: text.text, ...(step.submit ? { submit: true } : {}), ...quick } : step.do === 'select' ? { kind: 'select', option: option.text, ...quick } : null;
     const wait = WAIT[render] ?? WAIT.unknown;
     let approved = false;
 

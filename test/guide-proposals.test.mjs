@@ -20,7 +20,7 @@ const packOf = () => packs.list().find((p) => p.host === HOST)
 test("a finished task becomes a suggestion: it is kept for the user and nothing is written to the guide", async () => {
   reset(); const a = ask(DRAFT)
   const r = await learnOperations({ goal: "buy me the cheapest laptop", trace: trace(), settings: { provider: "x" }, ask: a })
-  assert.deepEqual(r, { name: "Buy the cheapest laptop", host: HOST })
+  assert.deepEqual(r, { name: "Buy the cheapest laptop", host: HOST, map: false, mapWhy: "the task did something a map cannot repeat" }, "no record of the task was given, so no map")
   assert.equal(fs.readFileSync(guidePath(), "utf8"), "# Learn\n\nA shop.\n", "GUIDE.md is untouched")
   const p = packOf().proposals; assert.equal(p.length, 1); assert.equal(p[0].name, "Buy the cheapest laptop"); assert.deepEqual(p[0].inputs, ["query", "size"]); assert.equal(p[0].steps.length, 4)
   assert.equal(packs.promptBlock(URL_).includes("Buy the cheapest laptop"), false, "a suggestion is not given to the Copilot")

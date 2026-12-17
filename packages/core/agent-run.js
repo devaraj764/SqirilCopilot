@@ -107,6 +107,7 @@ export function createRunner({ callExt, broadcast }) {
       current = { ctrl };
       callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun();
+      page.learnOn = cfg.learnFromChats !== false; // a finished task may be offered as a map afterwards (page-tools.js, brain/learn.js)
       clearNotes();
       siteKnowledge.resetReads();
       // Work on the page you are looking at: the active tab becomes the current one, so the copilot never asks which site.

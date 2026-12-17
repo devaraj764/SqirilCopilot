@@ -168,6 +168,7 @@ export async function runTool(name, i, ctx) {
   await holdWhilePaused();
   if (stopped) throw new Error('The user pressed Stop. Do nothing more.');
   if (!NOT_WEB.has(name) && !mcpServers.owns(name)) sawWeb = true;
+  ctx?.page?.learnTool?.(name); // a task that did anything a map cannot repeat is not offered as a map (see page-tools.js)
   const key = DID.has(name) ? keyOf(name, i) : '';
   if (key && same(key) >= 2) { console.log(`[stuck] refused ${name} (third failed try)`); throw new Error(`[stuck] Not run: this exact action already failed or changed nothing ${same(key)} times in a row. ${STUCK_ASK}`); }
   const t0 = Date.now();

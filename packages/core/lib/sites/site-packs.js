@@ -391,7 +391,7 @@ const opToInput = (op) => ({ name: op.name, use_when: op.useWhen, inputs: op.inp
  * Not kept: a secret, an operation the guide already has or covers, one dismissed before, too many waiting, or a guide that would
  * stop passing its checks with it.
  */
-export function proposeOperation(url, goal, input) {
+export function proposeOperation(url, goal, input, { map = null } = {}) {
   let host;
   try { host = ensurePackFor(url); } catch { host = ''; }
   if (!host) return { ok: false, reason: 'not a secure site' };
@@ -405,7 +405,7 @@ export function proposeOperation(url, goal, input) {
   const next = upsertOperation(prev, op, { replace: false });
   if (next.length > GUIDE_MAX) return { ok: false, reason: 'the guide is full' };
   if (!validateGuide(next, { host }).ok) return { ok: false, reason: 'it would not pass the guide checks' };
-  proposals.save(dir, { id: op.id, at: new Date().toISOString(), operation: opToInput(op) });
+  proposals.save(dir, { id: op.id, at: new Date().toISOString(), operation: opToInput(op), ...(map ? { map } : {}) });
   changed?.();
   return { ok: true, name: op.name, id: op.id, host };
 }
@@ -413,7 +413,7 @@ export function proposeOperation(url, goal, input) {
 /** The proposals waiting for a pack, as the panel shows them. */
 export const proposalsOf = (dir) => proposals.pending(dir).map((p) => {
   let op; try { op = operationFromInput(p.operation); } catch { return null; }
-  return { id: p.id, at: p.at, name: op.name, description: op.useWhen, inputs: op.inputs.map((i) => i.name), steps: op.steps, doneWhen: op.doneWhen.join(' '), askFirst: op.askFirst.join(' ') };
+  return { id: p.id, at: p.at, name: op.name, description: op.useWhen, inputs: op.inputs.map((i) => i.name), steps: op.steps, doneWhen: op.doneWhen.join(' '), askFirst: op.askFirst.join(' '), map: p.map && Array.isArray(p.map.steps) ? { steps: p.map.steps.length, inputs: Object.keys(p.map.inputs || {}), risky: p.map.steps.filter((s) => s.risk).length } : null };
 }).filter(Boolean);
 
 /** Add a waiting proposal to the site's guide (the same checks as any save; an operation of the same name is not replaced). Throws a plain message and keeps it waiting when it cannot be added. */
@@ -423,7 +423,7 @@ export function acceptProposal(packPath, id) {
   const r = saveOperation(`https://${path.basename(packPath)}/`, p.operation, { replace: false });
   proposals.remove(packPath, p.id);
   changed?.();
-  return r;
+  return { ...r, map: p.map || null, host: path.basename(packPath) };
 }
 export function dismissProposal(packPath, id) { proposals.dismiss(packPath, String(id)); changed?.(); }
 

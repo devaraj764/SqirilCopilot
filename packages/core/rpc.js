@@ -329,7 +329,16 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:icons": () => { const out = {}; try { for (const x of siteKnowledge.list()) { const h = hostOf(x.matches); const i = h ? iconFor(h, () => push("packs:changed")) : ""; if (i) out[x.path] = i; } } catch { /* letters are shown */ } return out; },
     "packs:guideCheck": (text, host) => { const v = validateGuide(String(text ?? ""), { host: String(host || "") }); return { ok: v.ok, errors: v.errors, warnings: v.warnings, operations: v.guide.operations.map((o) => ({ name: o.name, id: o.id, description: o.useWhen, inputs: o.inputs.map((i) => i.name), steps: o.steps.length })) }; },
     "packs:guideTemplate": (host, name) => guideTemplate(String(host || "example.com"), String(name || "")),
-    "packs:proposalAccept": fileCall((p, id) => { const r = siteKnowledge.acceptProposal(packOf(p), String(id)); return { name: r.name, warnings: r.warnings }; }),
+    "packs:proposalAccept": fileCall((p, id) => {
+      const r = siteKnowledge.acceptProposal(packOf(p), String(id));
+      // A map that came with the suggestion is saved next to the guide (never over a map of the same name: that one may be the user's).
+      let map = "";
+      if (r.map) {
+        try { if (mapStore.loadMap({ host: r.host, name: r.map.name })) map = "kept the map you already have with this name"; else { mapStore.saveMap({ host: r.host, map: r.map, source: "generated" }); map = r.map.name; } }
+        catch (e) { map = `the map could not be saved: ${String(e.message || e)}`; }
+      }
+      return { name: r.name, warnings: r.warnings, map };
+    }),
     "packs:proposalDismiss": fileCall((p, id) => { siteKnowledge.dismissProposal(packOf(p), String(id)); }),
     "packs:guideSave": fileCall((p, t) => siteKnowledge.writePackFile(packOf(p), "GUIDE.md", String(t ?? ""))),
     "packs:files": fileCall((p) => siteKnowledge.listFiles(packOf(p))),

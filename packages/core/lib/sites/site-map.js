@@ -3,7 +3,7 @@
 //
 // { version: 1, name, host, render?: 'ssr'|'csr', budget?: { steps, ms },
 //   inputs?: { key: { ask: 'question', required?: true, default? } },
-//   steps: [ { id, do, who?, target?, alternates?, label?, goal?, why?, text?, option?, url?, input?, question?, say?, risk?, expect?, on_fail?, retries?, render?, optional? } ] }
+//   steps: [ { id, do, who?, target?, alternates?, label?, goal?, why?, text?, submit?, option?, url?, input?, question?, say?, risk?, expect?, on_fail?, retries?, render?, optional? } ] }
 //
 // do:   navigate | click | type | select | wait_for   (code runs them)      ask | confirm | handoff   (the user)
 // who:  code (default for the first group) | ai (a judgment: the AI chooses among elements the code found) | user (always, for ask / confirm / handoff)
@@ -25,6 +25,7 @@ export const MAX_STEPS = 200;
 const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/gi;
 
 /** A click whose name sounds like it spends, sends or removes something. A writer should mark it with `risk`; if not, the runner asks anyway. */
+export const SEARCHY = /\b(search|find|filter|query|look ?up|lookup|go to|zip|postcode|pin ?code|city|location)\b/i;
 export const RISKY_WORDS = /\b(buy|pay|purchase|place order|order now|checkout|send|post|publish|delete|remove|submit|transfer|subscribe|unsubscribe|confirm payment)\b/i;
 
 const str = (v, n = 300) => (v == null ? '' : String(v).slice(0, n));
@@ -94,7 +95,7 @@ export function validateMap(raw) {
       if (who === 'ai' && !step.goal) errors.push(`${at}: an AI step needs a goal saying what to find.`);
       for (const [j, a] of (Array.isArray(s.alternates) ? s.alternates : []).slice(0, 5).entries()) { const b = bundleOf(a, `${at}.alternates[${j}]`, errors); if (b) step.alternates.push(b); }
     }
-    if (s.do === 'type') { if (typeof s.text === 'string') step.text = s.text.slice(0, 5000); else errors.push(`${at}: type needs text (a string; {name} fills an input).`); }
+    if (s.do === 'type') { if (typeof s.text === 'string') step.text = s.text.slice(0, 5000); else errors.push(`${at}: type needs text (a string; {name} fills an input).`); if (s.submit === true) step.submit = true; /* press Enter after typing */ }
     if (s.do === 'select') { if (s.option != null && str(s.option)) step.option = str(s.option, 200); else errors.push(`${at}: select needs option.`); }
     if (s.do === 'navigate') { if (SAFE_URL.test(str(s.url))) step.url = str(s.url, 500); else errors.push(`${at}: navigate needs an https:// address (or a {input}).`); }
     if (s.do === 'ask') {
@@ -143,6 +144,8 @@ export function riskOf(step, bundle) {
   // The words come from the locator, the step's visible label, or (the runner looks it up) the element itself: a locator that is only an id says nothing on its own.
   const words = `${bundle?.name || ''} ${bundle?.text || ''} ${step.label || ''}`.trim();
   if (step.do === 'click' && RISKY_WORDS.test(words)) return `"${bundle?.name || bundle?.text || step.label}" sounds like it spends, sends or removes something`;
+  // Enter in a field sends what is in it (a message, a comment) unless the field only searches or filters.
+  if (step.do === 'type' && step.submit && !SEARCHY.test(words)) return `pressing Enter in "${bundle?.name || step.label || 'the field'}" may send what was typed`;
   return '';
 }
 

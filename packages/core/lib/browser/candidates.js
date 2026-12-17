@@ -21,7 +21,7 @@ function candidatesInPage(o, H) {
     if (e.tagName === 'A' && /^https?:$/.test(location.protocol)) { try { const u = new URL(e.href, location.href); href = u.origin !== location.origin ? u.href : u.pathname + u.search + u.hash; } catch { href = ''; } }
     els.push(e);
     items.push({
-      n: items.length + 1, tag: e.tagName.toLowerCase(), role: roleOf(e), name: accName(e).slice(0, 80), handle: isSecret ? '' : handle(e), landmark: landmarkOf(e),
+      n: items.length + 1, sid: e.getAttribute('data-sqiril-id') || '', tag: e.tagName.toLowerCase(), role: roleOf(e), name: accName(e).slice(0, 80), handle: isSecret ? '' : handle(e), landmark: landmarkOf(e),
       href, type: e.type || '', secret: isSecret, limit: e.tagName === 'INPUT' && e.type === 'file' ? 'file-input' : e.isContentEditable ? 'rich-editor' : '', disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', heading: /^H[1-3]$/.test(e.tagName),
     });
   }

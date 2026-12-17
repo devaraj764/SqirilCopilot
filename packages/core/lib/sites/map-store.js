@@ -103,7 +103,7 @@ export function stepView(step, n) {
   if (step.who === 'ai') text = `AI step: ${step.goal || step.why || step.do}`;
   else if (step.do === 'navigate') text = `Go to ${step.url}`;
   else if (step.do === 'click') text = `Click ${name ? q(name) : describeBundle(step.target)}`;
-  else if (step.do === 'type') text = `Type ${val(step.text)} into ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'type') text = `Type ${val(step.text)} into ${name ? q(name) : describeBundle(step.target)}${step.submit ? ' and press Enter' : ''}`;
   else if (step.do === 'select') text = `Choose ${q(step.option)} in ${name ? q(name) : describeBundle(step.target)}`;
   else if (step.do === 'wait_for') text = `Wait until ${name ? q(name) : describeBundle(step.target)} shows`;
   else if (step.do === 'ask') text = `Ask you: ${step.question}`;
