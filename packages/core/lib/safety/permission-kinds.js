@@ -11,6 +11,7 @@ export const KINDS = {
   confirm: { label: 'Other actions it asks about', hint: 'Anything else the Copilot asks you to approve while working on the site', scope: 'site' },
   'api-read': { label: 'Read from a connected service', hint: 'Read data through the service\'s API after reading web pages', scope: 'connector' },
   'api-write': { label: 'Change data in a connected service', hint: 'POST, PUT, PATCH or DELETE through the API', scope: 'connector' },
+  mcp: { label: 'Use another MCP server', hint: 'Call a tool of an MCP server you added in Settings', scope: 'connector' },
   lookup: { label: 'Look up a site\'s public API', hint: 'A few plain requests to a site and its docs', scope: 'all' },
   watch: { label: 'Watch pages', hint: 'Set up a background page watcher', scope: 'all' },
   reminder: { label: 'Set reminders', hint: 'Schedule a reminder', scope: 'all' },

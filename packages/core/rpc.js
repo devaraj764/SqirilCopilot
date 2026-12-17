@@ -13,6 +13,7 @@ import * as chatfiles from "./lib/brain/chatfiles.js";
 import * as madefiles from "./lib/brain/madefiles.js";
 import * as converter from "./lib/brain/convert.js";
 import * as connectors from "./lib/sites/connectors.js";
+import * as mcpServers from "./lib/sites/mcp-servers.js";
 import * as activity from "./lib/base/activity.js";
 import * as schedule from "./lib/sites/schedule.js";
 import * as flowrun from "./lib/sites/flowrun.js";
@@ -430,6 +431,11 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "connectors:test": async (id) => { try { return await connectors.check(String(id || "")); } catch (e) { return { ok: false, status: 0, note: String(e.message || e) }; } },
     "connectors:guide": (id) => connectors.guideFor(String(id || "")),
     "connectors:remove": (id) => connectors.remove(String(id || "")),
+    "mcpservers:list": () => mcpServers.list(),
+    "mcpservers:save": (v) => { try { return { ok: true, server: mcpServers.save(v && typeof v === "object" ? v : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:test": async (id) => { try { return { ok: true, server: await mcpServers.refresh(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:tools": (id, names) => { try { return { ok: true, server: mcpServers.setTools(String(id || ""), names) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:remove": (id) => mcpServers.remove(String(id || "")),
     "files:list": () => myfiles.list(),
     "activity:list": (n) => activity.list(Math.min(Math.max(Number(n) || 40, 1), 500)),
     "activity:clear": () => activity.clear(),

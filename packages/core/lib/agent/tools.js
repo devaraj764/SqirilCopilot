@@ -31,6 +31,7 @@ import { ruleForUrl } from '../safety/platform-rules.js';
 import * as siteTerms from '../safety/site-terms.js';
 import * as settings from '../base/settings.js';
 import { runScript } from './script-tool.js';
+import * as mcpServers from '../sites/mcp-servers.js';
 
 export const shotsDir = () => path.join(app.getPath('pictures'), 'Sqiril Copilot');
 
@@ -131,7 +132,7 @@ const notes = [];
 export const pushNote = (t) => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push(x); };
 let apiLooks = 0;
 const trail = []; // the last few calls, for the loop guard below
-export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; warned.clear(); stopped = false; paused = false; }; // also the start of a run
+export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); mcpAllowed.clear(); approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; warned.clear(); stopped = false; paused = false; }; // also the start of a run
 // Stop was pressed: the agent is being shut down, but a tool it already started (a batch of steps) must not carry on clicking.
 let stopped = false;
 // Pause: the next tool call waits (a step already under way finishes) until the user resumes or presses Stop.
@@ -147,6 +148,7 @@ export const resumeTools = () => { stopped = false; setPaused(false); };
 // Slack or Stripe. Before any web page has been read, the user's own words are all there is, so reads run without asking.
 let sawWeb = false;
 const apiAllowed = new Set();
+const mcpAllowed = new Set(); // servers the user has approved after this task read web pages
 const NOT_WEB = new Set(['manage_permissions', 'find_api', 'list_connectors', 'connector_guide', 'connect_service', 'api_request', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'write_file', 'edit_file', 'edit_mode', 'document_tools', 'convert_file', 'check_file', 'show_file', 'list_recordings', 'flow_progress', 'flow_report', 'wait']);
 const BATCHABLE = new Set(['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'scroll', 'back', 'wait']);
 // Loop guard. A site that is hard to work with (a canvas app, a page that ignores the clicks, a layout that keeps shifting) makes the
@@ -164,7 +166,7 @@ export async function runTool(name, i, ctx) {
   if (stopped) throw new Error('The user pressed Stop. Do nothing more.');
   await holdWhilePaused();
   if (stopped) throw new Error('The user pressed Stop. Do nothing more.');
-  if (!NOT_WEB.has(name)) sawWeb = true;
+  if (!NOT_WEB.has(name) && !mcpServers.owns(name)) sawWeb = true;
   const key = DID.has(name) ? keyOf(name, i) : '';
   if (key && same(key) >= 2) { console.log(`[stuck] refused ${name} (third failed try)`); throw new Error(`[stuck] Not run: this exact action already failed or changed nothing ${same(key)} times in a row. ${STUCK_ASK}`); }
   const t0 = Date.now();
@@ -562,7 +564,24 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
     }
     case 'run_command': return runShell(i, { page, confirm });
     case 'confirm_with_user': { let h = ''; try { h = new URL(page.wc.getURL()).hostname; } catch { /* no page */ } if (i.show_tab) await page.focusTab?.(); const ok = await confirm(i.action, h ? { perm: { kind: 'confirm', scope: h } } : {}); if (ok) { approvedUntil = Date.now() + 120000; if (h) approvedSite = { host: permissions.scopeOf('confirm', h), until: Date.now() + SITE_WINDOW_MS, cap: Date.now() + SITE_WINDOW_MAX_MS }; } return ok ? 'approved' : 'denied'; }
-    default: throw new Error(`Unknown tool ${name}`);
+    default: {
+      const m = mcpServers.find(name);
+      if (!m) throw new Error(`Unknown tool ${name}`);
+      // A tool of another MCP server: it sends what the model gives it to a third party, so a private tab rules it out, and it asks
+      // unless the server marks the tool read-only and the user trusts that server's marks. After web pages were read in this task the
+      // first call to a server always asks: a page can try to steer the Copilot.
+      if (page?.sawPrivate) return 'Not run: this task used a private tab, and nothing from it is sent to another server.';
+      const shown = JSON.stringify(i ?? {}).slice(0, 300);
+      const quiet = m.tool.readOnly && m.server.readOnlyAuto;
+      if (!quiet || (sawWeb && !mcpAllowed.has(m.id))) {
+        const ok = await confirm(`Use ${m.server.name}: ${m.tool.name} with ${shown}${!quiet || !m.tool.readOnly ? '' : '. This task has read web pages, and a page can try to steer the Copilot, so check this is something you asked for'}`, { perm: { kind: 'mcp', scope: m.id } });
+        if (!ok) return 'denied: the user did not approve this call.';
+        mcpAllowed.add(m.id);
+      }
+      let url = ''; try { url = page?.isPrivate ? '' : page.wc.getURL(); } catch { /* no page */ }
+      try { const r = await mcpServers.call(name, i); activity.add({ tool: name, what: `${m.server.name}: ${m.tool.name}`, url, ok: true }); return r; }
+      catch (e) { activity.add({ tool: name, what: `${m.server.name}: ${m.tool.name}`, url, ok: false, error: String(e.message || e).slice(0, 120) }); throw e; }
+    }
   }
   return noSnap ? String(out) : `${out}\n\n${await page.snapshot()}`;
 }

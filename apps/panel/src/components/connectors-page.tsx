@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import type { Connector } from "@/env"
 import { BRAND_COLORS, faviconUrl, siteOf } from "@/lib/brand-icons"
+import { McpServersSection } from "@/components/mcp-servers-section"
 
 /** The service's favicon, loaded from the web by its site; a coloured letter if that fails; a key for custom APIs. */
 function Logo({ c }: { c: Connector }) {
@@ -144,6 +145,7 @@ export function ConnectorsPage() {
         </div>
         {needle && !off.length && !on.length && <p className="text-xs text-muted-foreground">No service matches “{q}”. Add it with the card above.</p>}
       </section>
+      <McpServersSection />
       <section className="grid gap-3">
         <h2 className="text-sm font-medium">How your keys are handled</h2>
         <div className="grid gap-3 md:grid-cols-3">
