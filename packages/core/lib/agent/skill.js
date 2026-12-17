@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { resolveCommand, envFor } from '../base/bin.js';
+import { lockFile } from '../base/private-file.js';
 
 export const SKILL = `---
 name: sqiril-browser
@@ -125,6 +126,7 @@ export async function installMcp(id, { url, token }) {
     let t = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     t = t.replace(CODEX_RE, '\n').replace(/\s*$/, '\n') + codexBlock({ url, token });
     fs.writeFileSync(f, t, { mode: 0o600 });
+    lockFile(f); // the mode above only applies to a new file; an existing config keeps its old permissions, and it now holds the secret
   } else {
     const f = OC_FILE();
     let j = {};
@@ -132,6 +134,7 @@ export async function installMcp(id, { url, token }) {
     j.mcp = { ...(j.mcp || {}), sqiril: { type: 'remote', url, headers: { Authorization: `Bearer ${token}` }, enabled: true } };
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify(j, null, 2), { mode: 0o600 });
+    lockFile(f);
   }
   return installSkill(id);
 }

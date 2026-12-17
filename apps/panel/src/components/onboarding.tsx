@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Copy, ExternalLink, FolderOpen, Globe, HardDrive, Loader2, ShieldCheck, Sparkles } from "lucide-react"
 import { Logo, Wordmark } from "@/components/logo"
 import { Badge } from "@/components/ui/badge"
@@ -119,10 +119,47 @@ function ChromeStep({ index, connected }: { index: number; connected: boolean })
   )
 }
 
-function AgentStep({ onReady }: { onReady: (ok: boolean) => void }) {
+// The coding agents Sqiril can register itself with (the same four as Connect agents): found on this computer -> added automatically.
+const AUTO_AGENTS: { id: Provider; name: string }[] = [
+  { id: "claude-code", name: "Claude Code" }, { id: "codex", name: "Codex" }, { id: "antigravity", name: "Antigravity" }, { id: "opencode", name: "OpenCode" },
+]
+type McpRow = { id: Provider; name: string; state: "adding" | "added" | "failed"; msg?: string }
+
+/** Adds Sqiril's browser tools to every coding agent found on this computer, once, while the person sets up. Lives in Onboarding so
+ *  going Back and Next does not run it again. Turning it off removes what it added. */
+function useAutoMcp() {
+  const [on, setOn] = useState(true)
+  const [rows, setRows] = useState<McpRow[]>([])
+  const started = useRef(false)
+  const start = useCallback((found: Record<Provider, string | null>) => {
+    if (started.current) return
+    const todo = AUTO_AGENTS.filter((a) => found[a.id])
+    if (!todo.length) return
+    started.current = true
+    setRows(todo.map((a) => ({ ...a, state: "adding" as const })))
+    void (async () => {
+      for (const a of todo) {
+        const r = await window.sqiril.mcpInstall(a.id).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e) }))
+        setRows((rs) => rs.map((x) => (x.id === a.id ? { ...x, state: r.ok ? "added" : "failed", msg: r.ok ? undefined : r.error } : x)))
+      }
+    })()
+  }, [])
+  const toggle = async (v: boolean, found: Record<Provider, string | null> | null) => {
+    setOn(v)
+    if (v) { if (found) start(found); return }
+    const added = rows.filter((r) => r.state === "added")
+    started.current = false; setRows([])
+    for (const a of added) await window.sqiril.mcpRemove(a.id).catch(() => {})
+  }
+  return { on, rows, start, toggle, linked: rows.filter((r) => r.state === "added").map((r) => r.name) }
+}
+type AutoMcp = ReturnType<typeof useAutoMcp>
+
+function AgentStep({ onReady, auto }: { onReady: (ok: boolean) => void; auto: AutoMcp }) {
   const [s, setS] = useState<PublicSettings | null>(null)
   const [found, setFound] = useState<Record<Provider, string | null> | null>(null)
   useEffect(() => { window.sqiril.getSettings().then(setS).catch(() => {}); window.sqiril.detectAgents().then(setFound).catch(() => {}) }, [])
+  useEffect(() => { if (found && auto.on) auto.start(found) }, [found, auto])
   const pick = async (id: Provider) => { const r = await window.sqiril.setSettings({ provider: id }); if (r.ok && r.settings) setS(r.settings) }
   const cur = PROVIDERS.find((p) => p.id === s?.provider)
   const ok = !!(s && (s.provider === "api" ? s.apiKeySet || isLocalUrl(s.apiUrl) : found?.[s.provider]))
@@ -148,6 +185,30 @@ function AgentStep({ onReady }: { onReady: (ok: boolean) => void }) {
           )
         })}
       </div>
+      {found && AUTO_AGENTS.some((a) => found[a.id]) && (
+        <div className="grid gap-2.5 rounded-xl border p-3">
+          <label className="flex items-start gap-3">
+            <span className="grid flex-1 gap-0.5">
+              <span className="text-sm font-medium">Let my coding agents use Sqiril too</span>
+              <span className="text-xs text-muted-foreground">Adds Sqiril's browser tools to the agents found on this computer, so they can open pages, click and test a web app in your Chrome. Sending, buying and deleting still wait for your yes. Restart an agent that is already running. Turn this off to take it back.</span>
+            </span>
+            <Switch aria-label="Add Sqiril to my coding agents" checked={auto.on} onCheckedChange={(v) => void auto.toggle(v, found)} />
+          </label>
+          {auto.rows.length > 0 && (
+            <ul className="grid gap-1.5" aria-label="Coding agents">
+              {auto.rows.map((r) => (
+                <li key={r.id} className="flex items-center gap-2 text-xs">
+                  {r.state === "adding" ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : r.state === "added" ? <CircleCheck className="size-3.5 text-emerald-500" /> : <span className="size-3.5 rounded-full border-2 border-destructive/60" />}
+                  <span className="font-medium">{r.name}</span>
+                  <span className={cn("min-w-0 flex-1 truncate", r.state === "failed" ? "text-destructive" : "text-muted-foreground")} title={r.msg}>
+                    {r.state === "adding" ? "Adding…" : r.state === "added" ? "Added" : `Could not add: ${r.msg || "unknown error"}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {s && cur?.id === "api" && <ModelApiCard s={s} mode={isLocalUrl(s.apiUrl) ? "local" : "hosted"} onSaved={setS} />}
       {cur && cur.id !== "api" && found && !found[cur.id] && (
         <div className="grid gap-2 rounded-xl bg-muted p-3">
@@ -159,7 +220,7 @@ function AgentStep({ onReady }: { onReady: (ok: boolean) => void }) {
   )
 }
 
-function Ready({ chrome, agent }: { chrome: boolean; agent: boolean }) {
+function Ready({ chrome, agent, linked }: { chrome: boolean; agent: boolean; linked: string[] }) {
   const desktop = "__TAURI_INTERNALS__" in window
   const [login, setLogin] = useState<boolean | null>(null)
   useEffect(() => { if (desktop) import("@/lib/desktop").then((d) => d.autostart.get()).then(setLogin).catch(() => {}) }, [desktop])
@@ -168,6 +229,7 @@ function Ready({ chrome, agent }: { chrome: boolean; agent: boolean }) {
     ["Sqiril Copilot is running", true, ""],
     ["Chrome is connected", chrome, "Do it later from Overview"],
     ["Coding agent chosen", agent, "Pick one in Models & agents"],
+    ...(linked.length ? [[`Sqiril added to ${linked.join(", ")}`, true, ""] as [string, boolean, string]] : []),
   ]
   return (
     <div className="grid gap-5">
@@ -208,6 +270,7 @@ const FIRST_CHROME = 1, LAST_CHROME = 5, AGENT = 6, READY = 7
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [p, setP] = useState(0)
   const [agentOk, setAgentOk] = useState(false)
+  const auto = useAutoMcp()
   const { ext } = useConnected()
   const was = useRef(ext)
   // Moves on by itself when Chrome connects while a Chrome page is showing (not when it was already connected).
@@ -259,8 +322,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <div className="rise flex min-h-0 flex-1 flex-col overflow-auto px-8 py-8" key={p}>
             {p === 0 && <div className="my-auto"><Welcome /></div>}
             {p >= FIRST_CHROME && p <= LAST_CHROME && <ChromeStep index={p - FIRST_CHROME} connected={ext} />}
-            {p === AGENT && <AgentStep onReady={setAgentOk} />}
-            {p === READY && <div className="my-auto"><Ready chrome={ext} agent={agentOk} /></div>}
+            {p === AGENT && <AgentStep onReady={setAgentOk} auto={auto} />}
+            {p === READY && <div className="my-auto"><Ready chrome={ext} agent={agentOk} linked={auto.linked} /></div>}
           </div>
           <footer className="flex items-center gap-2 border-t bg-muted/30 px-8 py-4">
             {p > 0 && <Button variant="ghost" onClick={() => setP(p - 1)}><ArrowLeft />Back</Button>}
