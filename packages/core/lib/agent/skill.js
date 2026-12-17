@@ -55,6 +55,7 @@ to the live address from site.json; tests themselves are not published. The user
 - Tests: \`test_draft\` (turns what you just did into test markdown), \`test_save\`, \`test_run\` (no AI; PASS/FAIL per step),
   \`test_list\`, \`test_show\`, \`flow_save\`, \`flow_from_test\`, \`project_check\`, \`site_publish\`.
 - If a \`<site_knowledge>\` block appears in a snapshot, run the flow it lists with \`run_flow\` (its name and inputs): plain steps run at once, and it says where to carry on when a step needs a decision. Use \`read_flow\` when \`run_flow\` cannot run it.
+- \`map_list\`, \`map_run\`, \`map_explore\`: saved site maps. For a task that repeats on a site, \`map_list\` first; \`map_run\` does the whole task by code and says where it stopped and what to do (ask for an input, do one step yourself with the tool it names, then \`map_run\` again with \`from\`). \`map_explore\` does a task once and writes it down; it costs one AI call per step.
 - \`ask_user_to_record\`: when you cannot work out a widget, ask the user to do it once.
 
 ## Writing a test
