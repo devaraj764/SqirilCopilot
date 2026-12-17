@@ -68,6 +68,19 @@ export function restoreMap({ dir, host, name }) {
   const prev = readJson(f, null); if (!prev) throw new Error('There is nothing to undo for this map.');
   writeJson(mapFile(dir, host, name), prev); fs.rmSync(f, { force: true });
 }
+/**
+ * A repaired map (what was done by hand after the map stopped, written as steps). A person's map only gets a suggestion to accept; a map Sqiril made is replaced, with the one
+ * before it kept for undo, and it counts as unproven again (the next run decides). Returns 'suggested' or 'replaced'.
+ */
+export function replaceSteps({ dir, host, name, map, changes, at = new Date().toISOString() }) {
+  const stored = loadMap({ dir, host, name }); if (!stored) throw new Error(`There is no map "${name}" for ${host}.`);
+  const v = validateMap(map); if (!v.ok) throw new Error(`The repaired map is not valid: ${v.errors[0]}`);
+  if (stored.source === 'user') { writeJson(sugFile(dir, host, name), { at, note: 'The map stopped, and the task was finished by hand: here is the map with those steps', changes, map: v.map }); return 'suggested'; }
+  writeJson(path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`), stored);
+  writeJson(mapFile(dir, host, name), { ...v.map, source: 'generated', history: [...(stored.history || []), ...changes.map((c) => ({ at, ...c }))].slice(-MAX_HISTORY) });
+  const st = loadStats({ dir, host, name }); st.failStreak = 0; st.lastChange = st.runs; writeJson(healthFile(dir, host, name), st);
+  return 'replaced';
+}
 export const canUndo = ({ dir, host, name }) => fs.existsSync(path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`));
 
 // ------------------------------------------------------------------ what a person sees
@@ -113,7 +126,7 @@ export function stepView(step, n) {
   return { n, id: step.id, text, who: step.who || 'code', risk: step.risk || '', optional: !!step.optional, expect: EXPECT_WORDS(step.expect), how: step.target ? describeBundle(step.target) : '', backups: (step.alternates || []).length };
 }
 const KIND_WORDS = { repair: 'was repaired', 'repair-kept-as-alternate': 'got a backup way to find it', 'promoted-alternate': 'switched to a backup that kept working' };
-const changeView = (c) => ({ step: c.step, text: `${c.step} ${KIND_WORDS[c.kind] || c.kind}: now found by ${describeBundle(c.to)}${c.from ? `; before: ${describeBundle(c.from)}` : ''}` });
+const changeView = (c) => c.kind === 'replaced-by-hand' ? { step: c.step, text: `${c.step} was replaced by ${c.n || 1} step${c.n > 1 ? 's' : ''} done by hand after the map stopped there` } : ({ step: c.step, text: `${c.step} ${KIND_WORDS[c.kind] || c.kind}: now found by ${describeBundle(c.to)}${c.from ? `; before: ${describeBundle(c.from)}` : ''}` });
 /** A saved map as the panel shows it: readable steps, inputs, health, what Sqiril changed, and a waiting suggestion. Null when there is no such map. */
 export function viewMap({ dir, host, name }) {
   const m = loadMap({ dir, host, name }); if (!m) return null;

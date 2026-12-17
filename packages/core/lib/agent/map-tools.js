@@ -9,7 +9,7 @@
 import { defang } from '../safety/action-guard.js';
 import * as settings from '../base/settings.js';
 import { askJson } from './llm.js';
-import { runAndLearn, listMaps, loadMap, loadStats, getSuggestion, healthOf, saveMap } from '../sites/map-store.js';
+import { runAndLearn, listMaps, loadMap, loadStats, getSuggestion, healthOf, saveMap, blame } from '../sites/map-store.js';
 import * as siteKnowledge from '../sites/site-packs.js';
 import { explore } from '../sites/map-explorer.js';
 import { validateMap } from '../sites/site-map.js';
@@ -160,6 +160,7 @@ export async function runMapTool(name, i, ctx) {
     const ok = await confirm(`Run the saved map "${map}" on ${host}? ${stored.steps.length} steps run by themselves; anything that pays, sends, posts or deletes asks you first.`, { perm: { kind: 'map', scope: host } });
     if (!ok) return 'The user declined, so the map was not run.';
     const r = await runAndLearn({ host, name: map, wc, env: { ...baseEnv, ai: repairAi(wc) }, inputs: given, from });
+    try { page.learnMapRun?.({ host, name: map, status: r.report?.status || r.status, fault: r.report ? blame(r.report) === true : false, stopIndex: r.report?.resume?.from, from }); } catch { /* the record is a bonus */ }
     return wrap(describeRun(map, r));
   }
 

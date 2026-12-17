@@ -100,7 +100,8 @@ test("learning off, or a task that did something a map cannot repeat, records no
   t.learnOn = true; t.learnTool("click"); t.learnTool("snapshot"); assert.equal(t.learnOk, true)
   t.learnTool("click_at"); assert.equal(t.learnOk, false, "a coordinate click cannot be a map step")
   t.startRun(); assert.equal(t.learnOk, true, "a new task starts clean"); t.learnTool("upload_file"); assert.equal(t.learnOk, false)
-  t.startRun(); t.learnTool("map_run"); assert.equal(t.learnOk, false, "a task done by a map is already a map")
+  t.startRun(); t.learnTool("map_run"); t.learnTool("map_list"); assert.equal(t.learnOk, true, "a map run is allowed: learn.js builds no new map from such a task but repairs the one that stopped")
+  t.learnTool("map_explore"); assert.equal(t.learnOk, false, "exploring writes its own map")
 })
 
 test("the map travels with the suggestion: shown with it, saved next to the guide when it is added, never over a map of the same name, and a draft without one still works", async () => {

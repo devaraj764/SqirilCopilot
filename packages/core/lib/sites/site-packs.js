@@ -611,6 +611,13 @@ export function forUrl(url) {
   return { ...all[0], owner, name: all.map((p) => p.name).join(' + '), guide, flows: [], shortcuts, guides };
 }
 
+/** One operation of the guide for this page, in the form a draft is written in ({ name, inputs, steps... }), or null. */
+export function operationInput(url, id) {
+  const p = forUrl(url); if (!p) return null;
+  const op = guideModel(p).guide.operations.find((o) => o.id === id);
+  return op ? opToInput(op) : null;
+}
+
 /** The guides of the packs that match a page, read into one: { guide, free } where `free` is the text of a guide that is not in the format (still shown as written). */
 function guideModel(p) {
   const parsed = (p.guides || []).map((g) => ({ guide: parseGuide(forOs(g.text)), pack: g.pack, owner: g.owner }));

@@ -15,8 +15,8 @@ export const MAP_MAX_STEPS = 40;
 
 const riskFor = (words) => !RISKY_WORDS.test(words) ? undefined : /\b(delete|remove|unsubscribe)\b/i.test(words) ? 'deletes' : /\b(buy|pay|purchase|place order|order now|checkout|confirm payment|transfer|subscribe)\b/i.test(words) ? 'buys' : /\b(post|publish)\b/i.test(words) ? 'posts' : /\bsend\b/i.test(words) ? 'sends' : 'changes';
 
-/** Returns { ok: true, map } or { ok: false, why }. */
-export function mapFromRun({ host, operation, learn }) {
+/** The steps for what was recorded: { ok: true, steps, used } or { ok: false, why }. `prefix` names the step ids (s1, s2... or fix1, fix2... for a repair). */
+function stepsFromRun({ host, operation, learn, prefix = 's' }) {
   if (!Array.isArray(learn) || !learn.length) return { ok: false, why: 'nothing was recorded' };
   if (learn.length > MAP_MAX_STEPS) return { ok: false, why: `it took more than ${MAP_MAX_STEPS} actions` };
   const h = String(host || '').replace(/^www\./, '');
@@ -36,7 +36,7 @@ export function mapFromRun({ host, operation, learn }) {
   const steps = [], used = new Set();
   let last = '';
   for (let i = 0; i < learn.length; i++) {
-    const r = learn[i], next = learn[i + 1], id = `s${steps.length + 1}`;
+    const r = learn[i], next = learn[i + 1], id = `${prefix}${steps.length + 1}`;
     if (r.do === 'goto') {
       const u = pathOf(r.url);
       if (!u) return { ok: false, why: 'it used an address that is not a web page' };
@@ -64,10 +64,39 @@ export function mapFromRun({ host, operation, learn }) {
     steps.push(step); last = '';
   }
   if (!steps.some((s) => s.do !== 'navigate')) return { ok: false, why: 'there was nothing to click or type' };
+  return { ok: true, steps, used, host: h };
+}
 
+const askOf = (operation, name) => { const note = (operation.inputs || []).find((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') === name)?.note; return note ? `${String(note).replace(/[?.]$/, '')}?` : `What is the ${name.replace(/_/g, ' ')}?`; };
+
+/** Returns { ok: true, map } or { ok: false, why }. */
+export function mapFromRun({ host, operation, learn }) {
+  const r = stepsFromRun({ host, operation, learn });
+  if (!r.ok) return r;
   const inputs = {};
-  for (const name of used) { const note = (operation.inputs || []).find((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') === name)?.note; inputs[name] = { ask: note ? `${String(note).replace(/[?.]$/, '')}?` : `What is the ${name.replace(/_/g, ' ')}?`, required: true }; }
-  const v = validateMap({ version: 1, name: slug(operation.name), host: h, goal: operation.name, inputs, steps });
+  for (const name of r.used) inputs[name] = { ask: askOf(operation, name), required: true };
+  const v = validateMap({ version: 1, name: slug(operation.name), host: r.host, goal: operation.name, inputs, steps: r.steps });
   if (!v.ok) return { ok: false, why: v.errors[0] };
   return { ok: true, map: v.map };
+}
+
+/**
+ * A saved map stopped at step `stopIndex` (its own fault) and the task was finished by hand. The by-hand steps replace the step it stopped at: if the Copilot then ran the
+ * map again from step `nextFrom`, the steps from there on stay; if it did not, the by-hand steps are the end of the map. Same rules as a new map (every typed value an input
+ * the map already has, every click named in the operation, one site), so a repair never keeps what a person typed. { ok: true, map, changes } or { ok: false, why }.
+ */
+export function repairMapFromRun({ map, stopIndex, nextFrom = null, operation, learn, host }) {
+  if (!map || !Array.isArray(map.steps) || !Number.isInteger(stopIndex) || stopIndex < 0 || stopIndex >= map.steps.length) return { ok: false, why: 'it is not known where the map stopped' };
+  if (nextFrom != null && (!Number.isInteger(nextFrom) || nextFrom <= stopIndex || nextFrom > map.steps.length)) return { ok: false, why: 'the map was started again from somewhere the repair cannot place' };
+  const r = stepsFromRun({ host: host || map.host, operation, learn, prefix: 'fix' });
+  if (!r.ok) return r;
+  const have = new Set(Object.keys(map.inputs || {}));
+  const missing = [...r.used].find((n) => !have.has(n));
+  if (missing) return { ok: false, why: `the by-hand steps use {${missing}}, which the map does not ask for` };
+  const old = map.steps[stopIndex];
+  const steps = [...map.steps.slice(0, stopIndex), ...r.steps, ...(nextFrom != null ? map.steps.slice(nextFrom) : [])];
+  const v = validateMap({ ...map, steps });
+  if (!v.ok) return { ok: false, why: v.errors[0] };
+  const to = r.steps.find((x) => x.target)?.target;
+  return { ok: true, map: v.map, changes: [{ step: old.id, kind: 'replaced-by-hand', n: r.steps.length, ...(old.target ? { from: old.target } : {}), ...(to ? { to } : {}) }] };
 }

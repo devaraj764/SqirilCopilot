@@ -11,7 +11,7 @@ import { candidatesScript, bundlesFor } from './candidates.js';
 // and looks and questions that change nothing. Anything else (a coordinate click, a key press, an upload, a script, a command, another tab, the API, a map run) means
 // the task cannot be written down as a map from what happened, so none is offered.
 const bareUrl = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
-const LEARN_OK_TOOLS = new Set(['navigate', 'click', 'type', 'select_option', 'fill_form', 'do_steps', 'snapshot', 'screenshot', 'read_sheet', 'copy_selection', 'read_elements', 'page_map', 'read_network', 'wait', 'scroll', 'read_guide', 'read_tabs', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'find_api', 'list_connectors', 'connector_guide', 'flow_progress', 'manage_permissions', 'map_list']);
+const LEARN_OK_TOOLS = new Set(['navigate', 'click', 'type', 'select_option', 'fill_form', 'do_steps', 'snapshot', 'screenshot', 'read_sheet', 'copy_selection', 'read_elements', 'page_map', 'read_network', 'wait', 'scroll', 'read_guide', 'read_tabs', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'find_api', 'list_connectors', 'connector_guide', 'flow_progress', 'manage_permissions', 'map_list', 'map_run']); // map_run is fine: what a map ran is not recorded here, so learn.js builds no new map from such a task, but repairs the one that stopped
 
 // Runs inside the page or one of its frames (it is turned into source text, so it must not use anything from this file).
 // Numbers the interactive elements from `start`, notes their state, and reads the text around the current view.
@@ -226,6 +226,7 @@ export class PageTools {
   rec = []; // what an agent did, as test steps (for test_draft)
   learn = []; // what the Copilot did this task with the real identifiers of each element, so a map can be made from it: [{ do, url, title, bundles, label, ... }]
   learnOk = true; // false once the task did something a map cannot repeat
+  mapRuns = []; // each map_run this task: { host, name, status, fault, stopIndex, from, at } with `at` = how many steps had been recorded by hand when it ended
   learnOn = false; // set per task by the runner (the "learn from chats" setting); off, nothing here costs anything
   record(step) { this.rec.push(step); if (this.rec.length > 200) this.rec.shift(); }
 
@@ -239,7 +240,7 @@ export class PageTools {
     this.siteSeen = new Map(); // site knowledge block -> when it was last shown to the AI (sent again after 10 minutes, for agents that connect without a new task)
   }
 
-  startRun() { this.learn = []; this.learnOk = true; this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
+  startRun() { this.learn = []; this.mapRuns = []; this.learnOk = true; this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
   get isPrivate() { return !!this.browser.isPrivate?.(); }
 
   hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
@@ -266,6 +267,7 @@ export class PageTools {
     if (this.learn.length >= 60) { this.learnOk = false; return; }
     this.learn.push({ ...rec, ...extra });
   }
+  learnMapRun(ev) { if (this.learnOn && this.mapRuns.length < 10) this.mapRuns.push({ ...ev, at: this.learn.length }); }
   learnTool(name) { if (this.learnOn && this.learnOk && !LEARN_OK_TOOLS.has(name)) this.learnOk = false; }
 
   note(step, url = this.wc.getURL()) {

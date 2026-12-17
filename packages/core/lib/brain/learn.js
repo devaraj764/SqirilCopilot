@@ -10,9 +10,10 @@ import { askJson } from '../agent/llm.js';
 import { getDb } from '../base/db.js';
 import * as kb from './knowledge.js';
 import * as mem from './memory.js';
-import { addTip, hostKey, learnShortcuts, proposeOperation } from '../sites/site-packs.js';
+import { addTip, hostKey, learnShortcuts, proposeOperation, operationInput } from '../sites/site-packs.js';
 import { defang } from '../safety/action-guard.js';
-import { mapFromRun } from '../sites/map-from-run.js';
+import { mapFromRun, repairMapFromRun } from '../sites/map-from-run.js';
+import * as mapStore from '../sites/map-store.js';
 
 const SECRET = /(\b(?:\d[ -]?){13,19}\b|sk-[a-z0-9_-]{16,}|password|passcode|\bpin\b|api[ _-]?key|secret|token|cvv|ssn|social security)/i;
 const SKIP_PAGES = /(duckduckgo\.com|google\.[a-z.]+\/search|bing\.com\/search|login|signin|sign-in|account|checkout|payment|bank|password)/i;
@@ -151,7 +152,36 @@ Reply with ONLY JSON: {"tips":[{"site":"hostname","text":"..."}]}`, { provider: 
  * are page-derived data: defanged, never instructions, and the draft is checked like any saved operation. Returns { name, host } or null.
  * `ask` is for tests.
  */
-export async function learnOperations({ goal, trace, settings, ask = askJson, learn = [], learnOk = false }) {
+/**
+ * A saved map stopped (its own fault: an element gone, an expectation missed) and the Copilot finished the task by hand: write what it did by hand into the map, in place of the
+ * step it stopped at, so the next run is fast again. A person's map only gets a suggestion; one Sqiril made is replaced (the old one is kept for undo) and counts as unproven
+ * until it runs. Nothing changes when the task did anything a map cannot repeat, when the by-hand steps cannot be written down safely, or when the operation is not in the guide.
+ * Returns [{ name, host, how: 'replaced' | 'suggested' }] for the maps it repaired.
+ */
+export function repairMaps({ page, settings }) {
+  const out = [];
+  if (!settings || settings.learnFromChats === false || !page || page.sawPrivate || !page.learnOk) return out;
+  const runs = page.mapRuns || [];
+  for (let k = 0; k < runs.length; k++) {
+    const ev = runs[k];
+    if (ev.status !== 'stopped' || !ev.fault || !Number.isInteger(ev.stopIndex)) continue;
+    if (runs.slice(0, k).some((e) => e.name === ev.name && e.host === ev.host && e.status === 'stopped' && e.fault)) continue; // one repair per map and task
+    const next = runs.slice(k + 1).find((e) => e.name === ev.name && e.host === ev.host);
+    const learn = page.learn.slice(ev.at, next ? next.at : undefined);
+    if (!learn.length) continue; // nothing was done by hand in its place
+    try {
+      const stored = mapStore.loadMap({ host: ev.host, name: ev.name });
+      const operation = operationInput(`https://${ev.host}/`, ev.name);
+      if (!stored || !operation) continue;
+      const r = repairMapFromRun({ map: stored, stopIndex: ev.stopIndex, nextFrom: next ? next.from : null, operation, learn, host: ev.host });
+      if (!r.ok) { dbg(`[map repair] ${ev.name}: ${r.why}`); continue; }
+      out.push({ name: ev.name, host: ev.host, how: mapStore.replaceSteps({ host: ev.host, name: ev.name, map: r.map, changes: r.changes }) });
+    } catch (e) { dbg(`[map repair] ${ev.name}: ${e.message}`); }
+  }
+  return out;
+}
+
+export async function learnOperations({ goal, trace, settings, ask = askJson, learn = [], learnOk = false, ranMap = false }) {
   if (!Array.isArray(trace) || trace.length < 3) return null;
   const count = new Map(); for (const t of trace) count.set(t.host, (count.get(t.host) || 0) + 1);
   const [host, n] = [...count.entries()].sort((a, b) => b[1] - a[1])[0] || [];
@@ -177,7 +207,7 @@ Reply with ONLY JSON: {"operation": null} or {"operation": {"name": "", "use_whe
   const op = out?.operation;
   if (!op || typeof op !== 'object' || SECRET.test(JSON.stringify(op))) return null;
   // The same run, written as a map, when everything it did can be repeated by code (page-tools.js says so) and every typed value has an input. Otherwise the suggestion stands without one.
-  const built = learnOk && learn.length ? mapFromRun({ host, operation: op, learn }) : { ok: false, why: 'the task did something a map cannot repeat' };
+  const built = ranMap ? { ok: false, why: 'a saved map did part of this task, so not all of it was seen' } : learnOk && learn.length ? mapFromRun({ host, operation: op, learn }) : { ok: false, why: 'the task did something a map cannot repeat' };
   const r = proposeOperation(`https://${host}/`, goal, op, built.ok ? { map: built.map } : {});
   return r.ok ? { name: r.name, host: r.host, map: built.ok, mapWhy: built.ok ? '' : built.why } : null;
 }
@@ -296,8 +326,9 @@ export async function afterRun({ goal, history, ok, page, settings, emit, stoppe
       if (ok && !page.sawPrivate) {
         const sites = await learnSites({ goal, trace: page.trace, settings }).catch(() => []);
         if (sites.length) note(`Learned how ${sites.join(', ')} works`);
-        const op = await learnOperations({ goal, trace: page.trace, settings, learn: page.learn, learnOk: page.learnOk }).catch(() => null);
+        const op = await learnOperations({ goal, trace: page.trace, settings, learn: page.learn, learnOk: page.learnOk, ranMap: (page.mapRuns || []).length > 0 }).catch(() => null);
         if (op) note(`Suggested a way to do "${op.name}" on ${op.host}${op.map ? ', with a map that does it faster' : ''}: add it in Site packs if it looks right`);
+        for (const m of repairMaps({ page, settings })) note(m.how === 'suggested' ? `The map "${m.name}" on ${m.host} stopped and you finished by hand: a fixed map is waiting in Site packs → Maps for you to accept` : `The map "${m.name}" on ${m.host} stopped and you finished by hand: it was fixed with those steps (the old one is kept, Undo is in Site packs → Maps), and the next run will check it`);
         for (const host of runHosts(page)) {
           const sc = learnShortcuts({ host, goal, urls: page.urls || [], ok: true });
           if (sc.added.length) note(`Learned a shortcut for ${host}: ${sc.added[0]}${sc.added.length > 1 ? ` (+${sc.added.length - 1})` : ''}`);
