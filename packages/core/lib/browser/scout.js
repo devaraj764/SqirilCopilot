@@ -2,38 +2,13 @@
 // the tables, the forms and their fields (each with a handle), and the search box. The model then picks from this short map instead of guessing selectors.
 // The script below is fixed text, runs in the page and only reads. A password or card field is listed as "(hidden)" and its value is never read.
 import { defang } from '../safety/action-guard.js';
+import { helpersSource } from './dom-helpers.js';
 
 const MAX_LISTS = 4, MAX_FORMS = 3, MAX_FIELDS = 12;
 
 // Runs inside the page (it is turned into source text, so it must not use anything from this file).
-function scoutInPage(o) {
-  const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const SECRET = /pass(word|wd)|card ?(number|no|num)|cardnumber|cc-?num|\bcvv|\bcvc|\bcsc\b|security code|expir/i;
-  const visible = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) return false;
-    const s = getComputedStyle(el);
-    return s.visibility !== 'hidden' && s.display !== 'none';
-  };
-  const secret = (el) => {
-    if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) return false;
-    const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
-    return el.type === 'password' || /\b(current|new)-password\b|\bcc-/.test(ac) || SECRET.test((el.name || '') + ' ' + (el.id || ''));
-  };
-  const esc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/[^\w-]/g, '\\$&'));
-  const count = (sel) => { try { return document.querySelectorAll(sel).length; } catch { return 0; } };
-  // The steadiest handle an element has, in order: a test id, an id, a name, an aria-label; only if it finds exactly this element.
-  const handle = (el) => {
-    const tries = [];
-    for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa']) if (el.getAttribute(a)) tries.push(`[${a}="${el.getAttribute(a).replace(/["\\]/g, '')}"]`);
-    if (el.id && !/\d{4,}|^[:_]|[a-f0-9]{8,}/i.test(el.id)) tries.push('#' + esc(el.id));
-    if (el.getAttribute('name')) tries.push(`${el.tagName.toLowerCase()}[name="${el.getAttribute('name').replace(/["\\]/g, '')}"]`);
-    if (el.getAttribute('aria-label')) tries.push(`${el.tagName.toLowerCase()}[aria-label="${el.getAttribute('aria-label').replace(/["\\]/g, '')}"]`);
-    for (const t of tries) if (count(t) === 1 && document.querySelector(t) === el) return t;
-    return '';
-  };
-  const nameOf = (e) => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder || e.name || e.title || '').slice(0, 60);
-
+function scoutInPage(o, H) {
+  const { clean, secret, visible, esc, count, handle, nameOf } = H; // shared with the other page scripts: see dom-helpers.js
   // Repeated items: an element whose children are many and alike (same tag, same class list), most of them with text. Class names that look generated are not used.
   const steadyClass = (c) => c && c.length < 40 && !/\d{3,}|^[a-z]{1,2}-?[A-Za-z0-9_]{5,}$|^css-|^_|[A-Za-z0-9]{12,}/.test(c);
   const lists = [];
@@ -95,7 +70,7 @@ function scoutInPage(o) {
   };
 }
 
-export const scoutScript = (o = {}) => `(${scoutInPage.toString()})(${JSON.stringify({ maxLists: MAX_LISTS, maxForms: MAX_FORMS, maxFields: MAX_FIELDS, ...o })})`;
+export const scoutScript = (o = {}) => `(${scoutInPage.toString()})(${JSON.stringify({ maxLists: MAX_LISTS, maxForms: MAX_FORMS, maxFields: MAX_FIELDS, ...o })}, ${helpersSource})`;
 
 /** The map as the model reads it: short lines, wrapped as untrusted page content, each with the tool call that would use it. */
 export function format(m) {

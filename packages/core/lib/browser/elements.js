@@ -3,26 +3,15 @@
 // and a password or card field is never read. A list that loads as you scroll (a virtual or infinite list) is scrolled by the script itself,
 // collecting every row it meets, and put back where it was.
 import { defang } from '../safety/action-guard.js';
+import { helpersSource } from './dom-helpers.js';
 
 export const MAX_LIMIT = 300;
 const MAX_STEPS = 40; // scroll steps (about 260 ms each): at most about 12 seconds in the page
 
 // Runs inside the page (it is turned into source text, so it must not use anything from this file).
-async function elementsInPage(o) {
-  const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+async function elementsInPage(o, H) {
+  const { clean, secret, visible } = H; // shared with the other page scripts: see dom-helpers.js
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const SECRET = /pass(word|wd)|card ?(number|no|num)|cardnumber|cc-?num|\bcvv|\bcvc|\bcsc\b|security code|expir/i;
-  const secret = (el) => {
-    if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName)) return false;
-    const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
-    return el.type === 'password' || /\b(current|new)-password\b|\bcc-/.test(ac) || SECRET.test((el.name || '') + ' ' + (el.id || ''));
-  };
-  const visible = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) return false;
-    const s = getComputedStyle(el);
-    return s.visibility !== 'hidden' && s.display !== 'none';
-  };
   let all;
   try { all = document.querySelectorAll(o.selector); } catch (e) { return { error: 'That is not a valid CSS selector: ' + String(e.message || e).slice(0, 120) }; }
   const read = (el) => {
@@ -95,7 +84,7 @@ export function normalize(i = {}) {
   return { selector, fields, limit: num(i.limit, 50, 1, MAX_LIMIT), offset: num(i.offset, 0, 0, 100000), maxText: num(i.max_text, 200, 20, 1000), scroll: i.scroll === true, maxSteps: MAX_STEPS };
 }
 
-export const elementsScript = (o) => `(${elementsInPage.toString()})(${JSON.stringify(o)})`;
+export const elementsScript = (o) => `(${elementsInPage.toString()})(${JSON.stringify(o)}, ${helpersSource})`;
 
 /** The result as the model reads it: one line per element, wrapped as untrusted page content. */
 export function format(res, o) {
