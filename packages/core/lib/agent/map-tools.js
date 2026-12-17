@@ -56,7 +56,11 @@ Steps already done (most recent last): ${JSON.stringify(history)}
 Reply with ONE JSON object and nothing else. Choose one:
 {"do":"click","pick":N,"why":"...","goal":"what this click is for","risk":"only if it pays, sends, posts or deletes: say which"}   (N is a number from the list)
 {"do":"type","pick":N,"text":"what to type","input":"name_if_this_value_changes_per_task","question":"how to ask the user for it"}
-{"do":"select","pick":N,"option":"option text"}
+{"do":"select","pick":N,"option":"option text"}   (also for a dropdown made of other elements)
+{"do":"check","pick":N,"on":true}   (tick a box or switch with on:true, clear it with on:false)
+{"do":"hover","pick":N}   (a menu or tooltip that waits for the pointer)
+{"do":"scroll","pick":N,"to":"top|bottom|up|down"}   (a list that scrolls by itself)
+{"do":"press","keys":"Enter","pick":N}   (real keys; give pick to put the cursor in that element first, leave it out to press where the cursor is)
 {"do":"navigate","url":"https://..."}
 {"do":"ask","input":"name","question":"what you need from the user"}
 {"do":"handoff","say":"what the user must do themselves"}   (passwords, card details, captchas, anything only the user can do)

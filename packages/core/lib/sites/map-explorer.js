@@ -18,6 +18,7 @@ import { resolveElement, resolveScript, normalize } from '../browser/resolve.js'
 import { actElement } from '../browser/act.js';
 import { validateMap, riskOf, renderKind } from './site-map.js';
 import { runMap } from './map-runner.js';
+import { pressKeys } from '../browser/input.js';
 
 const WAIT = 1500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -70,7 +71,15 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
       if (a !== 'done') { notes.push('the user has to do a step by hand before this can go on'); incomplete = true; break; }
       history.push({ did: 'handoff' }); continue;
     }
-    if (!['click', 'type', 'select'].includes(decision.do)) { history.push({ failed: String(decision.do), why: 'not an action I know' }); if (++badTurns > 3) { incomplete = true; notes.push('the planner kept giving unusable answers'); break; } continue; }
+    if (decision.do === 'press' && decision.pick == null) { // real keys to whatever has the cursor now
+      const keys = String(decision.keys || '').trim();
+      if (!/^[\w+\- ]{1,120}$/.test(keys)) { history.push({ failed: 'press', why: 'keys must look like Enter, Escape or "Down Down Enter"' }); if (++badTurns > 3) { incomplete = true; break; } continue; }
+      const ps = { id: id('press'), do: 'press', keys };
+      const why = riskOf(ps, null);
+      if (why) { ps.risk = decision.risk || 'posts'; firstRisky ||= ps.id; const ok = env.confirm ? await env.confirm({ step: ps.id, question: `Press ${keys} for real while writing the map? (${why})`, reason: why }) : false; if (ok !== true) { steps.push(ps); stoppedBefore = ps.id; incomplete = true; notes.push(`stopped before "${ps.id}": ${why}. The step is in the map, not done.`); break; } }
+      await pressKeys(wc, keys, { noFocus: true }); steps.push(ps); history.push({ did: 'press', keys }); continue;
+    }
+    if (!['click', 'type', 'select', 'check', 'hover', 'scroll', 'press'].includes(decision.do)) { history.push({ failed: String(decision.do), why: 'not an action I know' }); if (++badTurns > 3) { incomplete = true; notes.push('the planner kept giving unusable answers'); break; } continue; }
 
     // An element step.
     const c = before.items.find((x) => x.n === Number(decision.pick));
@@ -104,6 +113,10 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
     if (decision.optional) step.optional = true;
     if (decision.on_fail) step.on_fail = decision.on_fail;
     let action = { kind: 'click' };
+    if (decision.do === 'check') { step.on = decision.on !== false; action = { kind: 'check', on: step.on }; }
+    else if (decision.do === 'hover') action = { kind: 'hover' };
+    else if (decision.do === 'scroll') { step.to = ['top', 'bottom', 'up', 'down', 'into-view'].includes(decision.to) ? decision.to : 'into-view'; action = { kind: 'scroll', to: step.to }; }
+    else if (decision.do === 'press') { step.keys = String(decision.keys || '').trim(); action = { kind: 'focus' }; }
     if (decision.do === 'type') {
       const key = decision.input ? String(decision.input).toLowerCase().replace(/[^a-z0-9_]/g, '_') : '';
       step.text = key ? `{${key}}` : String(decision.text ?? '');
@@ -118,7 +131,7 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
     const render = await renderOf(before.url, primary.bundle); if (render) step.render = render;
 
     // Risk: written into the map, and not done without the user's approval.
-    const why = riskOf({ do: decision.do, risk: decision.risk, label: c.name }, primary.bundle);
+    const why = riskOf({ do: decision.do, risk: decision.risk, label: c.name, keys: step.keys }, primary.bundle);
     if (why) {
       step.risk = decision.risk || 'changes';
       firstRisky ||= step.id;
@@ -127,6 +140,7 @@ export async function explore({ goal, start, host = '', name, wc, env, maxSteps 
     }
 
     const done = await actElement(wc, { ...primary.bundle, wait: WAIT }, action);
+    if (done.ok && decision.do === 'press') { await pressKeys(wc, step.keys, { noFocus: true }); await sleep(100); }
     if (!done.ok) { history.push({ failed: decision.do, name: c.name, code: done.code }); if (++badTurns > 3) { incomplete = true; notes.push(`kept failing: ${done.code}`); break; } continue; }
 
     // What the page did, as this step's expectation: only things that can be stable.

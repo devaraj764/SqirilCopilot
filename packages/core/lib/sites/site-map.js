@@ -158,6 +158,7 @@ export function riskOf(step, bundle) {
   if (step.risk) return `it ${step.risk} something`;
   // The words come from the locator, the step's visible label, or (the runner looks it up) the element itself: a locator that is only an id says nothing on its own.
   const words = `${bundle?.name || ''} ${bundle?.text || ''} ${step.label || ''}`.trim();
+  if (step.do === 'press' && !step.risk && /\b(enter|return)\b/i.test(step.keys || '') && !SEARCHY.test(words)) return `pressing Enter${bundle?.name || step.label ? ` in "${bundle?.name || step.label}"` : ''} may send what was typed`;
   if (step.do === 'point' && !step.risk) return 'a click by position cannot know what is under it';
   if (step.do === 'click' && RISKY_WORDS.test(words)) return `"${bundle?.name || bundle?.text || step.label}" sounds like it spends, sends or removes something`;
   // Enter in a field sends what is in it (a message, a comment) unless the field only searches or filters.

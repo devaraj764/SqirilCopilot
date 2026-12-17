@@ -23,6 +23,8 @@ function candidatesInPage(o, H) {
     items.push({
       n: items.length + 1, sid: e.getAttribute('data-sqiril-id') || '', tag: e.tagName.toLowerCase(), role: roleOf(e), name: accName(e).slice(0, 80), handle: isSecret ? '' : handle(e), landmark: landmarkOf(e), place: placeOf(e),
       href, type: e.type || '', secret: isSecret, limit: e.tagName === 'INPUT' && e.type === 'file' ? 'file-input' : '', editable: /^(|true|plaintext-only)$/.test(e.getAttribute('contenteditable') ?? 'no'), disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', heading: /^H[1-3]$/.test(e.tagName),
+      checked: e.tagName === 'INPUT' && /^(checkbox|radio)$/.test(e.type) ? !!e.checked : e.hasAttribute('aria-checked') ? e.getAttribute('aria-checked') === 'true' : null, // null: not a box or a switch
+      focused: (e.getRootNode && e.getRootNode().activeElement) === e,
     });
   }
   window.__sqiril_cands = els; // the elements behind the numbers, so a locator can be proved to find THE one that was listed (a page reference, no change to the page)
@@ -42,7 +44,7 @@ export function formatCandidates(list) {
   const q = (s) => defang(String(s == null ? '' : s)).replace(/"/g, "'");
   const lines = (list.items || []).map((c) => {
     const what = c.heading ? `heading "${q(c.name)}"` : c.secret ? `${c.role || 'field'} "${q(c.name)}" (a password or card field: the user fills it in, never Sqiril)` : `${c.role || c.tag}${c.name ? ` "${q(c.name)}"` : ''}`;
-    return `${c.n}. ${what}${c.landmark ? ` in ${q(c.landmark)}` : ''}${c.disabled ? ' (disabled)' : ''}${c.limit === 'file-input' ? ' (a file input: use the upload tool, a click cannot choose files)' : c.editable ? ' (an editor: typing works)' : ''}`;
+    return `${c.n}. ${what}${c.landmark ? ` in ${q(c.landmark)}` : ''}${c.disabled ? ' (disabled)' : ''}${c.checked === true ? ' (ticked)' : c.checked === false ? ' (not ticked)' : ''}${c.limit === 'file-input' ? ' (a file input: use the upload tool, a click cannot choose files)' : c.editable ? ' (an editor: typing works)' : ''}`;
   });
   return `<page_candidates url="${q(list.url)}" title="${q(list.title).slice(0, 100)}">\n${lines.join('\n') || '(nothing to use on this page)'}\n</page_candidates>`;
 }

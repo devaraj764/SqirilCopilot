@@ -11,7 +11,7 @@ import { candidatesScript, bundlesFor } from './candidates.js';
 // and looks and questions that change nothing. Anything else (a coordinate click, a key press, an upload, a script, a command, another tab, the API, a map run) means
 // the task cannot be written down as a map from what happened, so none is offered.
 const bareUrl = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
-const LEARN_OK_TOOLS = new Set(['navigate', 'click', 'type', 'select_option', 'fill_form', 'do_steps', 'snapshot', 'screenshot', 'read_sheet', 'copy_selection', 'read_elements', 'page_map', 'read_network', 'wait', 'scroll', 'read_guide', 'read_tabs', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'find_api', 'list_connectors', 'connector_guide', 'flow_progress', 'manage_permissions', 'map_list', 'map_run']); // map_run is fine: what a map ran is not recorded here, so learn.js builds no new map from such a task, but repairs the one that stopped
+const LEARN_OK_TOOLS = new Set(['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'do_steps', 'snapshot', 'screenshot', 'read_sheet', 'copy_selection', 'read_elements', 'page_map', 'read_network', 'wait', 'scroll', 'read_guide', 'read_tabs', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'find_api', 'list_connectors', 'connector_guide', 'flow_progress', 'manage_permissions', 'map_list', 'map_run']); // map_run is fine: what a map ran is not recorded here, so learn.js builds no new map from such a task, but repairs the one that stopped
 
 // Runs inside the page or one of its frames (it is turned into source text, so it must not use anything from this file).
 // Numbers the interactive elements from `start`, notes their state, and reads the text around the current view.
@@ -259,6 +259,8 @@ export class PageTools {
       if (!c || c.secret || c.limit || c.disabled || (kind === 'select' && c.tag !== 'select') || (kind === 'type' && !c.editable && !/^(input|textarea)$/.test(c.tag))) { this.learnOk = false; return null; }
       const bundles = bundlesFor(c, r.items);
       if (!bundles.length) { this.learnOk = false; return null; }
+      // A click on a box or a switch is recorded as what it did to it (ticked or cleared), so the map sets that state and does not click blindly.
+      if (kind === 'click' && c.checked !== null && c.checked !== undefined && !(c.type === 'radio' && c.checked)) return { do: 'check', url: bareUrl(r.url), bundles, label: c.name, on: !c.checked };
       return { do: kind, url: bareUrl(r.url), bundles, label: c.name }; // the address without its query or title: those can carry what a person typed
     } catch { this.learnOk = false; return null; }
   }
@@ -266,6 +268,17 @@ export class PageTools {
     if (!rec || !this.learnOn || !this.learnOk) return;
     if (this.learn.length >= 60) { this.learnOk = false; return; }
     this.learn.push({ ...rec, ...extra });
+  }
+  /** A real key press: recorded with the element that has the cursor (when it can be described), so a map presses it there. Keys only, never text. */
+  async learnPress(keys) {
+    if (!this.learnOn || !this.learnOk) return;
+    try {
+      const r = await this.wc.executeJavaScript(candidatesScript({ max: 400 }));
+      const c = (r.items || []).find((x) => x.focused);
+      if (c && (c.secret || c.limit)) { this.learnOk = false; return; }
+      const bundles = c ? bundlesFor(c, r.items) : [];
+      this.learnCommit({ do: 'press', url: bareUrl(r.url), keys: String(keys).slice(0, 120), bundles, label: c ? c.name : '' });
+    } catch { this.learnOk = false; }
   }
   learnMapRun(ev) { if (this.learnOn && this.mapRuns.length < 10) this.mapRuns.push({ ...ev, at: this.learn.length }); }
   learnTool(name) { if (this.learnOn && this.learnOk && !LEARN_OK_TOOLS.has(name)) this.learnOk = false; }

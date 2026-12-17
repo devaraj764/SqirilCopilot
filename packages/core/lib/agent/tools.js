@@ -373,7 +373,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
     case 'select_option': out = await page.selectOption(i.id, i.option); break;
     case 'fill_form': out = await page.fillForm(i.fields, i.submit); break;
     case 'click_at': out = await input.clickAt(page.wc, i.x, i.y, { double: i.double, right: i.right, noFocus: !!page.browser.background?.() }); break;
-    case 'press_key': out = await input.pressKeys(page.wc, i.key, { noFocus: !!page.browser.background?.() }); break;
+    case 'press_key': await page.learnPress?.(i.key); out = await input.pressKeys(page.wc, i.key, { noFocus: !!page.browser.background?.() }); break;
     case 'type_keys': out = await input.typeKeys(page.wc, i.text, { noFocus: !!page.browser.background?.() }); break;
     case 'read_sheet': return await input.readSheet(page.wc, i.range);
     case 'copy_selection': return await input.copySelection(page.wc);

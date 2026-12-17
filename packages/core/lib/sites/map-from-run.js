@@ -43,10 +43,19 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
       if (u === last) continue; // the same page again
       steps.push({ id, do: 'navigate', url: u }); last = u; continue;
     }
+    if (r.do === 'press') { // real keys: the element with the cursor is kept only when the operation names it (otherwise it may be a different one next time)
+      const named = Array.isArray(r.bundles) && r.bundles.length && isQuoted(r.label);
+      const ps = { id, do: 'press', keys: r.keys, ...(named ? { target: r.bundles[0].bundle, alternates: r.bundles.slice(1, 4).map((b) => b.bundle), label: r.label } : {}) };
+      if (/\b(enter|return)\b/i.test(r.keys) && !/search/i.test(`${r.label || ''}`)) ps.risk = 'posts'; // Enter may send what was typed: asked first, like a click on Send
+      steps.push(ps); last = ''; continue;
+    }
     if (!Array.isArray(r.bundles) || !r.bundles.length) return { ok: false, why: 'an element had no steady identifier' };
     const target = r.bundles[0].bundle, alternates = r.bundles.slice(1, 4).map((b) => b.bundle);
     const step = { id, do: r.do, target, ...(alternates.length ? { alternates } : {}), ...(r.label ? { label: r.label } : {}) };
-    if (r.do === 'click') {
+    if (r.do === 'check') {
+      if (!isQuoted(r.label)) return { ok: false, why: `it ${r.on === false ? 'cleared' : 'ticked'} "${String(r.label || 'an unnamed box').slice(0, 40)}", which the operation does not name` };
+      step.on = r.on !== false;
+    } else if (r.do === 'click') {
       if (!isQuoted(r.label)) return { ok: false, why: `it clicked "${String(r.label || 'an unnamed element').slice(0, 40)}", which changes from task to task, so a map cannot say where to click` };
       const risk = riskFor(`${target.name || ''} ${target.text || ''} ${r.label || ''}`); if (risk) step.risk = risk;
     } else if (r.do === 'type') {
@@ -63,7 +72,7 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
     if (next && pathOf(next.url) && pathOf(next.url) !== pathOf(r.url) && r.do !== 'select') step.expect = { changed: true };
     steps.push(step); last = '';
   }
-  if (!steps.some((s) => s.do !== 'navigate')) return { ok: false, why: 'there was nothing to click or type' };
+  if (!steps.some((s) => s.do !== 'navigate' && s.do !== 'press')) return { ok: false, why: 'there was nothing to click or type' };
   return { ok: true, steps, used, host: h };
 }
 
