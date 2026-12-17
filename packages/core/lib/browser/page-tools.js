@@ -7,6 +7,7 @@ import { isPackUrl } from '../sites/site-file.js';
 import { targetScript, secretField, defang } from '../safety/action-guard.js';
 import { candidatesScript, bundlesFor } from './candidates.js';
 import { clickAt, pressKeys } from './input.js';
+import { typedNote } from './type-check.js';
 
 // What the Copilot may do during a task and still have the task turned into a map afterwards: what a map can repeat (go to a page, click, type, choose in a list),
 // and looks and questions that change nothing. Anything else (a coordinate click, a key press, an upload, a script, a command, another tab, the API, a map run) means
@@ -695,7 +696,7 @@ export class PageTools {
       } catch { /* fall back below */ }
       r.now = await this.inFrame(id, `(() => {
         const t = document.querySelector('[data-sqiril-typing]'); if (!t) return null; t.removeAttribute('data-sqiril-typing');
-        const text = ${JSON.stringify(String(text))}, has = () => t.innerText.replace(/\\s+/g, ' ').includes(text.replace(/\\s+/g, ' ').trim());
+        const text = ${JSON.stringify(String(text))}, has = () => t.innerText.trim() !== '';
         if (!has()) { t.focus(); const s = getSelection(), rg = document.createRange(); rg.selectNodeContents(t); s.removeAllRanges(); s.addRange(rg); if (!document.execCommand('insertText', false, text)) t.textContent = text; }
         return t.innerText;
       })()`);
@@ -714,8 +715,7 @@ export class PageTools {
       }
     }
     // Say so when the field did not take the text as given (a length limit, a format mask, an editor that ignored it).
-    const want = String(text).replace(/\s+/g, ' ').trim(), now = r.now == null ? null : String(r.now).replace(/\s+/g, ' ').trim();
-    const note = now != null && now !== want ? ` (the field now shows "${now.slice(0, 80)}", not exactly what was typed: check it)` : '';
+    const note = typedNote(text, r.now);
     return `Typed into [${id}]${submit ? ' and pressed Enter' : ''}${note}`;
   }
 
