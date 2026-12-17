@@ -203,7 +203,7 @@ device: phone
         <pre className="overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed">{`.sqiril/
   site.json     id, name and the addresses it is for (localhost and your live site)
   GUIDE.md      how the app works: main pages, the words it uses, pitfalls
-  flows/*.md    one task, with {inputs}. The Copilot follows it; tests reuse it
+  flows/*.md    one task, with {inputs}. Tests reuse it (the Copilot follows GUIDE.md)
   tests/*.md    steps and Expect lines
   tests/__screens__/   saved screenshots for look checks (commit them)`}</pre>
         <p className="text-xs text-muted-foreground">Keep checks (Expect lines) in tests and tasks in flows. When a test grows past a few steps, ask the agent to turn the task into a flow with <code>flow_from_test</code>.</p>

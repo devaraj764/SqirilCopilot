@@ -1,6 +1,6 @@
 export interface TabInfo { id: number; title: string; url: string; active: boolean; private?: boolean; pinned?: boolean; muted?: boolean; audible?: boolean; group?: string; asleep?: boolean; split?: boolean; working?: boolean; loading?: boolean }
-export interface NavInfo { url: string; loading: boolean; canBack?: boolean; canForward?: boolean; starred?: boolean; zoom?: number; store?: { id: string; name: string; installed: boolean } | null; pack?: { name: string; flows: number; list?: { command: string; flow: string; description: string; asks: string[] }[]; commands?: { command: string; flow: string; description: string; asks: string[] }[] } | null }
-export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'rateable' | 'paused' | 'file'; text: string }
+export interface NavInfo { url: string; loading: boolean; canBack?: boolean; canForward?: boolean; starred?: boolean; zoom?: number; store?: { id: string; name: string; installed: boolean } | null; pack?: { name: string; operations: number; list?: { name: string; id: string; description: string; inputs: string[] }[]; commands?: { command: string; flow: string; description: string; asks: string[] }[] } | null }
+export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'paused' | 'file'; text: string }
 export interface UsageTotals { input: number; output: number; cached: number; total: number; cost: number; partial: boolean }
 export interface UsageSummary { today: UsageTotals; week: UsageTotals; month: UsageTotals; models: { provider: string; model: string; tokens: number; cost: number }[] }
 export interface ChromeProfile { dir: string; name: string; email: string; hasData: boolean }
@@ -84,7 +84,6 @@ export interface SqirilApi {
   newTab(priv?: boolean): void
   switchTab(id: number): void
   closeTab(id: number): void
-  rateDown(): void
   run(goal: string, history?: { role: "user" | "assistant"; text: string }[], agent?: string, opts?: { noMemory?: boolean }): void
   brainRev(): Promise<number>
   brainCounts(): Promise<BrainCounts>
@@ -271,14 +270,12 @@ export interface SqirilApi {
   mcpSpec(): Promise<{ command: string; args: string[]; env: Record<string, string> } | null>
   mcpInstall(id: Provider): Promise<{ ok: boolean; error?: string; path?: string }>
   skillInstall(id: Provider): Promise<{ ok: boolean; error?: string; path?: string }>
-  packsFlowGet(path: string, name: string): Promise<string | null>
-  packsFlowSave(path: string, name: string, text: string): Promise<{ ok: boolean; error?: string }>
   packsRemove(path: string): Promise<{ ok: boolean; error?: string }>
   packsEnable(path: string, on: boolean): void
   packsTipRemove(path: string, text: string): Promise<{ ok: boolean; error?: string }>
   packsShortcutRemove(path: string, url: string): Promise<{ ok: boolean; error?: string }>
   packsReveal(path: string): void
-  packsImportProject(): Promise<{ ok: boolean; error?: string; dir?: string; name?: string; flows?: number }>
+  packsImportProject(): Promise<{ ok: boolean; error?: string; dir?: string; name?: string; operations?: number }>
   packsSiteGuides(): Promise<SiteGuide[]>
   packsSiteGuideOff(host: string, off: boolean): void
   packsIcons(): Promise<Record<string, string>>
@@ -357,18 +354,18 @@ export type MoreState = { web: boolean; bookmarked: boolean; canReopen: boolean;
 
 export type ProfList = { current: string; names: string[]; default: string; ask: boolean; colors: Record<string, string> }
 
-export type FlowInfo = { name: string; enabled: boolean; description: string; source: string; status: string; inputs: string[]; successes: number; fails: number; lastUsed: string; trial: boolean; failsAt: number; failNote: string; command: string; health: FlowHealth; suggestion: FlowSuggestion | null; canUndo: boolean }
-export type FlowHealth = { state: 'new' | 'healthy' | 'drifting' | 'failing'; runs: number; okRuns: number; failStreak: number; note: string; failsAt: number }
-export type FlowSuggestion = { at: string; reason: 'failed' | 'adapted'; note: string; failsAt: number; text: string; old: string }
+/** One operation of a site's guide, as the panel lists it. */
+export type GuideOperation = { name: string; id: string; description: string; inputs: string[]; steps: number }
+export type GuideChecks = { ok?: boolean; errors: string[]; warnings: string[]; operations?: GuideOperation[] }
 export type ShortcutInfo = { url: string; description: string; status: string; successes: number; fails: number; lastUsed: string }
 /** What Sqiril knows about one site (a folder in site-packs/). */
-export type SiteGuide = { host: string; name: string; flows: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }
-export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; flows: string[]; flowInfo: FlowInfo[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string; fileFlows: string[] }
+export type SiteGuide = { host: string; name: string; operations: { name: string; description: string }[]; hasGuide: boolean; checked: string; tests: { passed: number; total: number } | null; fetched: number; off: boolean; problems: string[]; error: string }
+export type SitePack = { path: string; enabled: boolean; ok: boolean; errors: string[]; id: string; name: string; host: string; source: string; projects?: string[]; projectSynced?: number; version: string; description: string; matches: string[]; operations: GuideOperation[]; guideChecks: { errors: string[]; warnings: string[] }; maps: string[]; shortcuts: ShortcutInfo[]; tips: string[]; guide: string }
 
 export type PermissionKind = { kind: string; label: string; hint: string; scope: "site" | "connector" | "all"; strict?: boolean }
 export type PermissionGrant = { kind: string; scope: string; how: "always" | "session" }
 
-export type PackTestResult = { name: string; pass: boolean; checks: { label: string; ok: boolean }[]; answer: string; flows: string[] }
+export type PackTestResult = { name: string; pass: boolean; checks: { label: string; ok: boolean }[]; answer: string; guides: string[] }
 
 export type SemanticStatus = { enabled: boolean; installed: boolean; installing: boolean; model: string; unloadMin: number; models: { id: string; name: string; mb: number; ramMb: number; langs: string; speed: string; about: string; downloaded: boolean }[]; error: string; running: boolean; phase: "" | "runtime" | "model"; pct: number; file: string; log: string[]; total: number; done: number }
 export type Connector = { id: string; name: string; about: string; hosts: string[]; keyUrl: string; keyName: string; custom: boolean; connected: boolean; via: "" | "file" | "env"; status: string; checked: string; used: string; env: string }

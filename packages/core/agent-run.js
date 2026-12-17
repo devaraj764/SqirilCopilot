@@ -1,7 +1,7 @@
 // Runs one Copilot task: starts the chosen agent CLI (Claude Code, Codex...) with Sqiril's tool server, whose page tools
 // act on Chrome through the extension. Chat events go to the UIs; approval questions wait for an answer from any UI.
 import crypto from "node:crypto";
-import { afterRun, rateRunDown } from "./lib/brain/learn.js";
+import { afterRun } from "./lib/brain/learn.js";
 import * as siteKnowledge from "./lib/sites/site-packs.js";
 import { feed as devFeed } from "./lib/testing/webtest.js";
 import { feed as netFeed } from "./lib/browser/netcap.js";
@@ -57,13 +57,12 @@ export function createRunner({ callExt, broadcast }) {
   // Approvals and questions are shown in every UI; the first answer wins (see approvals.js).
   const confirm = (question, opts = {}) => approvals.ask(send, question, opts);
 
-  let lastRun = null; // the last finished run that used learned flows, so the user can rate it
   return {
     page,
     browser,
     /** What the MCP endpoint for outside agents needs: the page tools, the approval dialog, and the chat's activity line. */
     mcpContext: () => ({ page, confirm, emit: (kind, text) => send({ kind, text }) }),
-    /** One task with no learning afterwards, for site tests. Resolves { answer, error, flows, url, text }. */
+    /** One task with no learning afterwards, for site tests. Resolves { answer, error, guides, url, text }. */
     async runTask(goal, { start = '', agentId = 'general' } = {}) {
       if (current) throw new Error('Sqiril Copilot is busy. Wait for the current task to finish.');
       const cfg = settings.load(), provider = cfg.provider;
@@ -82,12 +81,7 @@ export function createRunner({ callExt, broadcast }) {
       finally { current = null; resumeTools(); setPause(false); waiting.clear(); callExt('overlay.run', { on: false, outcome: ctrl.signal.aborted ? 'stopped' : 'done' }).catch(() => {}); callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
       let url = '', text = '';
       try { await browser.sync(); url = page.wc.getURL(); text = (await page.pageText(page.wc).catch(() => ({ text: '' }))).text || ''; } catch { /* no tab */ }
-      return { answer, error, flows: siteKnowledge.flowsRead(), url, text };
-    },
-    async rateDown() {
-      const r = lastRun; lastRun = null;
-      if (!r) return;
-      try { for (const t of await rateRunDown({ ...r, settings: settings.load() })) send({ kind: "status", text: t }); } catch { /* rating must never disturb the chat */ }
+      return { answer, error, guides: siteKnowledge.guidesRead(), url, text };
     },
     /** A debugger event the extension forwarded (file chooser, frame sessions): handed to that tab's page object. */
     devEvent: (m) => { devFeed(m); netFeed(m); },
@@ -115,7 +109,6 @@ export function createRunner({ callExt, broadcast }) {
       page.startRun();
       clearNotes();
       siteKnowledge.resetReads();
-      lastRun = null;
       // Work on the page you are looking at: the active tab becomes the current one, so the copilot never asks which site.
       const tA = Date.now();
       try {
@@ -147,11 +140,9 @@ export function createRunner({ callExt, broadcast }) {
         waiting.clear();
         callExt("overlay.run", { on: false, outcome: ctrl.signal.aborted ? "stopped" : "done" }).catch(() => {});
         callExt("debug.release").catch(() => {}); // lets Chrome hide its "debugging this browser" bar
-        const rated = ok && !ctrl.signal.aborted && !page.sawPrivate ? siteKnowledge.learnedFlowsOf(siteKnowledge.flowsUsed()) : [];
-        if (rated.length) { lastRun = { usedFlows: rated, goal, trace: [...(page.trace || [])] }; send({ kind: "rateable" }); }
         send({ kind: "done" });
-        // Learn in the background, now that the answer is on screen: memory, how sites work, flows, shortcuts.
-        afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), usedFlows: siteKnowledge.flowsUsed(), stopped: ctrl.signal.aborted, noMemory });
+        // Learn in the background, now that the answer is on screen: memory, how sites work, shortcuts.
+        afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), stopped: ctrl.signal.aborted, noMemory });
       }
       return ok;
     },

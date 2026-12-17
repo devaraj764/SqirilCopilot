@@ -14,7 +14,7 @@ import type { NavInfo, PublicSettings } from "@/env"
 // Chrome's side panel: the chat. Everything else lives in the control panel.
 function SidePanel() {
   const [settings, setSettings] = useState<PublicSettings | null>(null)
-  // The page in the tab you are looking at, and what Sqiril knows about its site (the chip, the flow commands and /flows)
+  // The page in the tab you are looking at, and what Sqiril knows about its site (the chip and the operations it can start)
   const [url, setUrl] = useState("")
   const [pack, setPack] = useState<NavInfo["pack"]>(null)
   useEffect(() => {
@@ -46,7 +46,7 @@ function SidePanel() {
       {!conn.ext && <div className="bg-muted px-3 py-1 text-[11px] text-muted-foreground">Chrome bridge is reconnecting. The agent cannot use tabs until it is back.</div>}
       <UpdateBanner compact ready={conn.core} />
       <SiteNotice url={url} ready={conn.core} />
-      <ChatPanel pack={pack} url={url} provider={settings?.provider} models={settings?.models} />
+      <ChatPanel pack={pack} provider={settings?.provider} models={settings?.models} />
     </div>
   )
 }

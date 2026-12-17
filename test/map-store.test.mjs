@@ -7,8 +7,6 @@ import path from "node:path"
 import { launch, chromePath } from "./cdp.mjs"
 import { shopSite } from "./shop-site.mjs"
 import * as store from "../packages/core/lib/sites/map-store.js"
-import { compileFlow } from "../packages/core/lib/sites/flow-exec.js"
-import * as flowHealth from "../packages/core/lib/sites/flow-health.js"
 const sitePacks = await import("../packages/core/lib/sites/site-packs.js")
 
 const skip = !chromePath() && "no Chromium found"
@@ -99,17 +97,6 @@ test("files: a valid map is saved with its owner, statistics stay beside it, a p
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
-test("a map written as flow lines: code-runnable forms where possible, plain sentences where a person or the AI is needed, and the flow runner agrees", () => {
-  const m = baseMap("https://shop.example.com"); m.steps.push({ id: "ai", do: "click", who: "ai", goal: "Pick the cheapest delivery option" }, { id: "hand", do: "handoff", say: "Enter your card yourself." }, { id: "q", do: "ask", input: "city", question: "Which city?" })
-  const lines = store.mapToFlowSteps(m)
-  assert.deepEqual(lines.slice(0, 5), ["Go to https://shop.example.com/", 'Type {query} into "Search"', 'Click "Search"', 'Click "Laptop B"', 'Click "Add to cart"'])
-  assert.deepEqual(lines.slice(5), ["Pick the cheapest delivery option", "Ask the user to do this themselves: Enter your card yourself.", "Ask the user: Which city?"])
-  const c = compileFlow(lines.map((l, i) => `${i + 1}. ${l}`).join("\n"), { query: "laptop" })
-  assert.deepEqual(c.steps.map((s) => s.tool), ["navigate", "type", "click", "click", "click"], "the flow runner understands every runnable line")
-  assert.equal(c.stop.n, 6, "and stops exactly where the map needs the AI or the user")
-  assert.deepEqual(store.mapToFlowSteps({ steps: [{ id: "a", do: "click", target: { id: "x" }, label: 'Say "hi"' }] }), ['Click "Say \'hi\'"'], "quotes cannot break a line")
-})
-
 test("store", { skip }, async (t) => {
   const site = shopSite(); const base = await site.start(); const page = await launch()
   t.after(() => { page.close(); site.stop() })
@@ -164,24 +151,6 @@ test("store", { skip }, async (t) => {
     gen(c); const r3 = await store.runAndLearn({ ...c, env: env() }); assert.equal(r3.report.status, "done", JSON.stringify(r3.report)); assert.equal(r3.status, "healthy")
     const q = await store.runAndLearn({ ...c, inputs: {}, env: env() }); assert.equal(q.report.status, "needs_user"); assert.equal(store.loadStats(c).failStreak, 0)
     await assert.rejects(store.runAndLearn({ ...c, name: "ghost", env: env() }), /There is no map "ghost"/)
-    fs.rmSync(c.dir, { recursive: true, force: true })
-  })
-
-  await t.test("flows follow the map by suggestion only: the flow file is never overwritten, the text carries the new wording, and a second suggestion is not piled on", async () => {
-    const c = fresh(); site.rename(true); gen(c)
-    const md = `1. Go to ${base}/\n2. Type {query} into "Search"\n3. Click "Search"\n4. Click "Laptop B"\n5. Click "Add to cart"\n`
-    const pack = sitePacks.saveNewFlow("https://shop.example.com/", "buy-laptop", md, "Buy a laptop")
-    const file = `${pack.dir}/flows/buy-laptop.md`; const before = fs.readFileSync(file, "utf8")
-    const r = await store.runAndLearn({ ...c, env: env({ ai: () => ({ bundle: { id: "cart" } }) }), flow: { packPath: pack.dir, flowName: "buy-laptop" } })
-    assert.equal(r.flow.suggested, true, JSON.stringify(r.flow))
-    assert.equal(fs.readFileSync(file, "utf8"), before, "the flow file itself is untouched")
-    const s = flowHealth.getSuggestion(pack.dir, "buy-laptop"); assert.match(s.text, /Click "Add to basket"/); assert.doesNotMatch(s.text, /Click "Add to cart"/); assert.equal(s.old.trim(), before.trim())
-    const again = store.suggestFlowUpdate({ packPath: pack.dir, flowName: "buy-laptop", map: store.loadMap(c) }); assert.equal(again.suggested, false); assert.match(again.why, /already waiting/)
-    // accepting goes through the flow system's own checks and undo
-    sitePacks.acceptSuggestion(pack.dir, "buy-laptop"); assert.match(fs.readFileSync(file, "utf8"), /Click "Add to basket"/)
-    flowHealth.clearSuggestion(pack.dir, "buy-laptop")
-    const same = store.suggestFlowUpdate({ packPath: pack.dir, flowName: "buy-laptop", map: store.loadMap(c) }); assert.equal(same.suggested, false); assert.match(same.why, /already says this/)
-    assert.equal(store.suggestFlowUpdate({ packPath: pack.dir, flowName: "ghost", map: store.loadMap(c) }).suggested, false)
     fs.rmSync(c.dir, { recursive: true, force: true })
   })
 })

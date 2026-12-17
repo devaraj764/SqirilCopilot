@@ -1,8 +1,7 @@
 // Everything Sqiril learns in the background, after a task is done and the answer is on screen:
 //   1. memory: changes to the memory graph (entities, relations, keywords; from the user's own messages) and a short summary (episode) of the task
 //   2. tips about how websites work, from the steps of a task that succeeded
-//   2b. a flow for the task, when it is one worth repeating (saved to the site's knowledge as a learned flow)
-//   2c. shortcuts: addresses the task reached that hold what the user asked for, kept as URL templates (no AI call)
+//   2b. shortcuts: addresses the task reached that hold what the user asked for, kept as URL templates (no AI call)
 //   3. summaries + keywords for saved pages (so related wording still finds them)
 //   4. tidying: merging duplicate entities and relations, noticing habits
 // Sources are only the user's messages and Sqiril's own step log. Page text is never used to write a fact or a tip.
@@ -11,10 +10,7 @@ import { askJson } from '../agent/llm.js';
 import { getDb } from '../base/db.js';
 import * as kb from './knowledge.js';
 import * as mem from './memory.js';
-import { addTip, hostKey, takeWanted, siteFlows, saveLearnedFlow, checkLearnedFlow, proposedFlowText, flowDir, recordFlowRuns, demoteFlowRuns, learnShortcuts } from '../sites/site-packs.js';
-import * as health from '../sites/flow-health.js';
-import { RUNNABLE_STYLE } from '../sites/flow-exec.js';
-import { unfit } from './repeats.js';
+import { addTip, hostKey, learnShortcuts } from '../sites/site-packs.js';
 
 const SECRET = /(\b(?:\d[ -]?){13,19}\b|sk-[a-z0-9_-]{16,}|password|passcode|\bpin\b|api[ _-]?key|secret|token|cvv|ssn|social security)/i;
 const SKIP_PAGES = /(duckduckgo\.com|google\.[a-z.]+\/search|bing\.com\/search|login|signin|sign-in|account|checkout|payment|bank|password)/i;
@@ -147,167 +143,6 @@ Reply with ONLY JSON: {"tips":[{"site":"hostname","text":"..."}]}`, { provider: 
   return [...done];
 }
 
-/**
- * 2b. Turn a task that succeeded into a reusable flow for its site, or improve a flow Sqiril learned before.
- * Only for runs that would make a usable flow (repeats.unfit: finished, real page actions, mostly one site, no flow used),
- * and only when the AI judges the task to be one people do again with different values. Returns { host, name, updated } or null.
- */
-export async function learnFlow({ goal, trace, commands, usedFlow, isPrivate, settings }) {
-  const count = {}; for (const t of trace) { const h = hostKey(t.host); count[h] = (count[h] || 0) + 1; }
-  const host = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
-  const want = host ? takeWanted(host) : null; // set when this run was started from the site's discovery guide (Site packs > Create)
-  if (unfit({ ok: true, trace, commands, usedFlow, isPrivate })) return null;
-  const have = siteFlows(host);
-  if (!host || !have) return null; // unknown host, or the user switched this site off
-  const steps = [];
-  for (const t of trace) { const line = `${hostKey(t.host) === host ? '' : `[${t.host}] `}${t.step}`; if (steps[steps.length - 1] !== line) steps.push(line); }
-  const known = have.map((f) => `- ${f.name}${f.source !== 'learned' ? '' : f.status === 'broken' ? ' (learned, BROKEN: it failed in recent runs; if this task does the same job, replace it with these working steps)' : ' (learned)'}: ${f.description}${f.inputs?.length ? ` [inputs: ${f.inputs.join(', ')}]` : ''}`).join('\n') || '(none)';
-  const prompt = `A browser assistant just completed a task on ${host} for a user. Decide whether it is a repeatable task worth saving as a flow (step-by-step instructions to do the same kind of task faster next time), and if so write the flow.
-
-Repeatable: the kind of task someone does again with different values (search for something, check an order status, download an invoice, filter a list, export data). Not repeatable: a one-off question, browsing around, reading one article, a task whose steps only make sense once.
-
-How to write it:
-- "inputs": the values that change from run to run (e.g. query, product, date). Use them in steps as {query}. Never put the user's actual values, names or personal data in the flow.
-- "steps": 2 to 12 short steps, by visible labels. ${RUNNABLE_STYLE} Keep only the steps that did the job; drop detours and mistakes. Say what to expect after key steps.
-- Quote ("...") only labels that appear in the steps it took. No element numbers, CSS selectors, terminal commands or links (other than the site's home page).
-- Never steps that type a password or code, and no email addresses, phone numbers, order or account numbers.
-- If one of the site's existing flows already does this task, set "replaces" to its name: for a (learned) flow, write the improved version; for any other flow, set repeatable to false.
-- "name": lowercase-with-dashes, 2-5 words, starting with a verb (search-videos, download-invoice).
-
-${want ? `The user asked for this flow from the site's own guide, so use its name and inputs: name "${want.name}", description "${want.description}"${want.inputs.length ? `, inputs ${want.inputs.join(', ')}` : ''}. If the run below was not that task, reply {"repeatable":false}.\n\n` : ''}Task: ${(want ? want.description : goal).slice(0, 300)}
-Steps it took:
-${steps.slice(-40).join('\n')}
-
-Existing flows on ${host}:
-${known}
-
-Reply with ONLY JSON: {"repeatable":true,"replaces":"","name":"search-videos","description":"one sentence: what the flow does","inputs":["query"],"steps":["..."]}  or  {"repeatable":false}`;
-  const ask = (extra = '') => askJson(prompt + extra, { provider: settings.provider });
-  const toFlow = (o) => ({ name: want ? want.name : clean(o.name, 60), description: clean(o.description, 200), inputs: o.inputs, steps: Array.isArray(o.steps) ? o.steps.map((x) => clean(x, 300)) : [], replaces: clean(o.replaces, 60) });
-  const ctx = { goal: want ? want.description : goal, trace, ...(want ? { done: want.done } : {}) };
-  let out = await ask();
-  if (!out || out.repeatable !== true) return null;
-  // Every learned flow goes through the checks (checkLearnedFlow, rules LF01-LF15). One chance to fix what failed, then it is dropped.
-  let saved = saveLearnedFlow(host, toFlow(out), ctx);
-  if (saved?.errors) {
-    out = await ask(`\n\nYour previous answer was:\n${JSON.stringify(out).slice(0, 3000)}\nIt failed these checks, so it was not saved:\n${saved.errors.map((e) => '- ' + e).join('\n')}\nFix every one (or reply {"repeatable":false} if the flow cannot be written without breaking them).`);
-    if (!out || out.repeatable !== true) return null;
-    saved = saveLearnedFlow(host, toFlow(out), ctx);
-    if (saved?.errors) { console.warn(`learned flow for ${host} not saved:`, saved.errors); return null; }
-  }
-  return saved ? { host, ...saved } : null;
-}
-
-/**
- * 2c. A flow needs a fix: it failed in a run, or the run finished but had to work around steps that no longer match the page.
- * Ask the AI which step went wrong and for a patched version; change only that step if it can.
- *  - A flow Sqiril learned is patched at once, on trial: the old text is kept and the next run decides (recordFlowRuns).
- *  - A flow a person wrote, recorded or imported is never rewritten: the fix is kept as a suggestion they accept or dismiss.
- * mode: 'failed' | 'adapted'. observations: what the copilot reported during the run (flow_report), the best evidence there is.
- * Returns { host, name, failsAt, note, kind: 'patched' | 'suggested' } or null.
- */
-export async function repairFlow({ host, name, goal, trace, settings, observations = [], mode = 'failed' }) {
-  const flow = (siteFlows(host) || []).find((f) => f.name === name);
-  if (!flow) return null;
-  const learned = flow.source === 'learned', dir = flowDir(host);
-  if (learned ? flow.meta?.trial === 'yes' : !health.canSuggest(dir, name)) return null;
-  const steps = [];
-  for (const t of trace || []) { const line = `${hostKey(t.host) === hostKey(host) ? '' : `[${t.host}] `}${t.step}`; if (steps[steps.length - 1] !== line) steps.push(line); }
-  if (!steps.length && !observations.length) return null; // nothing to learn from
-  const seen = observations.map((o) => `- ${o.outcome === 'failed' ? 'Step ' + (o.step || '?') + ' could not be done' : 'Step ' + (o.step || '?') + ' did not match the page, worked around'}${o.saw ? `. The page showed: ${o.saw}` : ''}${o.did ? `. What worked instead: ${o.did}` : ''}`);
-  const head = mode === 'adapted'
-    ? `A browser assistant followed a saved flow on ${host} and finished the task, but some steps no longer match the page and it had to work around them. Update the flow so it matches what works now.`
-    : `A browser assistant followed a saved flow on ${host}, but a step did not work. Find the step that went wrong and fix it.`;
-  const prompt = `${head}
-
-The flow "${name}": ${flow.description}
-${flow.body}
-${seen.length ? `\nWhat the assistant reported about the flow while it ran (the best evidence):\n${seen.join('\n')}\n` : ''}
-What the assistant did in that run (last steps):
-${steps.slice(-30).join('\n') || '(not recorded)'}
-
-Task it was doing: ${goal.slice(0, 300)}
-
-Rules:
-- "fails_at": the number of the first flow step that did not match the page (0 if you cannot tell).
-- "note": one sentence, under 160 characters, on what the page really looks like now. No personal data, no links.
-- Change as little as possible: keep every step that still looks right as it is. Only fix, reorder or remove the failing step(s).
-- Write every step you change in the form code can run: ${RUNNABLE_STYLE}
-- Same rules as for writing a flow: 2 to 12 short steps, inputs as {name}, quote only labels that appear in the steps it took or in the flow above, no passwords, no numbers, no links, no terminal commands.
-- If the run gives no clue how to fix it (the page was down, the user needed to sign in, the site changed in a way the steps cannot show), reply {"patch":false,"note":"..."}.
-
-Reply with ONLY JSON: {"patch":true,"fails_at":3,"note":"...","description":"${flow.description.replace(/"/g, "'").slice(0, 120)}","inputs":${JSON.stringify(flow.inputs || [])},"steps":["..."]}  or  {"patch":false,"note":"..."}`;
-  const toFlow = (o) => ({ name, description: clean(o.description, 200) || flow.description, inputs: o.inputs, steps: Array.isArray(o.steps) ? o.steps.map((x) => clean(x, 300)) : [], replaces: name });
-  const ctx = (o) => ({ goal, trace, repair: { failsAt: Number(o.fails_at) || 0, note: clean(o.note, 160) }, suggest: !learned });
-  // A learned flow is saved on trial; a flow the user owns is checked the same way, then kept as a suggestion.
-  const attempt = (o) => {
-    if (learned) return saveLearnedFlow(host, toFlow(o), ctx(o));
-    const c = checkLearnedFlow(host, toFlow(o), ctx(o));
-    if (c.errors.length) return { errors: c.errors };
-    const f = c.flow, text = proposedFlowText(dir, name, f.steps, f.description);
-    if (!text) return { errors: ['[LF16] The flow file could not be read.'] };
-    health.saveSuggestion(dir, name, { text: text.next, old: text.old, note: clean(o.note, 160), failsAt: Number(o.fails_at) || 0, reason: mode });
-    return { name };
-  };
-  let out = await askJson(prompt, { provider: settings.provider });
-  if (!out || out.patch !== true) return null;
-  let saved = attempt(out);
-  if (saved?.errors) {
-    out = await askJson(`${prompt}\n\nYour previous answer was:\n${JSON.stringify(out).slice(0, 3000)}\nIt failed these checks, so it was not saved:\n${saved.errors.map((e) => '- ' + e).join('\n')}\nFix every one (or reply {"patch":false,"note":"..."}).`, { provider: settings.provider });
-    if (!out || out.patch !== true) return null;
-    saved = attempt(out);
-    if (saved?.errors) return null;
-  }
-  return saved ? { host, name: saved.name, failsAt: Number(out.fails_at) || 0, note: clean(out.note, 160), kind: learned ? 'patched' : 'suggested' } : null;
-}
-
-/** 2d. A failed run used several learned flows: which of them failed? Returns a Set of 'host|name' (all of them when unclear). */
-export async function blameFlows({ usedFlows, goal, trace, settings }) {
-  const cand = [], seen = new Set();
-  for (const u of usedFlows) {
-    const host = path.basename(u.dir), k = `${host}|${u.name}`;
-    if (seen.has(k)) continue; seen.add(k);
-    const f = (siteFlows(host) || []).find((x) => x.name === u.name);
-    if (f?.source === 'learned') cand.push({ k, host, name: u.name, description: f.description });
-  }
-  const all = new Set(cand.map((c) => c.k));
-  if (cand.length < 2 || !trace?.length) return all;
-  const steps = [];
-  for (const t of trace) { const line = `[${t.host}] ${t.step}`; if (steps[steps.length - 1] !== line) steps.push(line); }
-  const out = await askJson(`A browser assistant used several saved flows, one after another, and the task did not finish. Which flow failed?
-
-Flows used, in order:
-${cand.map((c, i) => `${i + 1}. ${c.name} (${c.host}): ${c.description}`).join('\n')}
-
-What the assistant did (last steps):
-${steps.slice(-30).join('\n')}
-
-Task: ${goal.slice(0, 300)}
-
-Name only the flows whose steps did not work on the page. Flows that finished their part are not to blame. If you cannot tell, name them all.
-Reply with ONLY JSON: {"failed":["flow-name"]}`, { provider: settings.provider }).catch(() => null);
-  const names = new Set((Array.isArray(out?.failed) ? out.failed : []).map(String));
-  const pick = new Set(cand.filter((c) => names.has(c.name)).map((c) => c.k));
-  return pick.size ? pick : all;
-}
-
-/**
- * The user's thumbs-down on a run that finished: the flows it used did not do what was wanted. Counts it against them
- * (one blame call when several were used), then asks for a patch like after any failed run. Returns the notes to show.
- */
-export async function rateRunDown({ usedFlows, goal, trace, settings }) {
-  const notes = [];
-  const blamed = await blameFlows({ usedFlows, goal, trace, settings }).catch(() => null);
-  for (const r of demoteFlowRuns(usedFlows, blamed)) {
-    let fixed = null;
-    if (settings.learnFromChats !== false) fixed = await repairFlow({ host: r.host, name: r.name, goal, trace, settings }).catch(() => null);
-    if (fixed) notes.push(`Flow ${r.name} on ${r.host} marked as not working${fixed.failsAt ? ` at step ${fixed.failsAt}` : ''}: patched it, to be tried on the next run`);
-    else if (r.status === 'broken') notes.push(`Flow ${r.name} on ${r.host} set aside until a working run replaces it`);
-    else notes.push(`Flow ${r.name} on ${r.host} marked as not working`);
-  }
-  return notes;
-}
-
 /** 3. A summary and keywords for a saved page, so searching by other words still finds it. */
 export async function enrichPage(id, { settings }) {
   const e = kb.get(id);
@@ -408,62 +243,22 @@ function runHosts(page) {
 }
 
 /** Runs after every task. Never throws. */
-export async function afterRun({ goal, history, ok, page, settings, emit, usedFlows = [], stopped = false, noMemory = false }) {
+export async function afterRun({ goal, history, ok, page, settings, emit, stopped = false, noMemory = false }) {
   const note = (text) => { try { emit('status', text); } catch { /* window closed */ } };
-  const usedFlow = usedFlows.length > 0;
   try {
     // A failed run that went through a shortcut counts against it (two in a row and it is set aside).
     if (!ok && !stopped && !page.sawPrivate) for (const host of runHosts(page)) {
       const sc = learnShortcuts({ host, goal, urls: page.urls || [], ok: false });
       if (sc.broken.length) note(`A shortcut for ${host} failed again: set aside until a working run replaces it`);
     }
-    // How the flows used in this run did. A run the user stopped says nothing about a flow.
-    if (usedFlow && !stopped && !page.sawPrivate) {
-      const keyOf = (u) => `${path.basename(u.dir)}|${u.name}`;
-      // What the copilot reported during the run decides first: a flow it gave up on failed even if the task got done another way,
-      // and a sign-in wall or a site that was down says nothing about the flow.
-      const verdicts = new Map();
-      for (const u of usedFlows) if (!verdicts.has(keyOf(u))) verdicts.set(keyOf(u), health.verdict(u.name, ok));
-      const blamed = !ok && settings.learnFromChats !== false ? await blameFlows({ usedFlows, goal, trace: page.trace, settings }).catch(() => null) : null;
-      const handled = new Set();
-      for (const r of recordFlowRuns(usedFlows, ok, blamed, verdicts)) {
-        const vd = verdicts.get(`${r.host}|${r.name}`);
-        if (r.patched === 'kept') note(`The patched flow ${r.name} on ${r.host} worked: the fix is kept`);
-        if (r.patched === 'reverted') note(`The patched flow ${r.name} on ${r.host} did not help: back to the earlier version`);
-        if (r.patched) { handled.add(`${r.host}|${r.name}`); continue; }
-        // A failure is not the end of a flow: find the step that broke and try a patch on the next run.
-        let fixed = null;
-        if (r.failed && settings.learnFromChats !== false) { handled.add(`${r.host}|${r.name}`); fixed = await repairFlow({ host: r.host, name: r.name, goal, trace: page.trace, settings, observations: health.observations(r.name), mode: 'failed' }).catch(() => null); }
-        if (fixed) { note(`Flow ${r.name} on ${r.host} failed${fixed.failsAt ? ` at step ${fixed.failsAt}` : ''}: patched it, to be tried on the next run`); continue; }
-        if (r.changed && r.status === 'verified') note(`Flow ${r.name} on ${r.host} worked again: it is now verified`);
-        if (r.changed && r.status === 'broken') note(`Flow ${r.name} on ${r.host} failed again: set aside until a working run replaces it`);
-      }
-      // Every flow, whoever wrote it: keep its record, say when a failure was not its fault, and look for a fix when the page has moved on.
-      for (const [k, vd] of verdicts) {
-        const [host, name] = k.split('|'), u = usedFlows.find((x) => keyOf(x) === k);
-        if (vd.skip) { note(`Flow ${name} on ${host} was not counted: ${{ login: 'a sign-in was needed', blocked: 'the site blocked it', site: 'the site was not working', user: 'you stopped it', other: 'something else was in the way' }[vd.cause] || 'something else was in the way'}`); continue; }
-        health.record(u.dir, name, vd);
-        if (settings.learnFromChats === false || handled.has(k)) continue;
-        const f = (siteFlows(host) || []).find((x) => x.name === name);
-        if (!f) continue;
-        if (vd.ok && !vd.adapted.length) continue;
-        const fixed = await repairFlow({ host, name, goal, trace: page.trace, settings, observations: health.observations(name), mode: vd.ok ? 'adapted' : 'failed' }).catch(() => null);
-        if (fixed?.kind === 'suggested') note(`Suggested a fix for the flow ${name} on ${host}${fixed.failsAt ? ` (step ${fixed.failsAt})` : ''}: review it in Site packs`);
-        else if (fixed) note(`Flow ${name} on ${host} needed workarounds${fixed.failsAt ? ` at step ${fixed.failsAt}` : ''}: updated it, to be tried on the next run`);
-      }
-    }
     if (settings.learnFromChats !== false) {
       const { facts } = noMemory ? { facts: [] } : await learnMemory({ history, goal, ok, page, settings }).catch(() => ({ facts: [] }));
       if (facts.length) note(`Remembered: ${facts.join('; ')}`);
       if (ok && !page.sawPrivate) {
-        const [sites, flow] = await Promise.all([
-          learnSites({ goal, trace: page.trace, settings }).catch(() => []),
-          learnFlow({ goal, trace: page.trace, commands: page.commands, usedFlow, isPrivate: page.sawPrivate, settings }).catch(() => null),
-        ]);
+        const sites = await learnSites({ goal, trace: page.trace, settings }).catch(() => []);
         if (sites.length) note(`Learned how ${sites.join(', ')} works`);
-        if (flow) note(`${flow.updated ? 'Improved' : 'Saved'} a flow for ${flow.host}: ${flow.name}`);
         for (const host of runHosts(page)) {
-          const sc = learnShortcuts({ host, goal, urls: page.urls || [], ok: true, description: flow?.host === host ? flow.description : '' });
+          const sc = learnShortcuts({ host, goal, urls: page.urls || [], ok: true });
           if (sc.added.length) note(`Learned a shortcut for ${host}: ${sc.added[0]}${sc.added.length > 1 ? ` (+${sc.added.length - 1})` : ''}`);
           if (sc.verified.length) note(`A shortcut for ${host} worked again: it is now verified`);
         }

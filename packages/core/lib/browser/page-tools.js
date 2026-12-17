@@ -357,7 +357,7 @@ export class PageTools {
     // What Sqiril knows about this site goes in once per task; later snapshots of the same site just point back to it.
     await siteOwner.refresh(s.url); // what the site publishes about itself, fetched once a day (waits at most 2.5 s)
     let site = siteKnowledge.promptBlock(s.url);
-    if (site && Date.now() - (this.siteSeen.get(site) || 0) < 600000) site = `<site_knowledge>Same as shown earlier in this task for ${this.hostOf(s.url)} (read_flow still works).</site_knowledge>\n`;
+    if (site && Date.now() - (this.siteSeen.get(site) || 0) < 600000) site = `<site_knowledge>Same as shown earlier in this task for ${this.hostOf(s.url)} (read_guide still works).</site_knowledge>\n`;
     else if (site) this.siteSeen.set(site, Date.now());
     // A page that is mostly a canvas (Sheets, Figma, maps, drawing tools) cannot be read from the lists below. Say so, once per site.
     let hard = '';

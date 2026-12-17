@@ -6,7 +6,6 @@ import { fmtCost, fmtTokens } from "@/lib/usage"
 import type { AgentEvent, NavInfo, Provider } from "@/env"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { core } from "@/lib/core"
 import { Tip } from "@/components/ui/tooltip"
 import type { Msg } from "./chat/types"
 import { parseApproval, wrap } from "./chat/types"
@@ -34,8 +33,7 @@ const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | 
   { id: "mcpservers", name: "MCP servers" }, { id: "mcp", name: "Coding agents" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Setup guide" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
 ]
 const LAST_CHAT = "sqiril.chat.last" // the chat to reopen when the side panel is opened again
-const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings", "agent", "status"]) // a flow command may not take these names
-export function ChatPanel({ provider, models, onClose, pack, url }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; url?: string }) {
+export function ChatPanel({ provider, models, onClose, pack }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"] }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
   // Sqiril Copilot runs on a coding agent already installed on this computer. If there is none, say so up front.
   const [noAgent, setNoAgent] = useState(false)
@@ -82,7 +80,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     return () => clearTimeout(t)
   }, [msgs, chatId])
 
-  const newChat = (folder = "") => { if (running) return; dropPending(); startFolder.current = folder; setRateable(false); setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
+  const newChat = (folder = "") => { if (running) return; dropPending(); startFolder.current = folder; setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
   const openHistory = async () => {
     if (!showHistory) {
       try { setPast(await window.sqiril.chatsList()) }
@@ -94,10 +92,9 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     startFolder.current = ""
     if (id !== chatId) dropPending()
     const m = await window.sqiril.chatsGet(id)
-    if (m) { setRateable(false); setMsgs((m as Msg[]).map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision: "expired" }) } : x }));  setChatId(id); setShowHistory(false) }
+    if (m) { setMsgs((m as Msg[]).map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision: "expired" }) } : x }));  setChatId(id); setShowHistory(false) }
   }
   const [usage, setUsage] = useState({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false })
-  const [rateable, setRateable] = useState(false) // the last answer used saved flows, so it can be marked as not right
   const runningRef = useRef(false)
   runningRef.current = running
   const msgsRef = useRef(msgs)
@@ -120,7 +117,6 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
     const off = window.sqiril.onAgent((e: AgentEvent) => {
       if (e.kind === "paused") { setPaused(e.text === "1"); return }
       if (e.kind === "done") { setRunning(false); setPaused(false); return }
-      if (e.kind === "rateable") { setRateable(true); return }
       if (e.kind === "file") { // a file the Copilot made or changed: a card in the chat that opens in the viewer
         try { const f = JSON.parse(e.text) as ChatFile; setMsgs((m) => [...m, { kind: "assistant", text: "", files: [f] }]) } catch { /* not a file */ }
         return
@@ -143,7 +139,6 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   useEffect(() => { const last = msgs[msgs.length - 1]; if (nearEnd.current || last?.kind === "user") end.current?.scrollIntoView({ block: "end", behavior: "smooth" }) }, [msgs])
 
   const items = useMemo(() => group(msgs), [msgs])
-  const lastReply = items.reduce((n, it, i) => (it.type === "msg" && it.kind === "assistant" ? i : n), -1)
 
   const historyOf = () => msgs.flatMap((m) => (m.kind === "user" || m.kind === "assistant") && m !== INTRO ? [{ role: m.kind, text: historyLine(m.text, m.files, m.kind) }] : [])
   const answerApproval = (id: string, decision: "once" | "always" | "session" | "deny") => {
@@ -196,7 +191,6 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const start = (shown: string, task: string, history: { role: "user" | "assistant"; text: string }[], as?: string, files?: ChatFile[]) => {
     setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m : [...m, { kind: "user", text: shown, ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
     setGoal(""); setRunning(true)
-    setRateable(false)
     window.sqiril.run(task, history, as ?? agent, noMem ? { noMemory: true } : undefined)
   }
 
@@ -292,77 +286,20 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       say(`${p.name} now uses **${pick.name}**${pick.id ? "" : " (its own setting)"} from your next message.`)
     } },
     { name: "save", hint: "Save the current page to the Brain", info: "Saves the current page to your Brain so you can search it later.", run: async () => { const r = await window.sqiril.kbSavePage(); say(r.ok ? `Saved “${r.title}” to the Brain.` : r.error ?? "Open a web page first", r.ok ? "assistant" : "error") } },
-    ...(pack?.commands ?? []).filter((fc) => !BUILTIN.has(fc.command)).map((fc) => ({ name: fc.command, hint: `/${fc.command} [details]: ${fc.description || fc.flow} (${pack!.name} flow)`, info: `${fc.description || fc.flow}. This is a flow from the “${pack!.name}” site pack.${fc.asks.length ? ` Before it runs, Sqiril Copilot asks you: ${fc.asks.map((q) => q.split("|")[0].trim()).join(" · ")}` : ""}`, run: (a: string) => {
-      const asks = fc.asks.length ? `Before doing anything, use ask_user to ask me each of these, one at a time (format "question | option | option"; skip any that I already answered below):\n${fc.asks.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n` : "Use ask_user if you need any detail that is not given below.\n"
-      start(a ? `/${fc.command} ${a}` : `/${fc.command}`, `Run the "${fc.flow}" flow of this site's knowledge on the current page: call read_flow with "${fc.flow}" and follow it. ${asks}${a ? `What I already told you: ${a}\n` : ""}Then carry out the flow's steps.`, historyOf())
-    } })),
     { name: "activity", hint: "Show what Sqiril did in the browser", info: "Lists the latest clicks, typing, pages opened, commands and saves the copilot made. Actions in private tabs show no address or text. Use /activity clear to erase the log.", run: async (a) => {
       if (/^clear/i.test(a.trim())) { window.sqiril.activityClear(); return say("Activity log cleared.") }
       const l = await window.sqiril.activityList()
       if (!l.length) return say("Nothing logged yet.")
       say(l.slice(0, 25).map((x) => `- ${new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · **${x.tool.replace(/_/g, " ")}** ${x.what}${x.ok ? "" : ` (failed${x.error ? ": " + x.error : ""})`}${x.url && x.tool !== "navigate" ? ` — ${x.url.slice(0, 60)}` : ""}`).join("\n"))
     } },
-    { name: "flows", hint: "/flows [words]: flows for this site; /flows add|run|create <number>", info: "Lists the flows you have for the site in this tab, flows the site publishes that you do not have yet, and tasks the site's guide says are worth a flow. /flows <words> filters. /flows add 3 adds flow 3 to your pack (the pack is created if this site has none); /flows run 3 adds it and runs it; /flows create 5 has the Copilot do task 5 once and saves what worked as a flow.", run: async (a) => {
-      if (!/^https:/i.test(url ?? "")) return say("Open a secure (https) website in this tab first. Site packs are only for https sites.", "error")
-      type Item = { kind: "mine" | "new" | "wanted"; name: string; description: string; enabled?: boolean; inputs: string[]; from?: string }
-      const load = async () => {
-        const r = await core.rpc("flows:forUrl", [url], true) as { ok: boolean; reason?: string; host: string; mine: { name: string; description: string; inputs: string[]; enabled: boolean }[]; available: { name: string; description: string; inputs: string[]; from: string }[]; wanted?: { name: string; description: string; inputs: string[] }[] }
-        if (!r.ok) throw new Error(r.reason || "Could not read the flows.")
-        return { host: r.host, items: [...r.mine.map((f): Item => ({ ...f, kind: "mine" })), ...r.available.map((f): Item => ({ ...f, kind: "new" })), ...(r.wanted ?? []).map((f): Item => ({ ...f, kind: "wanted" }))] }
-      }
-      try {
-        const t = a.trim(), act = /^(add|run|create)\s+(.+)$/i.exec(t)
-        const { host, items } = await load()
-        if (act) {
-          const key = act[2].trim().toLowerCase(), f = /^\d+$/.test(key) ? items[Number(key) - 1] : items.find((x) => x.name.toLowerCase() === key || x.name.toLowerCase().replace(/-/g, " ") === key)
-          if (!f) return say(`No flow "${act[2].trim()}" for ${host}. Try /flows to see the numbers.`, "error")
-          if (f.kind === "wanted") {
-            if (act[1].toLowerCase() !== "create") return say(`**${f.name}** is a task the site lists, not a flow yet. Use /flows create ${f.name} and the Copilot will do it once and save what worked.`, "error")
-            const r = await core.rpc("flows:wantedCreate", [url, f.name], true) as { ok: boolean; error?: string }
-            return r.ok ? undefined : say(r.error ?? "Could not start that.", "error")
-          }
-          if (act[1].toLowerCase() === "create") return say(`**${f.name}** already exists. Use /flows run ${f.name}.`, "error")
-          if (f.kind === "new") {
-            const r = await core.rpc("flows:add", [url, f.name], true) as { ok: boolean; error?: string }
-            if (!r.ok) return say(r.error ?? "Could not add that flow.", "error")
-            if (act[1].toLowerCase() === "add") return say(`Added **${f.name}** to your ${host} pack. Run it with /flows run ${f.name}, or manage it in Site packs.`)
-          } else if (act[1].toLowerCase() === "add") return say(`**${f.name}** is already in your ${host} pack.`)
-          if (f.kind === "mine" && f.enabled === false) return say(`**${f.name}** is switched off. Turn it on in Site packs > ${host} > Flows to run it.`, "error")
-          return runFlow({ command: "", flow: f.name, asks: [] })
-        }
-        const words = t.toLowerCase().split(/\s+/).filter(Boolean)
-        const hit = (f: Item) => words.every((w) => `${f.name} ${f.description}`.toLowerCase().includes(w))
-        const line = (f: Item, i: number) => `${i + 1}. **${f.name.replace(/-/g, " ")}**${f.inputs.length ? ` (${f.inputs.join(", ")})` : ""}${f.enabled === false ? " · off" : ""}${f.description ? `: ${f.description}` : ""}`
-        const mine = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "mine" && hit(f)), fresh2 = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "new" && hit(f)), wanted = items.map((f, i) => [f, i] as const).filter(([f]) => f.kind === "wanted" && hit(f))
-        if (!mine.length && !fresh2.length && !wanted.length) return say(items.length ? `No flow for ${host} matches "${t}". /flows lists them all.` : `No flows for ${host} yet. Do a task here and Sqiril saves one, or record one with /record. If the site publishes flows for Sqiril they appear here.`)
-        say([`**Flows for ${host}**`, mine.length ? `\nIn your pack (/flows run <number>)\n${mine.map(([f, i]) => line(f, i)).join("\n")}` : "", fresh2.length ? `\nPublished by the site, not in your pack yet (/flows add <number>, or /flows run <number> to add and run)\n${fresh2.map(([f, i]) => line(f, i)).join("\n")}` : "", wanted.length ? `\nTasks the site lists, no flow yet (/flows create <number>: the Copilot does it once and saves what worked)\n${wanted.map(([f, i]) => line(f, i)).join("\n")}` : ""].filter(Boolean).join("\n"))
-      } catch (e) { say(String((e as Error).message ?? e), "error") }
-    } },
-    { name: "find-flow", hint: "/find-flow <what you want to do>: find the flow for a task", info: "Describe the task in your own words, e.g. /find-flow check where my order is. Sqiril ranks the flows of this site (yours, then ones the site publishes) by how well they fit, and says how to run or add the best one. If nothing here fits, it looks at your flows for other sites.", run: async (a) => {
-      const t = a.trim()
-      if (!t) return say("Say what you want to do, for example /find-flow create an issue.", "error")
-      if (!/^https:/i.test(url ?? "")) return say("Open a secure (https) website in this tab first. Site packs are only for https sites.", "error")
-      try {
-        type F = { name: string; description: string; inputs: string[]; kind: "mine" | "new" | "other"; host: string; enabled?: boolean; score: number }
-        const r = await core.rpc("flows:find", [url, t], true) as { ok: boolean; error?: string; host: string; here: F[]; other: F[] }
-        if (!r.ok) return say(r.error ?? "Could not search the flows.", "error")
-        const row = (f: F, i: number) => `${i + 1}. **${f.name.replace(/-/g, " ")}**${f.inputs.length ? ` (${f.inputs.join(", ")})` : ""}${f.enabled === false ? " · off" : ""}${f.description ? `: ${f.description}` : ""}`
-        if (r.here.length) {
-          const best = r.here[0]
-          return say(`**Flows for "${t}" on ${r.host}**\n\n${r.here.map(row).join("\n")}\n\nBest fit: ${best.kind === "new" ? `published by the site, not in your pack yet. \`/flows run ${best.name}\` adds it and runs it, or \`/flows add ${best.name}\` only adds it` : best.enabled === false ? `**${best.name}**, but it is switched off in Site packs` : `**${best.name}**. Run it with \`/flows run ${best.name}\``}.`)
-        }
-        if (r.other.length) return say(`No flow for ${r.host} fits "${t}". You have ${r.other.length === 1 ? "one" : "some"} for other sites:\n\n${r.other.map((f, i) => `${i + 1}. **${f.name.replace(/-/g, " ")}** (${f.host})${f.description ? `: ${f.description}` : ""}`).join("\n")}\n\nThey are written for those sites, so open the site first and use /flows there.`)
-        say(`No flow fits "${t}" on ${r.host}. Just ask for it: Sqiril does the task and saves a flow for next time, or show it once with /record.`)
-      } catch (e) { say(String((e as Error).message ?? e), "error") }
-    } },
     { name: "memory", hint: "/memory off | on: stop (or resume) using and saving memory in this chat", info: "/memory off: in this chat the Copilot does not look at what it remembers about you and saves nothing new, so old preferences cannot get in the way. /memory on turns it back on. Nothing stored is changed. To keep something but stop using it, use Set aside on the Brain page.", run: (t) => { const v = t.trim().toLowerCase(); if (v === "off") { setNoMem(true); say("Memory is off for this chat: nothing is used from it and nothing new is saved. Type /memory on to turn it back on.") } else if (v === "on") { setNoMem(false); say("Memory is on again.") } else say(`Memory is ${noMem ? "off" : "on"} for this chat. Use /memory off or /memory on.`) } },
     { name: "help", hint: "List the commands", info: "Lists every command available on this page, including flow commands from what Sqiril knows about this site.", run: () => say(commands.map((c) => `- \`/${c.name}\`: ${c.hint}`).join("\n")) },
   ]
   const fresh = msgs.length === 1 && msgs[0] === INTRO
-  // Every flow of the pack can be started with one click, with or without a slash command.
-  const runFlow = (fc: { command: string; flow: string; asks: string[] }, a = "") => {
-    const asks = fc.asks.length ? `Before doing anything, use ask_user to ask me each of these, one at a time (format "question | option | option"; skip any that I already answered below):\n${fc.asks.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n` : "Use ask_user if you need any detail that is not given below.\n"
-    start(a ? `${fc.flow}: ${a}` : `Run flow: ${fc.flow}`, `Run the "${fc.flow}" flow of this site's knowledge on the current page: call read_flow with "${fc.flow}" and follow it. ${asks}${a ? `What I already told you: ${a}\n` : ""}Then carry out the flow's steps.`, historyOf())
+  // Every operation of this site's guide can be started with one click.
+  const runOperation = (op: { name: string; inputs: string[] }) => {
+    const asks = op.inputs.length ? `Before doing anything, use ask_user to ask me for each of these, one at a time (format "question | option | option"; skip any that I already answered): ${op.inputs.join(", ")}.\n` : ""
+    start(op.name, `Do the "${op.name}" operation of this site's guide on the current page: call read_guide with "${op.name}" and follow it, checking each step against the page. ${asks}Stop and ask me where the guide says to ask first.`, [])
   }
   // An unfinished flow run (saved by the copilot after each step) can be resumed, even after restarting Sqiril.
   const [resumable, setResumable] = useState<{ flow: string; step: number; total: number; notes: string; url: string } | null>(null)
@@ -374,16 +311,14 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
   const runDue = (t: { id: string; goal: string }) => { window.sqiril.scheduleDone(t.id); setDueTasks((d) => d.filter((x) => x.id !== t.id)); start(`Reminder: ${t.goal.slice(0, 80)}`, t.goal, []) }
   const resumeRun = () => {
     const r = resumable; if (!r) return
-    start(`Resume ${r.flow.replace(/-/g, " ")} from step ${r.step + 1}`, `Resume the "${r.flow}" flow of this site's knowledge. It was stopped after step ${r.step}${r.total ? ` of ${r.total}` : ""}.${r.url ? ` It was working on ${r.url}; open that page first if the current tab is not it.` : ""} Call read_flow with "${r.flow}", then continue from step ${r.step + 1} without redoing earlier steps. Notes saved at the time: ${r.notes || "(none)"}. Keep calling flow_progress after each step.`, historyOf())
+    start(`Resume ${r.flow.replace(/-/g, " ")} from step ${r.step + 1}`, `Resume the task "${r.flow}" (see this site's guide). It was stopped after step ${r.step}${r.total ? ` of ${r.total}` : ""}.${r.url ? ` It was working on ${r.url}; open that page first if the current tab is not it.` : ""} Call read_flow with "${r.flow}", then continue from step ${r.step + 1} without redoing earlier steps. Notes saved at the time: ${r.notes || "(none)"}. Keep calling flow_progress after each step.`, historyOf())
   }
-  const flowItems = (pack?.list ?? []).map((fc) => ({ name: `flow:${fc.flow}`, hint: "", title: fc.flow.replace(/-/g, " "), sub: fc.description || "Flow from this site's pack", fc, run: () => runFlow(fc) }))
+  const flowItems = (pack?.list ?? []).map((op) => ({ name: `op:${op.id}`, hint: "", title: op.name, sub: op.description || "From this site's guide", run: () => runOperation(op) }))
   const isFresh = fresh && !showHistory
-  const runCmd = (c: { name: string; hint: string; run: (a: string) => void | Promise<void> }) => { if (c.hint.startsWith("/") && !c.name.startsWith("flow:")) { setGoal(`/${c.name} `); setTimeout(() => taRef.current?.focus(), 0) } else { if (!["new", "clear"].includes(c.name)) echo(`/${c.name}`); void c.run("") } }
-  const flowCmds = commands.filter((c) => (pack?.commands ?? []).some((fc) => fc.command === c.name))
+  const runCmd = (c: { name: string; hint: string; run: (a: string) => void | Promise<void> }) => { if (c.hint.startsWith("/") && !c.name.startsWith("op:")) { setGoal(`/${c.name} `); setTimeout(() => taRef.current?.focus(), 0) } else { if (!["new", "clear"].includes(c.name)) echo(`/${c.name}`); void c.run("") } }
   const quick = [...flowItems, ...commands.filter((c) => ["summarize", "explain-sitemap"].includes(c.name))].slice(0, 6)
   const starters = [
     ...flowItems.slice(0, 3),
-    ...flowCmds.slice(0, 0).map((c) => ({ ...c, title: `/${c.name}`, sub: (pack?.commands ?? []).find((fc) => fc.command === c.name)?.description || "Flow from this site's pack" })),
     ...commands.filter((c) => c.name === "summarize").map((c) => ({ ...c, title: "Summarize this page", sub: "Key points in a few bullets" })),
     ...commands.filter((c) => c.name === "explain-sitemap").map((c) => ({ ...c, title: "Explain this site", sub: "Sections, key pages, where things are" })),
   ].slice(0, 5)
@@ -536,7 +471,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
               ) : it.kind === "assistant" ? (
                 <>
                   {it.files?.length ? <MessageFiles tone="assistant" files={it.files} previews={previews.current} onOpen={setViewing} /> : null}
-                  {it.text || !it.files?.length ? <Reply text={it.text} onRateDown={rateable && !running && i === lastReply ? () => window.sqiril.rateDown() : undefined} /> : null}
+                  {it.text || !it.files?.length ? <Reply text={it.text} /> : null}
                 </>
               ) : (
                 <>
@@ -578,7 +513,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
         <ControlBar running={running} paused={paused} />
         {!running && !goal && !isFresh && !showHistory && quick.length > 0 && (
           <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-            {quick.map((c) => { const Icon = CMD_ICON[c.name] ?? Zap; const isFlow = c.name.startsWith("flow:"); return (
+            {quick.map((c) => { const Icon = CMD_ICON[c.name] ?? Zap; const isFlow = c.name.startsWith("op:"); return (
               <button key={c.name} type="button" title={(c as { sub?: string }).sub ?? (c as { info?: string }).info ?? c.hint} onClick={() => runCmd(c)}
                 className={cn("flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all hover:-translate-y-px hover:shadow-sm active:translate-y-0", isFlow ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15" : "bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground")}>
                 <Icon className="size-3" />{isFlow ? (c as { title: string }).title : `/${c.name}`}
@@ -625,8 +560,8 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
             <ModelPick provider={provider} found={found} disabled={running} />
             <SubModelPick provider={provider} models={models} disabled={running} />
             {pack && (
-              <span className="inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary" title={`The “${pack.name}” site pack is active on this page: Sqiril Copilot knows this site${pack.flows ? ` and ${pack.flows} flow${pack.flows === 1 ? "" : "s"}` : ""}.`}>
-                <Package className="size-3 shrink-0" /><span className="truncate">{pack.name}</span>{pack.flows > 0 && <span className="shrink-0 opacity-70">· {pack.flows}</span>}
+              <span className="inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary" title={`The “${pack.name}” site pack is active on this page: Sqiril Copilot knows this site${pack.operations ? ` and ${pack.operations} operation${pack.operations === 1 ? "" : "s"}` : ""}.`}>
+                <Package className="size-3 shrink-0" /><span className="truncate">{pack.name}</span>{pack.operations > 0 && <span className="shrink-0 opacity-70">· {pack.operations}</span>}
               </span>
             )}
             <div className="ml-auto flex items-center gap-1">

@@ -31,6 +31,7 @@ import * as mapStore from "./lib/sites/map-store.js";
 import * as permissions from "./lib/safety/permissions.js";
 import * as webProjects from "./lib/sites/web-projects.js";
 import * as siteOwner from "./lib/sites/site-owner.js";
+import { validateGuide, template as guideTemplate } from "./lib/sites/site-guide.js";
 import { iconFor, hostOf } from "./lib/browser/favicons.js";
 import * as watch from "./lib/sites/watch.js";
 import * as recorder from "./lib/browser/recorder.js";
@@ -88,7 +89,6 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
         push("agent:event", { kind: "error", text: /already running/i.test(m) ? "A task is already running. Wait for it to finish, or press Stop first." : m });
       });
     },
-    "agent:rate-down": () => runner.rateDown(),
     "agent:stop": () => runner.stop(),
     "agent:pause": (takeOver) => runner.pause(!!takeOver),
     "agent:resume": () => runner.resume(),
@@ -312,43 +312,32 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:list": () => { try { siteKnowledge.refreshProjects(); } catch { /* listed as they are */ } return siteKnowledge.list(); },
     "packs:siteGuides": () => siteOwner.list(),
     "packs:siteGuideOff": (host, off) => { siteOwner.setOff(String(host), !!off); push("packs:changed"); },
-    "packs:flowGet": (p, name) => { try { return siteKnowledge.getFlowFile(String(p), String(name)); } catch { return null; } },
-    "packs:flowSave": (p, name, text) => { try { siteKnowledge.saveFlowFile(String(p), String(name), String(text || "")); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:remove": (p) => { let r = { ok: true }; try { siteKnowledge.remove(String(p)); } catch (e) { r = { ok: false, error: `Could not remove the pack: ${String(e.message || e)}` }; } push("packs:changed"); return r; },
     "packs:tipRemove": (p, text) => { try { siteKnowledge.removeTip(String(p), String(text)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:shortcutRemove": (p, url) => { try { siteKnowledge.removeShortcut(String(p), String(url)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
-    "packs:suggestionAccept": (p, name) => { try { siteKnowledge.acceptSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
-    "packs:suggestionDismiss": (p, name) => { try { siteKnowledge.dismissSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
-    "packs:flowRestore": (p, name) => { try { siteKnowledge.restoreFlow(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     // Site maps of a pack (see lib/sites/map-store.js). The pack path says which site; a name that is not a plain map name is refused by the store's own name cleaning.
     "maps:list": (p) => { try { return { ok: true, maps: mapStore.viewMaps(siteKnowledge.assertPack(p)) }; } catch (e) { return fail(e); } },
     "maps:remove": (p, name) => { try { mapStore.removeMap({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
     "maps:suggestionAccept": (p, name) => { try { mapStore.acceptSuggestion({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
     "maps:suggestionDismiss": (p, name) => { try { mapStore.dismissSuggestion({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
     "maps:restore": (p, name) => { try { mapStore.restoreMap({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
-    "packs:flowEnable": (p, name, on) => { try { siteKnowledge.setFlowEnabled(String(p), String(name), !!on); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "permissions:list": (site) => ({ kinds: permissions.kinds(), grants: permissions.list(site ? String(site) : "") }),
     "permissions:set": async (kind, scope, how) => { try { if (how === "ask") await permissions.revoke(String(kind), String(scope)); else if (!(await permissions.grant(String(kind), String(scope), how === "session" ? "session" : "always"))) throw new Error("Unknown permission."); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:enable": (p, on) => { siteKnowledge.setEnabled(String(p), !!on); push("packs:changed"); },
     "packs:recordings": (p) => { try { const x = siteKnowledge.list().find((k) => k.path === String(p)); if (!x) return []; const res = x.matches.map((g) => siteKnowledge.globToRe(g)); return recorder.listRecordings().filter((r) => res.some((re) => re.test(String(r.start || "")) || re.test(String(r.start || "").replace(/\/?$/, "/")))); } catch { return []; } },
-    "packs:recordingFlow": (p, name) => { try { const r = recorder.loadRecording(String(name)); if (!r) return { ok: false, error: "That recording is gone." }; packOf(p); const f = siteKnowledge.flowFromRecording(r, recorder.describe); push("packs:changed"); return { ok: true, name: f.name }; } catch (e) { return fail(e); } },
     "packs:icons": () => { const out = {}; try { for (const x of siteKnowledge.list()) { const h = hostOf(x.matches); const i = h ? iconFor(h, () => push("packs:changed")) : ""; if (i) out[x.path] = i; } } catch { /* letters are shown */ } return out; },
+    "packs:guideCheck": (text, host) => { const v = validateGuide(String(text ?? ""), { host: String(host || "") }); return { ok: v.ok, errors: v.errors, warnings: v.warnings, operations: v.guide.operations.map((o) => ({ name: o.name, id: o.id, description: o.useWhen, inputs: o.inputs.map((i) => i.name), steps: o.steps.length })) }; },
+    "packs:guideTemplate": (host, name) => guideTemplate(String(host || "example.com"), String(name || "")),
+    "packs:guideSave": fileCall((p, t) => siteKnowledge.writePackFile(packOf(p), "GUIDE.md", String(t ?? ""))),
     "packs:files": fileCall((p) => siteKnowledge.listFiles(packOf(p))),
     "packs:fileGet": fileCall((p, f) => ({ text: siteKnowledge.readPackFile(packOf(p), f) })),
     "packs:fileSave": fileCall((p, f, t) => siteKnowledge.writePackFile(packOf(p), String(f), String(t ?? ""))),
     "packs:fileDelete": fileCall((p, f) => siteKnowledge.deletePackFile(packOf(p), String(f))),
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},
-    // /flows in the side panel: your flows for the page, and flows its site publishes that you can add
-    "flows:forUrl": async (url) => { try { await siteOwner.refresh(String(url || "")); return siteKnowledge.flowsForUrl(String(url || "")); } catch (e) { return { ok: false, reason: String(e.message || e), mine: [], available: [], wanted: [] }; } },
-    // Create a flow the site's discovery guide asks for: the Copilot does the task once and Sqiril saves what worked (see startWanted)
-    "flows:wantedCreate": (url, name) => { try { const r = siteKnowledge.startWanted(String(url || ""), String(name || "")); askChat({ shown: r.shown, task: r.task }); return { ok: true, host: r.host }; } catch (e) { return fail(e); } },
-    "flows:find": (url, text) => { try { return { ok: true, ...siteKnowledge.findFlows(String(url || ""), String(text || "")) }; } catch (e) { return { ok: false, here: [], other: [], error: String(e.message || e) }; } },
-    "packs:flowCreate": (target, d) => { try { const r = { ok: true, ...siteKnowledge.createFlow(String(target), d || {}) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
-    "flows:add": (url, name) => { try { const r = { ok: true, ...siteKnowledge.addPublishedFlow(String(url), String(name)) }; push("packs:changed"); return r; } catch (e) { return fail(e); } },
-    // What the chat shows for the page you are on: the pack name and its flows with their commands
+    // What the chat shows for the page you are on: the pack name and the operations of its guide
     "nav:rule": async (url) => (await import("./lib/safety/platform-rules.js")).ruleForUrl(String(url || "")),
-    "nav:pack": (url) => { try { const p = siteKnowledge.forUrl(String(url || "")); if (!p) return null; const list = p.flows.filter((f) => f.status !== "broken" && siteKnowledge.flowShownOn(f, url)).map((f) => ({ command: f.command || "", flow: f.name, description: f.description || "", asks: f.asks || [] })); return { name: p.name, flows: list.length, list, commands: list.filter((f) => f.command) }; } catch { return null; } },
+    "nav:pack": (url) => { try { const p = siteKnowledge.forUrl(String(url || "")); if (!p) return null; const list = siteKnowledge.operationsOf(String(url || "")); return { name: p.name, operations: list.length, list }; } catch { return null; } },
     // Web testing: local web projects and what their .sqiril folders hold
     "web:list": () => { const extra = []; try { for (const x of siteKnowledge.list()) for (const p of x.projects || []) extra.push(p); } catch { /* none */ } return webProjects.list(extra); },
     "web:add": async (dir) => { try { const root = webProjects.rootOf(dir); await webProjects.remember(root, "manual"); push("web:changed"); return { ok: true, path: root }; } catch (e) { return fail(e); } },
@@ -362,18 +351,18 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       if (runner.busy()) return { ok: false, error: "Sqiril Copilot is busy. Wait for the current task to finish." };
       const results = [];
       for (const t of list) {
-        const r = { name: t.name, pass: false, checks: [], answer: "", flows: [] };
+        const r = { name: t.name, pass: false, checks: [], answer: "", guides: [] };
         try {
           if (!t.goal) throw new Error('missing "goal:"');
           const out = await runner.runTask(t.goal, { start: t.start });
-          r.answer = out.answer; r.flows = out.flows;
+          r.answer = out.answer; r.guides = out.guides;
           if (out.error) throw new Error(out.error);
           const chk = (label, ok) => r.checks.push({ label, ok });
           const ex = t.expect;
           if (ex.url_contains) chk(`URL contains "${ex.url_contains}"`, out.url.includes(ex.url_contains));
           if (ex.text_contains) chk(`page shows "${ex.text_contains}"`, out.text.toLowerCase().includes(ex.text_contains.toLowerCase()));
           if (ex.answer_contains) chk(`answer mentions "${ex.answer_contains}"`, r.answer.toLowerCase().includes(ex.answer_contains.toLowerCase()));
-          if (ex.flow_read) chk(`read flow "${ex.flow_read}"`, r.flows.includes(ex.flow_read));
+          const want = ex.guide_read || ex.flow_read; if (want) chk(`read the guide operation "${want}"`, r.guides.includes(String(want).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")));
           if (!r.checks.length) chk("finished without errors", true);
           r.pass = r.checks.every((c) => c.ok);
         } catch (e) { r.checks.push({ label: String(e.message || e), ok: false }); }
@@ -430,7 +419,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "chats:folderRename": (o) => chats.renameFolder(o?.id, o?.name),
     "chats:folderDelete": (id) => chats.deleteFolder(id),
     "chats:move": (o) => chats.move(o?.id, o?.folder),
-    // files, activity, reminders, flows
+    // files, activity, reminders
     "connectors:list": () => connectors.list(),
     "connectors:connect": async (id) => { try { const t = connectors.connectTask(String(id || "")); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "connectors:connectCustom": async (name, host) => { try { const t = connectors.customConnectTask(name, host); return { ok: true, status: await askChatStatus({ shown: t.shown, task: t.task }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
