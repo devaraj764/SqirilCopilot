@@ -23,7 +23,7 @@ The updater only accepts files signed with the key whose public half is in `taur
 
 `apps/desktop/scripts/stage.mjs` (run by `npm run app:stage`, before `tauri build`) builds both UIs and copies `packages/cli`, `packages/core`, `apps/extension`, `apps/panel/dist` and a production-only `node_modules` into `apps/desktop/src-tauri/stage/`, with the same layout as the repository. It builds the native-messaging host and downloads the Node.js 24 runtime for the build machine into `src-tauri/binaries/sqiril-node-<target>`, which Tauri bundles as a sidecar (installed as `sqiril-node`, never `node`, so it cannot collide with the system's nodejs package). Nothing needs to be installed on the user's computer.
 
-Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core`, `pdfjs-dist` and `ws`. React, Vite and Tailwind are build-time only.
+Runtime dependencies are only `@modelcontextprotocol/sdk`, `axe-core` and `ws`. React, Vite and Tailwind are build-time only.
 
 ## How people get it and update it
 

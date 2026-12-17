@@ -11,7 +11,7 @@ Sqiril Copilot is an AI assistant that works inside your own Chrome. You tell it
 - **Does tasks on websites.** Opens, reads, clicks, types and fills in forms in the tabs it is allowed to use. You choose which tabs.
 - **Remembers (the Brain).** Notes, facts and documents it can search later, optionally by meaning (Hybrid Brain).
 - **Learns each site (site packs and flows).** Keeps what it learned about a site, and repeats steps you recorded once.
-- **Works with your files.** Reads, edits and makes Word, Excel, PowerPoint, PDF and text files. It asks once whether to edit the original or make a copy, and the first version of an edited original is kept so you can undo. It can also convert PDF, Word, Markdown and text to Word, PDF, Markdown, text or a web page.
+- **Works with your files.** Reads, edits and makes Word, Excel, PowerPoint, PDF and text files. It asks once whether to edit the original or make a copy, and the first version of an edited original is kept so you can undo. It can also convert Word, Markdown and text to Word, PDF, Markdown, text or a web page.
 - **Uses services through their API** (connectors) instead of clicking through the website, where that is safer and faster.
 - **Watches and reminds.** Page watchers and recurring tasks.
 - **Keeps you in control.** Approvals before risky actions, a log of what it did, and everything stored on your computer.

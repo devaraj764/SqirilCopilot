@@ -63,7 +63,7 @@ function FilePage({ target }: { target: Target }) {
     const n = r.missing?.length ?? 0
     return n ? { note: `Saved, but ${n} change${n === 1 ? " was" : "s were"} not found in the file and left out${r.missing && r.missing.length <= 3 ? `: ${r.missing.join(", ")}` : ""}.` } : {}
   }
-  // PDF, Word, Markdown or text to another format: the result is a new file (the original is kept) and it opens, ready to edit or download.
+  // Word, Markdown or text to another format: the result is a new file (the original is kept) and it opens, ready to edit or download.
   const convert = async (to: ConvertTo) => {
     const r = await window.sqiril.filesConvert(target.kind === "my" ? { kind: "my", id: target.id } : { kind: "chat", chat: target.chat, id: target.id }, to)
     if (!r.ok || !r.chat || !r.id) return r.error ?? "Could not convert this file."

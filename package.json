@@ -9,7 +9,6 @@
     "@tauri-apps/plugin-autostart": "^2.7.0",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "axe-core": "^4.14.1",
-    "pdfjs-dist": "^6.5.438",
     "quickjs-emscripten": "^0.32.0",
     "ws": "^8.23.1"
   },
