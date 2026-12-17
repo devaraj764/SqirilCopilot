@@ -1,0 +1,42 @@
+// A real headless Chromium for tests, driven over the debugging pipe: no extension, no core, no network beyond a local server.
+// launch() -> { wc, navigate(url), close() }. wc.executeJavaScript(src) is what the page tools expect: the expression is evaluated in the page and awaited.
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+export const chromePath = () => [process.env.SQIRIL_TEST_CHROME, path.join(os.homedir(), ".cache/ms-playwright/chromium-1200/chrome-linux64/chrome")].find((p) => p && fs.existsSync(p))
+
+export async function launch() {
+  const chrome = chromePath(); if (!chrome) throw new Error("no Chromium found")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cdp-"))
+  const proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--remote-debugging-pipe", `--user-data-dir=${path.join(dir, "profile")}`, "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
+  const to = proc.stdio[3], from = proc.stdio[4]
+  let id = 0, buf = ""
+  const pending = new Map(), listeners = new Set()
+  from.on("data", (d) => {
+    buf += d.toString("utf8"); let i
+    while ((i = buf.indexOf("\0")) >= 0) {
+      const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1)
+      if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result) }
+      else for (const l of listeners) l(m)
+    }
+  })
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const n = ++id; pending.set(n, { resolve, reject }); to.write(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }) + "\0") })
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" })
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
+  await send("Page.enable", {}, sessionId)
+  const wc = {
+    executeJavaScript: async (src) => {
+      const r = await send("Runtime.evaluate", { expression: src, awaitPromise: true, returnByValue: true }, sessionId)
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+      return r.result.value
+    },
+  }
+  const navigate = async (url) => {
+    const loaded = new Promise((resolve) => { const l = (m) => { if (m.method === "Page.loadEventFired" && m.sessionId === sessionId) { listeners.delete(l); resolve() } }; listeners.add(l) })
+    await send("Page.navigate", { url }, sessionId); await loaded
+  }
+  const close = () => { try { proc.kill("SIGKILL") } catch { /* gone */ } fs.rmSync(dir, { recursive: true, force: true }) }
+  return { wc, navigate, close }
+}

@@ -94,3 +94,15 @@ test("in a real browser each situation gets its own code, the steadiest identifi
     assert.equal(res[10].coveredBy.tag, "div", "a covered answer says what covers it")
   } finally { fs.rmSync(d, { recursive: true, force: true }) }
 })
+
+test("a list is found by its role: ul and ol are candidates", { skip: !chrome && "no Chromium found" }, () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "resolve2-"))
+  const run = `Promise.all([${[{ role: "list" }, { role: "listitem", name: "Second" }].map((b) => resolveScript(normalize(b))).join(",")}]).then(function(r){document.getElementById('o').textContent=JSON.stringify(r)})`
+  fs.writeFileSync(path.join(d, "p.html"), `<!doctype html><ul id="l"><li>First</li><li>Second</li></ul><ol><li>x</li></ol><pre id="o"></pre><script>${run}</script>`)
+  try {
+    const r = spawnSync(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", `--user-data-dir=${path.join(d, "pr")}`, "--virtual-time-budget=3000", "--dump-dom", `file://${path.join(d, "p.html")}`], { encoding: "utf8", timeout: 30000 })
+    const res = JSON.parse(/<pre id="o">([\s\S]*?)<\/pre>/.exec(r.stdout)[1].replace(/&quot;/g, '"'))
+    assert.equal(res[0].code, "AMBIGUOUS", "a ul and an ol are both lists"); assert.equal(res[0].count, 2)
+    assert.equal(res[1].code, "OK"); assert.equal(res[1].element.role, "listitem")
+  } finally { fs.rmSync(d, { recursive: true, force: true }) }
+})

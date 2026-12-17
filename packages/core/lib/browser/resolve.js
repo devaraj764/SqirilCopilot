@@ -26,7 +26,7 @@ async function resolveInPage(o, H) {
     if (!out.length && o.id) { const e = document.getElementById(o.id); if (e) take([e], 'id', 'A'); }
     if (!out.length && (o.role || o.name)) {
       const want = o.name != null ? lc(o.name) : '';
-      const pool = q('a,button,input,select,textarea,summary,h1,h2,h3,h4,h5,h6,img,li,nav,main,table,form,dialog,[role],[tabindex],[contenteditable=true]');
+      const pool = q('a,button,input,select,textarea,summary,h1,h2,h3,h4,h5,h6,img,ul,ol,li,nav,main,table,form,dialog,[role],[tabindex],[contenteditable=true]');
       const hits = [];
       for (const e of pool) {
         if (o.role && roleOf(e) !== o.role) continue;
