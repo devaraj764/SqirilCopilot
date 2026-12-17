@@ -437,6 +437,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mcpservers:test": async (id) => { try { return { ok: true, server: await mcpServers.refresh(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:tools": (id, names) => { try { return { ok: true, server: mcpServers.setTools(String(id || ""), names) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:remove": (id) => mcpServers.remove(String(id || "")),
+    "mcpservers:signin": async (id) => { try { return { ok: true, ...(await mcpServers.beginSignIn(String(id || ""), `http://127.0.0.1:${port}/oauth/callback`)) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:signout": (id) => { try { return { ok: true, server: mcpServers.signOut(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:scan": () => { try { return { ok: true, found: mcpImport.scan({ ports: [port, port + 1] }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:import": async (keys) => { try { return { ok: true, results: await mcpImport.importSelected(keys, { ports: [port, port + 1] }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "files:list": () => myfiles.list(),

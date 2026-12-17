@@ -21,6 +21,7 @@ import { serveExt } from "./lib/base/ext-ipc.js";
 import { verdict, bundledVersion } from "./lib/base/ext-version.js";
 import { EXTENSION_DIR } from "./health.js";
 import { readStoredToken } from "./lib/base/credential-store.js";
+import * as mcpServers from "./lib/sites/mcp-servers.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
 export const MCP_PORT = Number(process.env.SQIRIL_MCP_PORT || PORT + 1); // for outside agents, when the user turns it on
@@ -103,6 +104,18 @@ export function start({ port = PORT, token = loadToken(), log = console.log, ipc
       }
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
         .end(JSON.stringify({ pid: process.pid, port, uptime: Math.round(process.uptime()), chrome: !!ext }));
+      return;
+    }
+    // GET /oauth/callback: where a login page sends the user's browser back after they signed in to an MCP server. There is no token here
+    // (the browser carries none); what protects it is the one-time `state` Sqiril made when the user pressed Sign in, checked in completeSignIn.
+    if (req.method === "GET" && route === "/oauth/callback") {
+      const q = new URL(req.url, `http://127.0.0.1:${port}`).searchParams;
+      const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+      const page = (ok, text) => res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" })
+        .end(`<!doctype html><meta charset="utf-8"><title>Sqiril Copilot</title><body style="font:15px system-ui;max-width:34rem;margin:15vh auto;padding:0 1rem;color:#222"><h1 style="font-size:1.2rem">${ok ? "Signed in" : "Sign-in did not finish"}</h1><p>${esc(text)}</p><p>${ok ? "You can close this tab and go back to Sqiril Copilot." : "Go back to Sqiril Copilot, open MCP servers and press Sign in again."}</p>`);
+      mcpServers.completeSignIn({ state: q.get("state"), code: q.get("code"), error: q.get("error") })
+        .then((r) => page(true, `Sqiril Copilot is now signed in to ${r.name}.`))
+        .catch((e) => page(false, String(e.message || e)));
       return;
     }
     if (req.method === "POST" && route === "/launch") {

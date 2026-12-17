@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
 
 type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean }
-type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
+type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; signedIn: boolean; needsSignIn: boolean; hasClientId: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
 type Reply = { ok: boolean; error?: string; server?: Server }
 type Found = { key: string; source: string; name: string; kind: "local" | "remote" | ""; summary: string; envNames: string[]; ok: boolean; reason: string }
 type ImportResult = { key: string; ok: boolean; error?: string; server?: Server }
@@ -35,6 +35,7 @@ function parseEnv(text: string): Record<string, string> {
 }
 
 const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Servers already set up in Claude Code or Claude Desktop: pick which to copy. The screen never sees a token or a variable value. */
 function ImportPanel({ onDone, say }: { onDone: () => void; say: (m: string) => void }) {
@@ -93,15 +94,39 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
   const run = async (fn: () => Promise<Reply>) => { setBusy(true); try { const r = await fn(); if (!r.ok) say(r.error ?? "That did not work."); onChange() } finally { setBusy(false) } }
   const toggle = (name: string, on: boolean) => run(() => rpc<Reply>("mcpservers:tools", s.id, s.tools.filter((t) => (t.name === name ? on : t.enabled)).map((t) => t.name)))
   const enabled = s.tools.filter((t) => t.enabled).length
+  const [waiting, setWaiting] = useState(false)
+  const remote = s.kind === "remote" && !s.hasToken
+  // Opens the server's login page in the user's own browser; the core finishes the sign-in when the browser comes back, and we watch for it.
+  const signIn = async () => {
+    setBusy(true)
+    // The tab must be opened now, while the click still counts: a browser refuses a tab opened after we have waited for the server.
+    const tab = window.open("about:blank", "_blank")
+    if (tab) tab.opener = null
+    try {
+      const r = await rpc<{ ok: boolean; error?: string; url?: string; signedIn?: boolean }>("mcpservers:signin", s.id)
+      if (!r.ok) { tab?.close(); say(r.error ?? "Could not start the sign-in."); return }
+      if (r.url) {
+        if (tab) tab.location.href = r.url
+        else { say("Your browser blocked the sign-in tab. Allow pop-ups for this page and press Sign in again."); return }
+        setWaiting(true)
+        for (let i = 0; i < 90; i++) { await sleep(2000); const rows = await rpc<Server[]>("mcpservers:list"); if (rows.find((x) => x.id === s.id)?.signedIn) break }
+        setWaiting(false)
+      } else { tab?.close(); await rpc("mcpservers:test", s.id) }
+      onChange()
+    } finally { setBusy(false); setWaiting(false) }
+  }
   return (
     <Card size="sm"><CardContent className="grid gap-3">
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"><Plug className="size-4" /></span>
-        <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{s.name}</span><span className="truncate text-xs text-muted-foreground" title={s.kind === "local" ? s.command : s.url}>{s.kind === "local" ? `Runs on this computer: ${s.command}` : s.url}</span>{s.kind === "local" && s.envNames.length > 0 && <span className="truncate text-[11px] text-muted-foreground">Variables: {s.envNames.join(", ")}</span>}</div>
+        <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{s.name}</span><span className="truncate text-xs text-muted-foreground" title={s.kind === "local" ? s.command : s.url}>{s.kind === "local" ? `Runs on this computer: ${s.command}` : s.url}</span>{remote && s.signedIn && <span className="text-[11px] text-emerald-600 dark:text-emerald-400">Signed in</span>}{s.kind === "local" && s.envNames.length > 0 && <span className="truncate text-[11px] text-muted-foreground">Variables: {s.envNames.join(", ")}</span>}</div>
+        {remote && !s.signedIn && s.needsSignIn && <Button size="sm" disabled={busy} onClick={signIn}>{waiting ? "Waiting for you…" : "Sign in"}</Button>}
+        {remote && s.signedIn && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => rpc<Reply>("mcpservers:signout", s.id))}>Sign out</Button>}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => rpc<Reply>("mcpservers:test", s.id))}><RefreshCw className="size-3.5" />{s.checked ? "Refresh tools" : "Test"}</Button>
         <Button size="icon-sm" variant="ghost" aria-label={`Remove ${s.name}`} disabled={busy} onClick={() => run(async () => { await rpc("mcpservers:remove", s.id); return { ok: true } })}><Trash2 className="size-3.5" /></Button>
       </div>
-      {s.error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">Could not connect: {s.error}</p>}
+      {waiting && <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">Finish signing in in the tab that just opened. This card updates by itself.</p>}
+      {s.error && (s.needsSignIn ? <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">{s.error}</p> : <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">Could not connect: {s.error}</p>)}
       {!s.error && !s.checked && <p className="text-xs text-muted-foreground">Press Test to connect once and see which tools this server offers. They all start switched off.</p>}
       {s.tools.length > 0 && (
         <div className="grid gap-1">
@@ -132,6 +157,8 @@ function McpServersSection() {
   const [url, setUrl] = useState("")
   const [token, setToken] = useState("")
   const [local, setLocal] = useState(false)
+  const [clientId, setClientId] = useState("")
+  const [clientSecret, setClientSecret] = useState("")
   const [line, setLine] = useState("")
   const [envText, setEnvText] = useState("")
   const load = useCallback(() => rpc<Server[]>("mcpservers:list").then(setRows).catch(() => {}), [])
@@ -144,10 +171,10 @@ function McpServersSection() {
       // Starting a program is the one thing here that runs code on this computer, so say so and ask first.
       if (!window.confirm(`Sqiril will run this program on your computer, with your permissions, whenever the Copilot uses "${name}":\n\n${[command, ...args].join(" ")}\n\nOnly add programs you trust.`)) return
       payload = { name, command, args, env: parseEnv(envText) }
-    } else payload = { name, url, token }
+    } else payload = { name, url, token, ...(clientId.trim() ? { clientId, clientSecret } : {}) }
     const r = await rpc<Reply>("mcpservers:save", payload)
     if (!r.ok) { setMsg(r.error ?? "That did not work."); return }
-    setMsg(""); setName(""); setUrl(""); setToken(""); setLine(""); setEnvText("")
+    setMsg(""); setName(""); setUrl(""); setToken(""); setLine(""); setEnvText(""); setClientId(""); setClientSecret("")
     await load()
     if (r.server) { await rpc("mcpservers:test", r.server.id); await load() }
   }
@@ -177,7 +204,15 @@ function McpServersSection() {
           ) : (
             <>
               <Input value={url} maxLength={300} onChange={(e) => setUrl(e.target.value)} placeholder="Address, e.g. https://example.com/mcp" aria-label="Server address" />
-              <Input value={token} type="password" autoComplete="off" maxLength={4000} onChange={(e) => setToken(e.target.value)} placeholder="Token (if it needs one)" aria-label="Server token" />
+              <Input value={token} type="password" autoComplete="off" maxLength={4000} onChange={(e) => setToken(e.target.value)} placeholder="Token (leave empty to sign in instead)" aria-label="Server token" />
+              <details className="text-xs">
+                <summary className="cursor-pointer text-muted-foreground">Advanced: sign in with my own app</summary>
+                <div className="mt-2 grid gap-2">
+                  <p className="text-[11px] text-muted-foreground">Only for a server that does not let Sqiril register itself. Create an app at that service, give it the redirect address {location.protocol === "http:" ? `${location.origin}/oauth/callback` : "http://127.0.0.1:17871/oauth/callback"}, and paste its client ID (and secret, if it has one) here.</p>
+                  <Input value={clientId} maxLength={500} onChange={(e) => setClientId(e.target.value)} placeholder="Client ID" aria-label="Client ID" />
+                  <Input value={clientSecret} type="password" autoComplete="off" maxLength={2000} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client secret (if it has one)" aria-label="Client secret" />
+                </div>
+              </details>
             </>
           )}
           <Button size="sm" disabled={!name.trim() || !(local ? line.trim() : url.trim())} onClick={add}>Add and test</Button>
