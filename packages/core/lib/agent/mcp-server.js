@@ -7,6 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { TOOLS, runTool, actionLabel } from './tools.js';
+import * as mcpServers from '../sites/mcp-servers.js';
 import { timed } from '../base/timing.js';
 import { TEST_TOOLS, runTestTool, isTestTool } from '../testing/webtest.js';
 import * as project from '../sites/project.js';
@@ -55,7 +56,7 @@ export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev 
       // Development mode: the agent's project folder (.sqiril), sent by its launcher, for site knowledge and the test tools.
       if (dev) { let p = ''; try { p = decodeURIComponent(String(req.headers['x-sqiril-project'] || '')); } catch { /* ignored */ } project.setCurrent(p); if (project.currentRoot()) webProjects.remember(project.currentRoot(), 'agent').catch(() => {}); }
       const mcp = new Server({ name: 'sqiril-browser', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: SAVE_FLOW_HINT });
-      mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: mcpTools }));
+      mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: dev ? mcpTools : [...mcpTools, ...mcpServers.toolDefs().filter((t) => !deny.includes(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema }))] }));
       mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         const args = params.arguments || {};
         if (deny.includes(params.name)) return { isError: true, content: [{ type: 'text', text: `${params.name} is not available to this agent. Do not try another way around it: tell the user, and suggest the General agent if it is needed.` }] };
