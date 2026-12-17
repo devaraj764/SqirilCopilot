@@ -3,13 +3,38 @@
 // clicks it, catches the file chooser the page opens, so no system dialog appears, and fills it), or with no element at all:
 // then the page's own file field that fits the file is found, preferring one in an open dialog such as a compose window.
 // Fields inside frames (embedded job application forms) work too: cross-site frames get their own debugger session.
+import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { app } from '../base/app-shim.js';
 import { clickAt } from './input.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MARK = 'data-sqiril-file';
 
 const MIME = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain', rtf: 'application/rtf', odt: 'application/vnd.oasis.opendocument.text', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', csv: 'text/csv', zip: 'application/zip' };
+// Files Sqiril keeps for a chat are stored as "<uuid>-<name>" so two files of one name never clash. The website must see only "<name>": it shows it, and it may keep it.
+const UUID_PREFIX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i;
+export const siteName = (p) => path.basename(String(p)).replace(UUID_PREFIX, '');
+const DAY = 24 * 3600 * 1000;
+
+/**
+ * The path to give the browser: the file itself when its name is already the real one, otherwise a copy under that real name in a private folder of ours.
+ * The copy is not deleted at once: the browser reads the file when the page sends it (later, when the user presses Send), so it must stay. Copies older than a day are swept.
+ */
+export function pathForSite(filePath) {
+  const clean = siteName(filePath);
+  if (clean === path.basename(filePath)) return filePath;
+  const root = path.join(app.getPath('userData'), 'upload-copies');
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  try { for (const d of fs.readdirSync(root)) { const full = path.join(root, d); if (Date.now() - fs.statSync(full).mtimeMs > DAY) fs.rmSync(full, { recursive: true, force: true }); } } catch { /* a sweep that fails is tried again next time */ }
+  const dir = path.join(root, crypto.randomUUID());
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const copy = path.join(dir, clean);
+  fs.copyFileSync(filePath, copy); fs.chmodSync(copy, 0o600);
+  return copy;
+}
+
 /** Whether a file field's accept="..." takes this file (no accept takes anything). */
 export function accepts(accept, file) {
   const list = String(accept || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -53,7 +78,8 @@ const CLEAN = `document.querySelectorAll('[${MARK}],[data-sqiril-filecand]').for
  * Attach `filePath` to the page in `wc`. `id` is an element number from the snapshot (a file field or an attach button), or
  * empty to find the page's own file field. `frame` is the frame that element is in (from the snapshot), if not the page itself.
  */
-export async function uploadFile(wc, id, filePath, frame = null) {
+export async function uploadFile(wc, id, filePath0, frame = null) {
+  const filePath = pathForSite(filePath0);
   const dbg = wc.debugger;
   const own = !dbg.isAttached();
   if (own) dbg.attach('1.3');

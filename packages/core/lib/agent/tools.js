@@ -25,7 +25,7 @@ import { readNetwork } from '../browser/netcap.js';
 import * as recorder from '../browser/recorder.js';
 import * as myfiles from '../brain/myfiles.js';
 import { FILE_TOOLS, runFileTool, resetFiles } from './file-tools.js';
-import { uploadFile } from '../browser/upload.js';
+import { uploadFile, siteName } from '../browser/upload.js';
 import { killTree } from '../base/bin.js';
 import { riskOf, secretField, defang } from '../safety/action-guard.js';
 import { ruleForUrl } from '../safety/platform-rules.js';
@@ -421,7 +421,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       const ok = await confirm(i.path ? `Attach the file ${f.path} (${Math.max(1, Math.round(f.size / 1024))} KB) to ${host || 'this page'}?` : `Attach "${f.label}" (${f.name}) to ${host || 'this page'}?`, { perm: { kind: 'upload', scope: host } });
       if (!ok) return 'denied: the user did not approve attaching this file, so it was not attached. Ask which file they want, or let them attach it themselves.';
       await page.learnUpload?.(i.id ?? null);
-      const out = await uploadFile(page.wc, i.id ?? null, f.path, i.id == null ? null : page.frames?.get(Number(i.id)) || null) + ` (${f.label}, ${f.name}).`;
+      const out = await uploadFile(page.wc, i.id ?? null, f.path, i.id == null ? null : page.frames?.get(Number(i.id)) || null) + ` (${f.label}, ${siteName(f.name || f.path)}).`;
       return `${out}\n\n${await page.snapshot()}`; // the page after attaching, to check the file name shows
     }
     case 'list_recordings': { const l = recorder.listRecordings(); return l.length ? l.map((r) => `${r.name}: ${r.task} (${r.steps} steps, starts at ${r.start})`).join('\n') : 'No recordings yet. Use ask_user_to_record.'; }
