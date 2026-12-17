@@ -60,6 +60,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # signs the update files; the matching public key is in apps/desktop/src-tauri/tauri.conf.json
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # linuxdeploy (builds the AppImage) is itself an AppImage: the runner has no FUSE, so let it unpack and run in place, and do not strip
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          NO_STRIP: true
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
@@ -67,4 +70,4 @@ jobs:
           releaseDraft: false
           # not a pre-release, even for a -beta version: GitHub's "latest" release (what the updater and the update check read) skips pre-releases
           prerelease: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} --verbose
