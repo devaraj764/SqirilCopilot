@@ -13,14 +13,24 @@ const KEYS = {
 };
 for (let i = 1; i <= 12; i++) KEYS['F' + i] = { key: 'F' + i, code: 'F' + i, vk: 111 + i };
 
-function keyInfo(keyCode) {
+// US keyboard: [plain, shifted, Windows virtual-key code, KeyboardEvent.code]
+const SYMBOL_KEYS = {};
+for (const [a, b, vk, code] of [[';', ':', 186, 'Semicolon'], ['=', '+', 187, 'Equal'], [',', '<', 188, 'Comma'], ['-', '_', 189, 'Minus'], ['.', '>', 190, 'Period'], ['/', '?', 191, 'Slash'],
+  ['`', '~', 192, 'Backquote'], ['[', '{', 219, 'BracketLeft'], ['\\', '|', 220, 'Backslash'], [']', '}', 221, 'BracketRight'], ["'", '"', 222, 'Quote'],
+  ['1', '!', 49, 'Digit1'], ['2', '@', 50, 'Digit2'], ['3', '#', 51, 'Digit3'], ['4', '$', 52, 'Digit4'], ['5', '%', 53, 'Digit5'], ['6', '^', 54, 'Digit6'], ['7', '&', 55, 'Digit7'], ['8', '*', 56, 'Digit8'], ['9', '(', 57, 'Digit9'], ['0', ')', 48, 'Digit0']]) {
+  SYMBOL_KEYS[a] = { vk, code }; SYMBOL_KEYS[b] = { vk, code };
+}
+export function keyInfo(keyCode) {
   if (KEYS[keyCode]) return KEYS[keyCode];
   if (keyCode === '\r') return KEYS.Enter;
   if (keyCode === '\t') return KEYS.Tab;
   const ch = String(keyCode);
   const up = ch.toUpperCase();
   const letter = /^[a-z]$/i.test(ch), digit = /^[0-9]$/.test(ch);
-  return { key: ch, code: letter ? 'Key' + up : digit ? 'Digit' + ch : '', vk: letter || digit ? up.charCodeAt(0) : ch.charCodeAt(0), text: ch };
+  // A symbol's own character code is NOT its virtual-key code: '.' is 46 (Delete), '(' is 40 (Down arrow), '!' is 33 (Page Up). Typed that way they moved the caret or deleted text instead of writing.
+  // So a symbol gets the code of the US-keyboard key that makes it (shifted ones share the key with their plain partner).
+  const symbol = SYMBOL_KEYS[ch];
+  return { key: ch, code: letter ? 'Key' + up : digit ? 'Digit' + ch : symbol?.code || '', vk: letter || digit ? up.charCodeAt(0) : symbol ? symbol.vk : ch === ' ' ? 32 : 0, text: ch };
 }
 const bits = (mods = []) => mods.reduce((n, m) => n | (MOD[m] || 0), 0);
 

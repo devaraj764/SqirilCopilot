@@ -7,7 +7,7 @@
 import { getQuickJS } from 'quickjs-emscripten';
 
 // What a script may call: the batch tools plus the reading tools. Nothing that asks the user, writes files, runs commands or uses connectors.
-export const SCRIPT_TOOLS = new Set(['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'scroll', 'back', 'wait', 'read_elements', 'read_network', 'snapshot']);
+export const SCRIPT_TOOLS = new Set(['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'scroll', 'back', 'wait', 'read_elements', 'page_map', 'read_network', 'snapshot']);
 export const LIMITS = { calls: 60, ms: 120000, memory: 32 * 1024 * 1024, stack: 512 * 1024, out: 6000, failsInRow: 3 };
 
 let qjs;
