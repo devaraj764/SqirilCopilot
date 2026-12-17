@@ -5,8 +5,8 @@
 import { defang } from '../safety/action-guard.js';
 import { helpersSource } from './dom-helpers.js';
 
-/** What a step can come back with. STALE (the element was found, then replaced before it was used) is for the acting verbs that come next; resolve never returns it. */
-export const CODES = ['OK', 'NO_MATCH', 'AMBIGUOUS', 'HIDDEN', 'COVERED', 'DISABLED', 'SECRET', 'STALE', 'TIMEOUT'];
+/** What a step can come back with. resolve itself returns the first seven and TIMEOUT. The acting verbs (act.js) add STALE (found, then replaced before it was used), UNSUPPORTED (that kind of element cannot be acted on this way) and MISMATCH (acted, but the page did not keep the value). */
+export const CODES = ['OK', 'NO_MATCH', 'AMBIGUOUS', 'HIDDEN', 'COVERED', 'DISABLED', 'SECRET', 'STALE', 'TIMEOUT', 'UNSUPPORTED', 'MISMATCH'];
 export const MAX_WAIT = 8000;
 
 // Runs inside the page (it is turned into source text, so it must not use anything from this file).
@@ -40,7 +40,9 @@ async function resolveInPage(o, H) {
     return out[0] || { via: '', grade: '', list: [] };
   };
 
+  let picked = null; // the one element that was found, held for the acting verbs when asked (o.keep)
   const attempt = () => {
+    picked = null;
     const f = find();
     const found = f.list;
     if (!found.length) return { ok: false, code: 'NO_MATCH', via: '', grade: '', count: 0 };
@@ -57,6 +59,7 @@ async function resolveInPage(o, H) {
     if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, code: 'DISABLED', via: f.via, grade: f.grade, count: 1, element: d };
     const over = coveredBy(e);
     if (over) return { ok: false, code: 'COVERED', via: f.via, grade: f.grade, count: 1, element: d, coveredBy: describe(over) };
+    picked = e;
     return { ok: true, code: 'OK', via: f.via, grade: f.grade, count: 1, element: d };
   };
 
@@ -65,6 +68,7 @@ async function resolveInPage(o, H) {
   let r = attempt();
   while (!r.ok && (r.code === 'NO_MATCH' || r.code === 'HIDDEN') && Date.now() < end) { await sleep(100); r = attempt(); }
   if (!r.ok && r.code === 'NO_MATCH' && o.wait > 0) r.code = 'TIMEOUT';
+  if (o.keep) window.__sqiril_found = r.ok ? picked : null; // only the acting verbs ask for this; a plain resolve leaves the page alone
   return { ...r, url: location.href, waited: o.wait > 0 };
 }
 
@@ -79,7 +83,7 @@ export function normalize(b = {}) {
   return o;
 }
 
-export const resolveScript = (o) => `(${resolveInPage.toString()})(${JSON.stringify(o)}, ${helpersSource})`;
+export const resolveScript = (o, { keep = false } = {}) => `(${resolveInPage.toString()})(${JSON.stringify(keep ? { ...o, keep: true } : o)}, ${helpersSource})`;
 
 /** The answer as one line the model or a log can read; page text is defanged because the page wrote it. */
 export function format(r) {
