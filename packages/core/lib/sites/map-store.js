@@ -6,7 +6,7 @@
 //  - A repair found by the AI replaces the target only when it is a steady locator (grade A or B). A weak one (text only) is kept as an alternate. The old target is kept as an alternate too.
 //  - An alternate that rescues a step in two finished runs becomes the target: the map follows the site without asking the AI again.
 //  - Flows: a map's steps can be written as flow lines, and a changed map PROPOSES the new text through the flow suggestions (accepted or dismissed by the user, with undo), never by overwriting.
-// Statistics live beside the map (.health/<name>.json), never inside a person's file. applyRun is pure: it takes what was stored and the run's report, and returns what to store.
+// Statistics live in the pack's hidden .health folder (.health/<name>.json), never inside a person's file. applyRun is pure: it takes what was stored and the run's report, and returns what to store.
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from '../base/app-shim.js';
@@ -15,7 +15,7 @@ import { validateMap } from './site-map.js';
 import { runMap } from './map-runner.js';
 import { FAILING_AFTER } from './flow-health.js';
 import * as flowHealth from './flow-health.js';
-import { proposedFlowText } from './site-packs.js';
+import { proposedFlowText, packDirFor } from './site-packs.js';
 
 export const MAPS_FAULT = new Set(['NO_MATCH', 'TIMEOUT', 'AMBIGUOUS', 'UNSUPPORTED', 'MISMATCH']);
 export const PROMOTE_AFTER = 2; // finished runs in which the same alternate rescued a step
@@ -25,9 +25,13 @@ const MAX_ALTERNATES = 5, MAX_HISTORY = 30;
 const safe = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 80);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-export const baseDir = () => path.join(app.getPath('userData'), 'site-maps');
-const hostDir = (dir, host) => path.join(dir || baseDir(), hostKey(host) || 'unknown');
-const mapFile = (dir, host, name) => path.join(hostDir(dir, host), `${safe(name)}.map.json`);
+// Maps live in the site's pack, beside GUIDE.md and flows/: <pack>/maps/<name>.map.json. What Sqiril keeps about them (statistics, waiting suggestions, the map before an
+// accepted suggestion) is in hidden folders of the pack (.health, .suggestions, .prev), which the pack's file list does not show and nothing shares. `dir` is for tests: a
+// folder that stands in for the packs folder.
+// A site that cannot have a pack (localhost, an address of numbers) keeps its maps in <data>/site-maps/<host>/ instead: a bare folder among the packs would show up as a broken pack.
+const hostDir = (dir, host) => (dir ? path.join(dir, hostKey(host) || 'unknown') : packDirFor(host) || path.join(app.getPath('userData'), 'site-maps', hostKey(host) || 'unknown'));
+const mapsDir = (dir, host) => path.join(hostDir(dir, host), 'maps');
+const mapFile = (dir, host, name) => path.join(mapsDir(dir, host), `${safe(name)}.map.json`);
 const healthFile = (dir, host, name) => path.join(hostDir(dir, host), '.health', `${safe(name)}.json`);
 const sugFile = (dir, host, name) => path.join(hostDir(dir, host), '.suggestions', `${safe(name)}.json`);
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
@@ -45,7 +49,7 @@ export function saveMap({ dir, host, map, source = 'generated' }) {
 }
 export const loadMap = ({ dir, host, name }) => readJson(mapFile(dir, host, name), null);
 export function listMaps({ dir, host }) {
-  try { return fs.readdirSync(hostDir(dir, host)).filter((f) => f.endsWith('.map.json')).map((f) => f.replace(/\.map\.json$/, '')); } catch { return []; }
+  try { return fs.readdirSync(mapsDir(dir, host)).filter((f) => f.endsWith('.map.json')).map((f) => f.replace(/\.map\.json$/, '')); } catch { return []; }
 }
 export function removeMap({ dir, host, name }) { for (const f of [mapFile(dir, host, name), healthFile(dir, host, name), sugFile(dir, host, name)]) fs.rmSync(f, { force: true }); }
 export const loadStats = ({ dir, host, name }) => readJson(healthFile(dir, host, name), { runs: 0, ok: 0, failStreak: 0, lastRun: null, lastChange: null, steps: {} });

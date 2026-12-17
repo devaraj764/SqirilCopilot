@@ -19,6 +19,7 @@ import { localize, flowChecks, doneNote, liveMatches, isPackUrl, isDevHost } fro
 import * as siteOwner from './site-owner.js';
 import * as health from './flow-health.js';
 import { hostKey, slug, VERIFY_AFTER, BROKEN_AFTER } from './site-shared.js';
+import { validateMap } from './site-map.js';
 import { readShortcuts, tplParse, isSentinel, writeShortcuts, shortcutsFromRun, matchesShortcut, checkShortcut } from './site-shortcuts.js';
 
 import { globToRe, forOs, OS_KEYS, OS_LABEL, thisOs, osInfo, parsePlatforms } from './site-os.js';
@@ -42,6 +43,9 @@ export const flowDir = (host) => path.join(root(), hostKey(host));
 export const hostOfGlob = (g) => { const m = /^https?:\/\/([^/]+)/i.exec(String(g || '')); return m ? hostKey(m[1].replace(/^\*\.?/, '')) : ''; };
 const siteMatches = (host) => [`https://*.${host}/*`];
 const siteDir = (host) => path.join(root(), hostKey(host));
+/** Maps (maps/*.map.json) of a pack folder: the names, newest layout first. A map is a task written down as steps Sqiril runs by code (see site-map.js). */
+export const MAPS_MAX = 20;
+export function mapNames(dir) { try { return fs.readdirSync(path.join(dir, 'maps')).filter((x) => /\.map\.json$/i.test(x)).map((x) => x.replace(/\.map\.json$/i, '')); } catch { return []; } }
 /** The folder of a site's saved UI tests (tests/*.json, written by the test tools over MCP). */
 export const testsDir = (host) => path.join(siteDir(host), 'tests');
 /** The folder that holds knowledge for this host: its own, or a parent site's whose patterns already cover it (m.youtube.com -> youtube.com). */
@@ -55,6 +59,8 @@ function siteFor(host) {
   }
   return siteDir(h);
 }
+/** The folder that holds a host's pack (its own, or a parent site's that covers it), or '' for a site that cannot have a pack (localhost, an address of numbers: packs are for secure websites only). Maps are kept in its maps/ folder, beside GUIDE.md and flows/. */
+export const packDirFor = (host) => (String(host).includes('.') && isPackUrl(`https://${host}/`) ? siteFor(host) : '');
 const read = (p, max) => { try { return fs.readFileSync(p, 'utf8').slice(0, max); } catch { return ''; } };
 
 const SKILL_FILES = ['SKILL.md', 'skill.md', 'SKILLS.md', 'skills.md'];
@@ -167,7 +173,7 @@ export function loadFolder(dir) {
   for (const g of matches) if (!okPattern(g)) errors.push(`[SP04] Pattern "${g}" must start with https:// (site packs are for secure websites only).`);
   const guide = withTips(read(path.join(dir, 'GUIDE.md'), GUIDE_MAX).trim(), dir);
   const flows = readFlows(dir);
-  if (!guide && !flows.length && !readShortcuts(dir).length) errors.push('[SP05] Add a GUIDE.md and/or a flows/ folder with .md files.');
+  if (!guide && !flows.length && !readShortcuts(dir).length && !mapNames(dir).length) errors.push('[SP05] Add a GUIDE.md, a flows/ folder with .md files, or a maps/ folder with .map.json files.');
   return { ok: !errors.length, errors, pack: { id, name: String(m.name || id), version: String(m.version || ''), description: String(m.description || ''), matches, platforms: parsePlatforms(m.platforms), guide, flows, shortcuts: readShortcuts(dir) } };
 }
 
@@ -191,9 +197,13 @@ export const RULES = [
     ['SP02', 'error', 'Pack name', 'A name that people will recognize in Settings.'],
     ['SP03', 'error', 'Where it applies', 'At least one URL pattern in matches, e.g. https://*.example.com/*.'],
     ['SP04', 'error', 'Patterns are secure web addresses', 'Every pattern starts with https://. Packs never apply to localhost or plain http sites.'],
-    ['SP05', 'error', 'Has content', 'A guide (SKILL.md body or GUIDE.md) or at least one flow.'],
+    ['SP05', 'error', 'Has content', 'A guide (SKILL.md body or GUIDE.md), at least one flow, or at least one map.'],
     ['SP06', 'error', 'Manifest', 'A sqiril-pack.json folder has valid JSON.'],
     ['SP40', 'warn', 'Not everywhere', 'A pattern that covers every website makes the pack active on all pages.'],
+  ]],
+  ['Maps', [
+    ['SP14', 'warn', 'Maps are valid', 'Every maps/*.map.json is a valid site map; one that is not is ignored.'],
+    ['SP15', 'warn', 'Not too many maps', `At most ${MAPS_MAX} maps are used.`],
   ]],
   ['Flows', [
     ['SP10', 'error', 'No empty flow files', 'Every flows/*.md has content.'],
@@ -356,6 +366,13 @@ export function validateFolder(dir) {
     if (!fs.readFileSync(full, 'utf8').trim()) errors.push(`[SP10] flows/${f} is empty.`);
     else if (fs.statSync(full).size > FLOW_MAX) warnings.push(`[SP13] flows/${f} is longer than ${FLOW_MAX} characters; the end is ignored.`);
     if (slug(base) !== base) warnings.push(`[SP11] flows/${f}: name flows with lowercase letters, digits and dashes so the copilot can find them.`);
+  }
+  const maps = mapNames(dir);
+  if (maps.length > MAPS_MAX) warnings.push(`[SP15] Only the first ${MAPS_MAX} maps are used.`);
+  for (const n of maps.slice(0, MAPS_MAX)) {
+    let raw = null; try { raw = JSON.parse(fs.readFileSync(path.join(dir, 'maps', `${n}.map.json`), 'utf8')); } catch { /* reported below */ }
+    const v = raw ? validateMap(raw) : { ok: false, errors: ['it is not valid JSON'] };
+    if (!v.ok) warnings.push(`[SP14] maps/${n}.map.json is not a valid map and is ignored: ${v.errors[0]}`);
   }
   if (!l.single) { try { if (fs.statSync(path.join(dir, 'GUIDE.md')).size > GUIDE_MAX) warnings.push(`[SP13] GUIDE.md is longer than ${GUIDE_MAX} characters; the end is ignored.`); } catch { /* no guide */ } }
   if (l.ok) checkFlows(p, errors, warnings);
@@ -1306,6 +1323,8 @@ export function flowForRun(url, name) {
   return { name: f.name, body: forOs(body), inputs: f.inputs || [], hasDoneWhen: /^\s*done when/im.test(f.body || ''), source: f.source, status: f.status, failing: !!(h && (h.state === 'failing' || h.state === 'drifting')), failNote: h?.note || '', failsAt: h?.failsAt || null };
 }
 export const hasFlows = (url) => !!forUrl(url)?.flows.length;
+/** What is known about the site a page belongs to (its guide and learned tips), cut to `max` characters, for the AI that plans or repairs a map. '' when there is none. */
+export const guideFor = (url, max = 2500) => String(forUrl(url)?.guide || '').slice(0, max);
 
 let changed = () => {};
 export const setOnChanged = (fn) => { changed = fn; };
