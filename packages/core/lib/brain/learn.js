@@ -208,8 +208,12 @@ Reply with ONLY JSON: {"operation": null} or {"operation": {"name": "", "use_whe
   if (!op || typeof op !== 'object' || SECRET.test(JSON.stringify(op))) return null;
   // The same run, written as a map, when everything it did can be repeated by code (page-tools.js says so) and every typed value has an input. Otherwise the suggestion stands without one.
   const built = ranMap ? { ok: false, why: 'a saved map did part of this task, so not all of it was seen' } : learnOk && learn.length ? mapFromRun({ host, operation: op, learn }) : { ok: false, why: 'the task did something a map cannot repeat' };
-  const r = proposeOperation(`https://${host}/`, goal, op, built.ok ? { map: built.map } : {});
-  return r.ok ? { name: r.name, host: r.host, map: built.ok, mapWhy: built.ok ? '' : built.why } : null;
+  const r = proposeOperation(`https://${host}/`, goal, op, built.ok ? { map: built.map, mapWhy: '' } : { mapWhy: built.why });
+  // The map is saved now, while the task is fresh, so the next time the same task comes up map_list has it: the user's say is over the guide, not over this.
+  // One that already exists under the name is never touched.
+  let saved = false;
+  if (r.ok && built.ok) { try { if (!mapStore.loadMap({ host: r.host || host, name: built.map.name })) { mapStore.saveMap({ host: r.host || host, map: built.map, source: 'generated' }); saved = true; } } catch (e) { dbg(`[map] not saved: ${e.message}`); } }
+  return r.ok ? { name: r.name, host: r.host, map: built.ok, saved, mapWhy: built.ok ? '' : built.why } : null;
 }
 
 /** 3. A summary and keywords for a saved page, so searching by other words still finds it. */
@@ -327,7 +331,7 @@ export async function afterRun({ goal, history, ok, page, settings, emit, stoppe
         const sites = await learnSites({ goal, trace: page.trace, settings }).catch(() => []);
         if (sites.length) note(`Learned how ${sites.join(', ')} works`);
         const op = await learnOperations({ goal, trace: page.trace, settings, learn: page.learn, learnOk: page.learnOk, ranMap: (page.mapRuns || []).length > 0 }).catch(() => null);
-        if (op) note(`Suggested a way to do "${op.name}" on ${op.host}${op.map ? ', with a map that does it faster' : ''}: add it in Site packs if it looks right`);
+        if (op) note(`Suggested a way to do "${op.name}" on ${op.host}${op.saved ? ' and saved a map for it, so next time it can run by code' : ''}: add the operation in Site packs if it looks right`);
         for (const m of repairMaps({ page, settings })) note(m.how === 'suggested' ? `The map "${m.name}" on ${m.host} stopped and you finished by hand: a fixed map is waiting in Site packs → Maps for you to accept` : `The map "${m.name}" on ${m.host} stopped and you finished by hand: it was fixed with those steps (the old one is kept, Undo is in Site packs → Maps), and the next run will check it`);
         for (const host of runHosts(page)) {
           const sc = learnShortcuts({ host, goal, urls: page.urls || [], ok: true });

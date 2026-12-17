@@ -114,7 +114,7 @@ test("the map travels with the suggestion: shown with it, saved next to the guid
   assert.equal(res.map, true, JSON.stringify(res))
   const pack = packs.list().find((p) => p.host === HOST)
   assert.equal(pack.proposals[0].map.steps, 5); assert.deepEqual(pack.proposals[0].map.inputs, ["query", "size"])
-  assert.deepEqual(store.listMaps({ host: HOST }), [], "nothing is saved until it is added")
+  assert.equal(res.saved, true); assert.deepEqual(store.listMaps({ host: HOST }), ["buy-the-cheapest-laptop"], "the map is saved while the task is fresh: the user's say is over the guide, not over this")
   const acc = await rpc("packs:proposalAccept", [pack.path, "buy-the-cheapest-laptop"])
   assert.equal(acc.ok, true, JSON.stringify(acc)); assert.equal(acc.map, "buy-the-cheapest-laptop")
   assert.deepEqual(store.listMaps({ host: HOST }), ["buy-the-cheapest-laptop"]); assert.equal(store.loadMap({ host: HOST, name: "buy-the-cheapest-laptop" }).source, "generated")
@@ -123,7 +123,7 @@ test("the map travels with the suggestion: shown with it, saved next to the guid
   const ask2 = async () => ({ operation: { name: "Buy the cheapest laptop two", use_when: "quite another request about gift wrap", inputs: [{ name: "query" }, { name: "size" }], steps: OP.steps, done_when: "ok", ask_first: "" } })
   const res2 = await learnOperations({ goal: "gift wrap please", trace, settings: {}, ask: ask2, learn, learnOk: true })
   assert.equal(res2.map, true)
-  const keep = store.loadMap({ host: HOST, name: "buy-the-cheapest-laptop-two" }); assert.equal(keep, null)
+  assert.equal(res2.saved, true); assert.ok(store.loadMap({ host: HOST, name: "buy-the-cheapest-laptop-two" }), "a new operation gets its own map at once"); assert.equal(store.loadMap({ host: HOST, name: "buy-the-cheapest-laptop" }).goal, "mine", "the map you wrote is untouched")
   // a task that cannot be a map still gives a suggestion, saying why
   const res3 = await learnOperations({ goal: "something about postage", trace, settings: {}, ask: async () => ({ operation: { name: "Buy postage stamps", use_when: "postage", inputs: [{ name: "query" }], steps: ['Type {query} into "Search"', 'Click "Search"', 'Click "Add to basket"'], done_when: "ok", ask_first: "" } }), learn, learnOk: false })
   assert.equal(res3.map, false); assert.match(res3.mapWhy, /cannot repeat/)

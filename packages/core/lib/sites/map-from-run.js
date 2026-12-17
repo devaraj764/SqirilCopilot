@@ -13,7 +13,7 @@ const pathOf = (u) => { try { const x = new URL(u); return x.origin + x.pathname
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 export const MAP_MAX_STEPS = 40;
 
-const riskFor = (words) => !RISKY_WORDS.test(words) ? undefined : /\b(delete|remove|unsubscribe)\b/i.test(words) ? 'deletes' : /\b(buy|pay|purchase|place order|order now|checkout|confirm payment|transfer|subscribe)\b/i.test(words) ? 'buys' : /\b(post|publish)\b/i.test(words) ? 'posts' : /\bsend\b/i.test(words) ? 'sends' : 'changes';
+export const riskFor = (words) => !RISKY_WORDS.test(words) ? undefined : /\b(delete|remove|unsubscribe)\b/i.test(words) ? 'deletes' : /\b(buy|pay|purchase|place order|order now|checkout|confirm payment|transfer|subscribe)\b/i.test(words) ? 'buys' : /\b(post|publish)\b/i.test(words) ? 'posts' : /\bsend\b/i.test(words) ? 'sends' : 'changes';
 
 /** The steps for what was recorded: { ok: true, steps, used } or { ok: false, why }. `prefix` names the step ids (s1, s2... or fix1, fix2... for a repair). */
 function stepsFromRun({ host, operation, learn, prefix = 's' }) {

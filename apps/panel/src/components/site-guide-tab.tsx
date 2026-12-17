@@ -33,7 +33,7 @@ export function Guide({ x, flash }: { x: SitePack; flash: Flash }) {
     setBusy(true)
     const r = await window.sqiril.packsFileSave(x.path, "GUIDE.md", text)
     setBusy(false)
-    if (r.ok) { setSaved(text); flash("Saved the guide. Sqiril reads it from the next task.") } else flash(r.error || "Could not save the guide.", true)
+    if (r.ok) { setSaved(text); flash(`Saved the guide. Sqiril reads it from the next task.${r.mapNote ? ` It ${r.mapNote}.` : ""}`) } else flash(r.error || "Could not save the guide.", true)
   }
   const insertTemplate = async () => {
     if (text.trim() && !window.confirm("Replace what is in the editor with the template? Nothing is saved until you press Save.")) return
@@ -64,7 +64,8 @@ export function Guide({ x, flash }: { x: SitePack; flash: Flash }) {
               </div>
               <span className="text-muted-foreground">{p.description}</span>
               <ol className="ml-4 grid list-decimal gap-0.5">{p.steps.map((st, i) => <li key={i}>{st}</li>)}</ol>
-              {p.map && <span className="rounded-md bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-400">A map comes with it: {p.map.steps} step{p.map.steps === 1 ? "" : "s"} that Sqiril can do by itself, without asking the AI at each one{p.map.risky ? `, and it asks you before ${p.map.risky === 1 ? "the step that" : "the " + p.map.risky + " steps that"} could send, buy or delete` : ""}. It is made from what Sqiril did just now and checked the first time it runs.</span>}
+              {p.map && <span className="rounded-md bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-400">A map was saved with it: {p.map.steps} step{p.map.steps === 1 ? "" : "s"} that Sqiril can do by itself, without asking the AI at each one{p.map.risky ? `, and it asks you before ${p.map.risky === 1 ? "the step that" : "the " + p.map.risky + " steps that"} could send, buy or delete` : ""}. It is made from what Sqiril did just now and checked the first time it runs.</span>}
+              {!p.map && p.mapWhy && <span className="text-muted-foreground">No map with this one: {p.mapWhy}. Adding it to the guide writes one from its steps where it can.</span>}
               <span className="text-muted-foreground">{[p.inputs.length ? `Asks for ${p.inputs.join(", ")}` : "", p.doneWhen ? `Done when: ${p.doneWhen.replace(/\.$/, "")}` : "", p.askFirst ? `Asks first: ${p.askFirst.replace(/\.$/, "")}` : ""].filter(Boolean).join(" · ")}</span>
             </div>
           ))}

@@ -26,6 +26,7 @@ import { defang } from '../safety/action-guard.js';
 import * as siteKnowledge from '../sites/site-packs.js';
 import * as apiDiscovery from './api-discovery.js';
 import { mapHint } from '../sites/map-store.js';
+import { mapsFromGuide } from '../sites/guide-maps.js';
 import { load as loadSettings } from '../base/settings.js';
 const run = (cmd, args) => new Promise((resolve) => { let r; try { r = resolveCommand(cmd, args); } catch { return resolve(false); } execFile(r.cmd, r.args, { timeout: 15000, env: envFor(r) }, (err, out) => resolve(!err)); });
 const AGY_SERVER = 'sqiril-browser'; // Antigravity has no per-run MCP flag, so the server is added for the run and removed after
@@ -96,7 +97,13 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
       }
       guideHere = !hit.host || page.hostOf(url) === hit.host;
       guideNote = `\n\nThis operation of the site's guide fits the request, already read for you (no need to call read_guide; ${!guideHere ? `the site is ${hit.host}: switch to its tab if one is open, otherwise navigate there` : 'it is for this site'}). Follow it as guidance: check each step against the page, and stop and ask where it says to:\n${hit.text}`;
-      try { guideNote += mapHint({ host: hit.host || host, name: hit.id }); } catch { /* no map hint */ }
+      try {
+        const had = mapHint({ host: hit.host || host, name: hit.id });
+        guideNote += had;
+        // No map for this operation yet: write one from the guide's steps now, while the task is on it, so the next time it runs by code. This task still follows the operation
+        // (the map has not run once, and the AI is already on it). A map that exists, however it was made, is left alone.
+        if (!had && (hit.host || host)) { const made = mapsFromGuide(hit.host || host, { only: hit.id }).find((x) => x.how === 'made'); if (made) { dbg(`[map] wrote a map for "${hit.name}" from the guide`); emit('status', `Wrote a map for "${hit.name}" from its steps: next time it can run by code`); } }
+      } catch { /* no map hint */ }
       guideMeta = { name: hit.name, host: hit.host || host };
     }
   } catch (e) { dbg(`[guide] lookup failed: ${e.message}`); }

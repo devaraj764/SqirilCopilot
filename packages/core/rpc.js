@@ -28,6 +28,7 @@ import * as kb from "./lib/brain/knowledge.js";
 import * as emb from "./lib/brain/embed.js";
 import * as siteKnowledge from "./lib/sites/site-packs.js";
 import * as mapStore from "./lib/sites/map-store.js";
+import * as guideMaps from "./lib/sites/guide-maps.js";
 import * as permissions from "./lib/safety/permissions.js";
 import * as webProjects from "./lib/sites/web-projects.js";
 import * as siteOwner from "./lib/sites/site-owner.js";
@@ -334,16 +335,30 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       // A map that came with the suggestion is saved next to the guide (never over a map of the same name: that one may be the user's).
       let map = "";
       if (r.map) {
-        try { if (mapStore.loadMap({ host: r.host, name: r.map.name })) map = "kept the map you already have with this name"; else { mapStore.saveMap({ host: r.host, map: r.map, source: "generated" }); map = r.map.name; } }
+        try { const have = mapStore.loadMap({ host: r.host, name: r.map.name }); if (have && have.source === "user") map = "kept the map you wrote with this name"; else { if (!have) mapStore.saveMap({ host: r.host, map: r.map, source: "generated" }); map = r.map.name; } }
         catch (e) { map = `the map could not be saved: ${String(e.message || e)}`; }
       }
+      // An operation with no map yet (a suggestion without one) gets one from its steps now.
+      if (!map) { try { map = guideMaps.mapsFromGuide(r.host, { only: r.id || "" }).find((x) => x.how === "made")?.id || ""; } catch { /* the operation is added either way */ } }
       return { name: r.name, warnings: r.warnings, map };
     }),
     "packs:proposalDismiss": fileCall((p, id) => { siteKnowledge.dismissProposal(packOf(p), String(id)); }),
-    "packs:guideSave": fileCall((p, t) => siteKnowledge.writePackFile(packOf(p), "GUIDE.md", String(t ?? ""))),
+    // Saving the guide also writes a map for every operation that has none yet (an existing map is never touched).
+    "packs:guideSave": fileCall((p, t) => {
+      const r = siteKnowledge.writePackFile(packOf(p), "GUIDE.md", String(t ?? ""));
+      let maps = [];
+      try { maps = guideMaps.mapsFromGuide(path.basename(packOf(p))); } catch { /* the guide is saved either way */ }
+      return { ...r, maps, mapNote: guideMaps.describeMaps(maps) };
+    }),
+    "packs:mapsFromGuide": fileCall((p) => { const maps = guideMaps.mapsFromGuide(path.basename(packOf(p))); return { maps, mapNote: guideMaps.describeMaps(maps) || "Every operation of the guide already has a map." }; }),
     "packs:files": fileCall((p) => siteKnowledge.listFiles(packOf(p))),
     "packs:fileGet": fileCall((p, f) => ({ text: siteKnowledge.readPackFile(packOf(p), f) })),
-    "packs:fileSave": fileCall((p, f, t) => siteKnowledge.writePackFile(packOf(p), String(f), String(t ?? ""))),
+    "packs:fileSave": fileCall((p, f, t) => {
+      const r = siteKnowledge.writePackFile(packOf(p), String(f), String(t ?? ""));
+      if (String(f) !== "GUIDE.md") return r;
+      let maps = []; try { maps = guideMaps.mapsFromGuide(path.basename(packOf(p))); } catch { /* the file is saved either way */ }
+      return { ...r, mapNote: guideMaps.describeMaps(maps) };
+    }),
     "packs:fileDelete": fileCall((p, f) => siteKnowledge.deletePackFile(packOf(p), String(f))),
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},

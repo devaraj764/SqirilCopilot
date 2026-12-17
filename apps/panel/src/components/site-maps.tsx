@@ -52,6 +52,13 @@ export function Maps({ x, flash }: { x: SitePack; flash: Flash }) {
     if (r.ok) flash(done); else flash(r.error || "That did not work.", true)
     await load()
   }
+  const fromGuide = async () => {
+    setBusy("guide")
+    const r = (await core.rpc("packs:mapsFromGuide", [x.path], true)) as Reply & { mapNote?: string }
+    setBusy("")
+    if (r.ok) flash(r.mapNote ? `${r.mapNote[0].toUpperCase()}${r.mapNote.slice(1)}.` : "Nothing to make."); else flash(r.error || "Could not make maps from the guide.", true)
+    await load()
+  }
   const del = (m: MapView) => { if (window.confirm(`Delete the map ${m.name}? Its run history goes with it. Sqiril can make a new one if you ask the Copilot to save the task again.`)) void act("del", "maps:remove", m.name, `Deleted ${m.name}.`) }
 
   if (maps === null) return <p className="text-sm text-muted-foreground">Loading…</p>
@@ -59,12 +66,14 @@ export function Maps({ x, flash }: { x: SitePack; flash: Flash }) {
     return (
       <section className="grid gap-2 rounded-lg border border-dashed p-4 text-sm">
         <p className="font-medium">No maps for this site yet</p>
+        <div><Button size="sm" variant="outline" disabled={busy === "guide"} onClick={() => void fromGuide()}>Make maps from the guide</Button></div>
         <p className="text-muted-foreground">A map is a whole task written down as steps, so Sqiril can do it by itself without asking the AI at each step. After you do a task with the Copilot on this site, ask it to save the task as a map. It checks the map by running it once.</p>
       </section>
     )
   }
   return (
     <section className="grid gap-3">
+      <div><Button size="sm" variant="outline" disabled={busy === "guide"} title="Writes a map for every operation of the guide that has none. A map that exists is never touched." onClick={() => void fromGuide()}>Make maps from the guide</Button></div>
       {maps.map((m) => {
         const isOpen = !!open[m.name]
         const yours = m.source === "user"
