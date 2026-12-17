@@ -5,9 +5,11 @@
 //   app.json  { id, name, version, description, run: { command: "node", args: ["server.js"] }, folders: true, tools: [{ name, does, changes }] }
 //
 // Two sources: the catalog shipped with Sqiril (packages/core/apps, run in place so they update with the app) and a folder on this
-// computer (copied into <userData>/apps/<id>, so it must be self-contained). An app program runs as the user: it is NOT sandboxed. The
-// folders chosen at install are passed to it, and the apps shipped with Sqiril keep to them; another person's program could ignore them,
-// so install only apps you trust. Only `node` (Sqiril's own Node) may be named as the program.
+// computer (copied into <userData>/apps/<id>, so it must be self-contained). Only `node` (Sqiril's own Node) may be named as the program.
+//
+// Sandbox: every app runs inside Node's permission model (sandboxOf below). It may read its own files and read and write the folders
+// chosen at install, nothing else: no other file, no child programs, no worker threads, no native add-ons. Node does not limit the network
+// (it can on Node 25 and later), and it follows a symbolic link inside an allowed folder, so the folder check in _shared/folders.js stays.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +35,20 @@ export const older = (a, b) => { const x = triple(a), y = triple(b); for (let i 
 const recordsFile = () => path.join(dataDir(), 'apps.json');
 const installDir = (id) => path.join(dataDir(), 'apps', id);
 const serverId = (id) => `app-${id}`.slice(0, 30);
+const CODE_ROOT = path.resolve(CATALOG_DIR, '..', '..', '..'); // the repository, or the staged app: packages/core and node_modules sit below it
+
+/** What an installed app's program may touch: { read, write } of full paths, or null when it is not installed. */
+const pending = new Map(); // server id -> sandbox, while an install or a folder change starts the app before its record is saved
+const codeOf = (id, source) => (source === 'catalog' ? [path.join(CODE_ROOT, 'packages', 'core'), path.join(CODE_ROOT, 'node_modules')] : [installDir(id)]);
+export function sandboxOf(sid) {
+  if (pending.has(sid)) return pending.get(sid);
+  const recs = readRecords();
+  const id = Object.keys(recs).find((k) => serverId(k) === sid);
+  if (!id) return null;
+  const rec = recs[id], folders = Array.isArray(rec.folders) ? rec.folders : [];
+  return { read: codeOf(id, rec.source), write: folders };
+}
+mcpServers.useAppSandbox(sandboxOf);
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 function readRecords() { try { const d = JSON.parse(fs.readFileSync(recordsFile(), 'utf8')); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; } catch { return {}; } }
@@ -171,7 +187,7 @@ export async function preview(src) {
   return {
     id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, source: m.source, needsFolders: m.folders, defaultFolders: m.folders ? defaultFolders() : [],
     tools: m.tools, runsProgram: true,
-    warning: m.source === 'catalog' ? '' : m.source === 'registry' ? 'This app was downloaded from the Sqiril apps list and matched its fingerprint, which shows it is the file that was listed, not that it is safe. It runs a program on your computer with your permissions and is not sandboxed: install it only if you trust who made it.' : 'This app comes from a folder, not from Sqiril. It runs a program on your computer with your permissions and is not sandboxed: install it only if you trust where it came from.',
+    warning: m.source === 'catalog' ? '' : m.source === 'registry' ? 'This app was downloaded from the Sqiril apps list and matched its fingerprint, which shows it is the file that was listed, not that it is safe. It runs a program on your computer. Sqiril keeps it to the folders you choose, but it can still use the internet: install it only if you trust who made it.' : 'This app comes from a folder, not from Sqiril. It runs a program on your computer. Sqiril keeps it to the folders you choose, but it can still use the internet: install it only if you trust where it came from.',
   };
 }
 
@@ -198,7 +214,8 @@ async function connect(m, id, folders, source) {
   const sid = serverId(id);
   const env = folders.length ? { SQIRIL_APP_FOLDERS: folders.join(path.delimiter) } : {};
   mcpServers.save({ id: sid, name: m.name, command: process.execPath, args: [m.entry], env, readOnlyAuto: source === 'catalog', _app: true });
-  const row = await mcpServers.refresh(sid);
+  pending.set(sid, { read: codeOf(id, source), write: folders });
+  let row; try { row = await mcpServers.refresh(sid); } finally { pending.delete(sid); }
   if (row.error) { mcpServers.remove(sid); throw new Error(`The app did not start: ${row.error}`); }
   const have = new Set(row.tools.map((t) => t.name)), declared = new Set(m.tools.map((t) => t.name));
   const missing = [...declared].filter((n) => !have.has(n)), extra = [...have].filter((n) => !declared.has(n));

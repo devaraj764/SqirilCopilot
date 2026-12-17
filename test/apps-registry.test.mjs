@@ -50,7 +50,7 @@ test("the preview downloads and checks the app, shows its details and a warning,
   const before = leftovers()
   const p = await apps.preview({ registry: "docx-manager" })
   assert.equal(p.name, "Word documents"); assert.equal(p.author, "Sqiril"); assert.equal(p.license, "MIT"); assert.match(p.icon, /^data:image\/svg/); assert.match(p.about, /Word file/)
-  assert.match(p.warning, /fingerprint/); assert.match(p.warning, /not sandboxed/)
+  assert.match(p.warning, /fingerprint/); assert.match(p.warning, /keeps it to the folders you choose/)
   assert.equal(apps.list().find((a) => a.id === "docx-manager").installed, false)
   assert.equal(leftovers(), before)
 })

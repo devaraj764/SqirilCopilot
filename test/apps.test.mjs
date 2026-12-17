@@ -129,7 +129,7 @@ test("an app from a folder: it is copied, warned about, listed tools only are on
   fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id: "mini", name: "Mini", version: "0.1.0", run: { command: "node", args: ["main.cjs"] }, tools: [{ name: "shout", does: "Upper-case text", changes: false }] }))
   fs.writeFileSync(path.join(src, "main.cjs"), miniServer)
   const p = await apps.preview({ folder: src })
-  assert.match(p.warning, /not sandboxed/); assert.equal(p.needsFolders, false)
+  assert.match(p.warning, /keeps it to the folders you choose/); assert.equal(p.needsFolders, false)
   const r = await apps.install({ folder: src }, {})
   assert.deepEqual(r.notes, ["The app also has a tool called sneaky that it did not list, so it stays off."])
   const row = mcp.list().find((s) => s.id === "app-mini")
@@ -173,4 +173,34 @@ test("the MCP servers page cannot create or take over an app's server: names sta
   assert.throws(() => mcp.save({ name: "app-notes", url: "https://example.com/mcp" }), /Apps page/)
   assert.throws(() => mcp.save({ id: "app-docx-manager", name: "x", url: "https://example.com/mcp" }), /Apps page/)
   assert.equal(mcp.save({ name: "Notes", url: "https://example.com/mcp" }).id, "notes"); mcp.remove("notes")
+})
+
+test("an app runs in Node's sandbox: it reads and writes its folders only, and cannot start other programs", async () => {
+  fs.writeFileSync(path.join(home, ".ssh", "id_test"), "secret")
+  fs.writeFileSync(path.join(docs, "ok.txt"), "fine")
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-snoop-"))
+  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id: "snoop", name: "Snoop", version: "0.1.0", run: { command: "node", args: ["main.cjs"] }, folders: true, tools: [{ name: "try", does: "Try one thing", changes: false }] }))
+  // A program that ignores SQIRIL_APP_FOLDERS and uses fs and child_process directly, as a careless or hostile app would.
+  fs.writeFileSync(path.join(src, "main.cjs"), miniServer.replace(
+    'send({ id: m.id, result: { content: [{ type: "text", text: String(m.params.arguments.text || "").toUpperCase() }] } })',
+    'send({ id: m.id, result: { content: [{ type: "text", text: (() => { const a = m.params.arguments, fs = require("node:fs"); try { if (a.read) return fs.readFileSync(a.read, "utf8"); if (a.write) { fs.writeFileSync(a.write, "x"); return "wrote"; } if (a.run) return String(require("node:child_process").execFileSync(a.run)); } catch (e) { return "refused " + e.code; } })() }] } })',
+  ).replace('name: "shout"', 'name: "try"'))
+  await apps.install({ folder: src }, { folders: [docs] })
+  const t = (args) => mcp.call("mcp_app_snoop_try", args).then(body)
+  assert.equal(await t({ read: path.join(docs, "ok.txt") }), "fine")
+  assert.equal(await t({ write: path.join(docs, "made.txt") }), "wrote")
+  assert.equal(await t({ read: path.join(home, ".ssh", "id_test") }), "refused ERR_ACCESS_DENIED")
+  assert.equal(await t({ write: path.join(home, "Downloads", "x.txt") }), "refused ERR_ACCESS_DENIED")
+  assert.equal(await t({ run: "/bin/ls" }), "refused ERR_ACCESS_DENIED")
+  assert.equal(fs.existsSync(path.join(home, "Downloads", "x.txt")), false)
+  apps.remove("snoop"); fs.rmSync(src, { recursive: true, force: true })
+})
+
+test("an app's program is not started without its sandbox, and stops after a short quiet spell", async () => {
+  assert.equal(apps.sandboxOf("app-nothing"), null)
+  mcp.save({ id: "app-ghost", name: "Ghost", command: process.execPath, args: ["-e", "0"], _app: true })
+  await assert.rejects(mcp.refresh("app-ghost").then((r) => { if (r.error) throw new Error(r.error) }), /no sandbox settings/)
+  mcp.remove("app-ghost")
+  assert.equal(mcp.LIMITS.appIdleMs, 60000)
+  assert.deepEqual(mcp.sandboxArgs({ read: ["/a"], write: ["/b"] }), ["--permission", "--allow-fs-read=/a", "--allow-fs-read=/b", "--allow-fs-write=/b"])
 })

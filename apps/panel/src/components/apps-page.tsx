@@ -178,7 +178,7 @@ export function AppsPage() {
       </section>
       <section className="grid gap-2" aria-label="Install from a folder">
         <h2 className="text-sm font-semibold">An app from a folder</h2>
-        <p className="text-xs text-muted-foreground">For an app you built, or one someone gave you: a folder with an app.json and its program. You see what it can do before it is installed. It is not checked or sandboxed by Sqiril, so only use apps you trust.</p>
+        <p className="text-xs text-muted-foreground">For an app you built, or one someone gave you: a folder with an app.json and its program. You see what it can do before it is installed. It is not checked by Sqiril. It can only use the folders you choose, but it can still use the internet, so only use apps you trust.</p>
         <div className="flex gap-2"><Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Full path of the app's folder" aria-label="Full path of the app's folder" className="font-mono" /><Button size="sm" variant="outline" disabled={!folder.trim()} onClick={() => { setMsg(""); setSrc({ folder: folder.trim() }) }}>Look</Button></div>
       </section>
     </PageShell>

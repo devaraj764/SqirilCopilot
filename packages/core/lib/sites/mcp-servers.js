@@ -10,6 +10,8 @@
 //
 // A local program runs as the user, with no shell, a clean environment (only the harmless basics plus what the user listed) and one
 // long-lived process per server that is closed after a quiet spell, when the server is changed or removed, and when the core exits.
+// An installed app's server ("app-<id>") is different: apps.js says which files it may touch, and it is started inside Node's permission
+// model (see appSandbox below). It is started on its first tool call and closed after a short quiet spell, so an app costs no memory when idle.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -22,7 +24,7 @@ import * as oauth from './mcp-oauth.js';
 
 export const LIMITS = {
   servers: 10, toolsPerServer: 40, desc: 300, result: 20000, callMs: 60000, connectMs: 15000,
-  startMs: 60000, idleMs: 5 * 60 * 1000, args: 30, argLen: 500, envVars: 20, envLen: 2000, commandLen: 200,
+  startMs: 60000, idleMs: 5 * 60 * 1000, appIdleMs: 60 * 1000, args: 30, argLen: 500, envVars: 20, envLen: 2000, commandLen: 200,
 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,29}$/;
 const TOOL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -156,9 +158,28 @@ async function closeClient(id) {
 /** Close every program Sqiril started (the core is stopping, or a test is over). */
 export async function closeAll() { await Promise.all([...pool.keys()].map(closeClient)); }
 
+// apps.js gives (id) -> { read: [paths], write: [paths] } | null for an app's server. An app server is never started without one.
+let appSandbox = null;
+export function useAppSandbox(fn) { appSandbox = fn; }
+export const isApp = (id) => String(id).startsWith('app-');
+
+/** Node's own flags that keep a program to these files: no other file, no child programs, no worker threads, no native add-ons. */
+export function sandboxArgs({ read = [], write = [] } = {}) {
+  const uniq = (xs) => [...new Set(xs.filter(Boolean))];
+  return ['--permission', ...uniq([...read, ...write]).map((p) => `--allow-fs-read=${p}`), ...uniq(write).map((p) => `--allow-fs-write=${p}`)];
+}
+
+function launchOf(id, s) {
+  if (!isApp(id)) return { command: s.command, args: s.args || [] };
+  const box = appSandbox?.(id);
+  if (!box) throw new Error('This app has no sandbox settings, so it was not started. Open Apps, remove it and install it again.');
+  return { command: s.command, args: [...sandboxArgs(box), ...(s.args || [])] };
+}
+
 function openLocal(id, s, startMs) {
   if (!exitHook) { exitHook = true; process.on('exit', () => { for (const e of pool.values()) { try { if (e.pid) process.kill(e.pid); } catch { /* gone */ } } }); }
-  const transport = new StdioClientTransport({ command: s.command, args: s.args || [], env: s.env || {}, stderr: 'pipe' }); // the default environment is only the harmless basics, plus these
+  const { command, args } = launchOf(id, s);
+  const transport = new StdioClientTransport({ command, args, env: s.env || {}, stderr: 'pipe' }); // the default environment is only the harmless basics, plus these
   const tail = [];
   transport.stderr?.on('data', (d) => { tail.push(String(d)); while (tail.join('').length > 2000) tail.shift(); });
   const client = new Client({ name: 'sqiril-copilot', version: '0.1.0' });
@@ -171,7 +192,7 @@ function openLocal(id, s, startMs) {
 }
 const touch = (id, ms) => { const e = pool.get(id); if (!e) return; clearTimeout(e.timer); e.timer = setTimeout(() => void closeClient(id), ms); e.timer.unref?.(); };
 
-async function withClient(id, s, fn, { connectMs = LIMITS.connectMs, startMs = LIMITS.startMs, idleMs = LIMITS.idleMs } = {}) {
+async function withClient(id, s, fn, { connectMs = LIMITS.connectMs, startMs = LIMITS.startMs, idleMs = isApp(id) ? LIMITS.appIdleMs : LIMITS.idleMs } = {}) {
   if (isLocal(s)) {
     for (let attempt = 0; ; attempt++) {
       let e = pool.get(id), tail = [];
