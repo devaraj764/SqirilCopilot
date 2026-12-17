@@ -32,7 +32,43 @@ export function domHelpers() {
     return '';
   };
   const nameOf = (e) => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder || e.name || e.title || '').slice(0, 60);
-  return { clean, SECRET, secret, visible, esc, count, handle, nameOf };
+  const ROLE = { A: 'link', BUTTON: 'button', SUMMARY: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading', NAV: 'navigation', MAIN: 'main', TABLE: 'table', UL: 'list', OL: 'list', LI: 'listitem', IMG: 'img', FORM: 'form', DIALOG: 'dialog' };
+  const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', image: 'button', search: 'searchbox', range: 'slider', number: 'spinbutton' };
+  /** The ARIA role: the role attribute, or what the tag means (a link needs an href; an input depends on its type). '' when it has none. */
+  const roleOf = (e) => {
+    const r = clean(e.getAttribute('role')).split(' ')[0];
+    if (r) return r;
+    if (e.tagName === 'A') return e.hasAttribute('href') ? 'link' : '';
+    if (e.tagName === 'INPUT') return e.type === 'hidden' ? '' : INPUT_ROLE[e.type] || 'textbox';
+    return ROLE[e.tagName] || '';
+  };
+  /** The accessible name: aria-label, then aria-labelledby, then the label, then the text, placeholder, title, alt or button value. */
+  const accName = (e) => {
+    const al = e.getAttribute('aria-label');
+    if (clean(al)) return clean(al).slice(0, 120);
+    const by = e.getAttribute('aria-labelledby');
+    if (by) { const t = clean(by.split(/\s+/).map((id) => (document.getElementById(id) || {}).innerText || '').join(' ')); if (t) return t.slice(0, 120); }
+    const lab = e.labels && e.labels[0] && e.labels[0].innerText;
+    if (clean(lab)) return clean(lab).slice(0, 120);
+    if (e.tagName === 'INPUT' && /^(button|submit|reset)$/.test(e.type)) return clean(e.value).slice(0, 120);
+    return clean(e.innerText || e.placeholder || e.title || e.alt || '').slice(0, 120);
+  };
+  /** The region the element sits in, as a short label: "dialog Settings", "nav", "main", "form Sign in"; '' when it is in none. */
+  const landmarkOf = (e) => {
+    const m = e.parentElement && e.parentElement.closest('dialog,[role=dialog],[role=alertdialog],nav,[role=navigation],main,[role=main],header,footer,aside,form,[role=form],[role=search]');
+    if (!m) return '';
+    const kind = clean(m.getAttribute('role')) || ({ DIALOG: 'dialog', NAV: 'nav', MAIN: 'main', HEADER: 'header', FOOTER: 'footer', ASIDE: 'aside', FORM: 'form' }[m.tagName] || m.tagName.toLowerCase());
+    const label = clean(m.getAttribute('aria-label') || (m.querySelector('h1,h2,h3,legend') || {}).innerText || '').slice(0, 30);
+    return (kind === 'navigation' ? 'nav' : kind) + (label ? ' ' + label : '');
+  };
+  /** The element that sits on top of the middle of `e` when it is not `e` itself or part of it, or null: something is covering it. */
+  const coveredBy = (e) => {
+    const b = e.getBoundingClientRect();
+    if (b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) return null; // off-screen: it can be scrolled to
+    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, b.left + b.width / 2)), Math.min(innerHeight - 1, Math.max(0, b.top + b.height / 2)));
+    return !top || top === e || e.contains(top) || top.contains(e) ? null : top;
+  };
+  return { clean, SECRET, secret, visible, esc, count, handle, nameOf, roleOf, accName, landmarkOf, coveredBy };
 }
 
 /** The helpers as source text, ready to be the second argument of an in-page script call. */
