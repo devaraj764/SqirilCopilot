@@ -24,7 +24,7 @@ const { zip } = await import("../packages/core/lib/brain/office.js")
 const files = new Map()
 const load = () => { files.clear(); for (const f of ["index.json", "docx-manager/docx-manager-1.0.0.zip", "sheets-manager/sheets-manager-1.0.0.zip"]) files.set("/apps/" + f, fs.readFileSync(path.join(out, f))) }
 let hits = 0
-const srv = http.createServer((req, res) => { hits++; const b = files.get(req.url); if (!b) { res.writeHead(404).end(); return } res.writeHead(200, { "content-type": "application/octet-stream" }).end(b) })
+const srv = http.createServer((req, res) => { hits++; if (req.url.startsWith("/latest/download/")) { res.writeHead(302, { location: "/apps/" + req.url.slice("/latest/download/".length) }).end(); return } const b = files.get(req.url); if (!b) { res.writeHead(404).end(); return } res.writeHead(200, { "content-type": "application/octet-stream" }).end(b) })
 await new Promise((r) => srv.listen(0, "127.0.0.1", r))
 const base = `http://127.0.0.1:${srv.address().port}/apps/`
 process.env.SQIRIL_APPS_INDEX = base + "index.json"
@@ -158,5 +158,20 @@ test("the list address: https or this computer only; an unreachable site gives a
   for (const bad of ["http://example.com/apps/index.json", "ftp://x/y", "not a url", "https://user:pw@example.com/x"]) { process.env.SQIRIL_APPS_INDEX = bad; assert.throws(() => registry.indexUrl(), /https|web address/) }
   process.env.SQIRIL_APPS_INDEX = "http://127.0.0.1:1/apps/index.json"
   await assert.rejects(registry.list({ fresh: true }), /Could not reach the apps list/)
+  process.env.SQIRIL_APPS_INDEX = keep
+})
+
+test("a list that sits behind redirects, as a GitHub release does, works: the list, and its zips resolved against the list's own address", async () => {
+  const keep = process.env.SQIRIL_APPS_INDEX
+  load()
+  process.env.SQIRIL_APPS_INDEX = `http://127.0.0.1:${srv.address().port}/latest/download/index.json`
+  const rows = await registry.list({ fresh: true })
+  assert.deepEqual(rows.map((r) => r.id).sort(), ["docx-manager", "sheets-manager"])
+  assert.match(rows[0].url, /\/latest\/download\/(docx|sheets)-manager\//, "the zip is found next to the list, not at the redirect's target")
+  const r = await apps.install({ registry: "sheets-manager" }, { folders: [docs] })
+  assert.equal(r.app.source, "registry"); assert.equal(r.app.on, true)
+  assert.equal(apps.remove("sheets-manager"), true)
+  process.env.SQIRIL_APPS_INDEX = `http://127.0.0.1:${srv.address().port}/latest/download/nothing.json`
+  await assert.rejects(registry.list({ fresh: true }), /The apps list is not published yet\./)
   process.env.SQIRIL_APPS_INDEX = keep
 })

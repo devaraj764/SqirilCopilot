@@ -1,7 +1,8 @@
 // The apps list on the Sqiril site, and downloading an app from it.
 //
-//   <site>/apps/index.json   { "apps": [ { id, name, version, description, author, license, homepage, icon (data address), url, sha256, size, minSqirilVersion } ] }
-//   <site>/apps/<id>/<id>-<version>.zip   the app: app.json and its files at the top of the zip, with a program that needs nothing installed
+//   <release>/apps-index.json   { "apps": [ { id, name, version, description, author, license, homepage, icon (data address), url, sha256, size, minSqirilVersion } ] }
+//   <release>/<id>-<version>.zip   the app: app.json and its files at the top of the zip, with a program that needs nothing installed
+// The release workflow builds both and attaches them to the GitHub release of each Sqiril version, so the list is the one that shipped with the newest release.
 //
 // Nothing is trusted because it came from the list: the zip must match the SHA-256 in the list (so it is what the list's publisher meant),
 // stay under the size limits, have only plain file names that stay inside the app folder, and carry an app.json that says the same id and
@@ -14,13 +15,13 @@ import path from 'node:path';
 import { unzip } from '../brain/extract.js';
 import { iconFromDataUrl } from './apps-icon.js';
 
-export const DEFAULT_INDEX = 'https://devaraj764.github.io/sqiril-copilot-site/apps/index.json';
+export const DEFAULT_INDEX = 'https://github.com/devaraj764/SqirilCopilot/releases/latest/download/apps-index.json';
 export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000, cacheMs: 10 * 60 * 1000 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-/** The address of the list: the Sqiril site, unless SQIRIL_APPS_INDEX names another (https, or http on this computer, for tests and for people who run their own list). */
+/** The address of the list: the newest Sqiril release on GitHub, unless SQIRIL_APPS_INDEX names another (https, or http on this computer, for tests and for people who run their own list). */
 export function indexUrl() {
   const raw = String(process.env.SQIRIL_APPS_INDEX || '').trim() || DEFAULT_INDEX;
   let u; try { u = new URL(raw); } catch { throw new Error('SQIRIL_APPS_INDEX is not a web address.'); }
@@ -34,6 +35,7 @@ async function getBytes(url, max, what) {
   let res;
   try { res = await fetch(url, { signal: AbortSignal.timeout(LIMITS.fetchMs), redirect: 'follow', headers: { 'user-agent': 'sqiril-copilot' } }); }
   catch { throw new Error(`Could not reach the apps list to get ${what}. Check your internet connection and try again.`); }
+  if (res.status === 404) throw new Error(`${what[0].toUpperCase()}${what.slice(1)} is not published yet.`);
   if (!res.ok) throw new Error(`The apps list answered ${res.status} for ${what}.`);
   const declared = Number(res.headers.get('content-length') || 0);
   if (declared > max) throw new Error(`${what} is larger than ${Math.round(max / 1024)} KB, so it was not downloaded.`);

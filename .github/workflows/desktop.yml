@@ -1,5 +1,6 @@
 # The only release workflow. Push a version tag (git tag v0.1.0-beta.5 && git push origin v0.1.0-beta.5) and it checks the tag, runs the
-# tests, builds the desktop installers (Linux, macOS arm and Intel, Windows) and publishes them, with the signed update files, as the release.
+# tests, builds the desktop installers (Linux, macOS arm and Intel, Windows) and Sqiril's own apps, and publishes them together, with the
+# signed update files, as the release. The release is a DRAFT until every build has passed, so nobody ever sees a half-finished one.
 # Run it by hand (Actions > desktop > Run workflow) to get installers as downloadable build files without a release.
 name: desktop
 on:
@@ -67,7 +68,46 @@ jobs:
           projectPath: apps/desktop
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: Sqiril Copilot __VERSION__
-          releaseDraft: false
-          # not a pre-release, even for a -beta version: GitHub's "latest" release (what the updater and the update check read) skips pre-releases
+          # a draft until the `publish` job below has seen every build pass
+          releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }} --verbose
+
+  # Sqiril's own apps: each bundled into one file and zipped, with apps-index.json (the list Sqiril's Apps page reads, with each zip's SHA-256),
+  # attached to the same draft release. A draft is not found by its tag, so the release is looked up by listing.
+  apps:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node scripts/build-apps.mjs dist-apps --flat
+      - name: Attach the apps to the release
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name==\"$GITHUB_REF_NAME\") | .id" | head -1)"
+          test -n "$id"
+          for f in dist-apps/*; do
+            name="$(basename "$f")"
+            old="$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --paginate --jq ".[] | select(.name==\"$name\") | .id")"
+            for a in $old; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$a"; done
+            gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name" -H "Content-Type: application/octet-stream" --input "$f" > /dev/null
+          done
+
+  # Only when every installer and the apps are attached: make the release public, and the newest one ("latest" is what the updater, the
+  # download buttons on the site and the apps list read).
+  publish:
+    needs: [build, apps]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name==\"$GITHUB_REF_NAME\") | .id" | head -1)"
+          test -n "$id"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=true > /dev/null
