@@ -1,27 +1,22 @@
 import { segs } from "@/lib/route"
-import { ArrowLeft, FilePlus, FolderInput, FileText, FolderOpen, Globe, Pencil, Play, Save, Search, Trash2, X } from "lucide-react"
+import { ArrowLeft, FilePlus, FolderInput, FileText, FolderOpen, Globe, Pencil, Save, Search, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { PackIcon, Switch } from "@/components/pack-icon"
-import { core } from "@/lib/core"
 import { Maps } from "@/components/site-maps"
-import { Guide } from "@/components/site-guide-tab"
-import type { PackTestResult, PermissionGrant, PermissionKind, ShortcutInfo, SitePack } from "@/env"
+import type { PermissionGrant, PermissionKind, ShortcutInfo, SitePack } from "@/env"
 
-type Tab = "overview" | "guide" | "maps" | "recordings" | "shortcuts" | "permissions" | "tests" | "files"
+type Tab = "overview" | "maps" | "shortcuts" | "permissions" | "files"
 type FileRow = { path: string; size: number; editable: boolean }
 
-// Maps, permissions and the overview are what most people use. The rest (the written guide, recordings, shortcuts, tests, raw files) are behind "More".
+// Maps, permissions and the overview are what most people use. Shortcuts and the raw files are behind "More".
 const MAIN_TABS = new Set<Tab>(["overview", "maps", "permissions"])
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "overview", label: "Overview", hint: "What Sqiril knows about this site in general: the guide and the tips it picked up." },
-  { id: "guide", label: "Guide", hint: "How this site works and how to do each task on it. Sqiril reads it before it acts and follows the operation that fits what you ask." },
   { id: "maps", label: "Maps", hint: "Whole tasks written down as steps, so Sqiril can do them by itself without asking the AI at each step. Sqiril keeps one up to date when the site changes; a map you edit is yours, and it only suggests changes to it." },
-  { id: "recordings", label: "Recordings", hint: "Tasks you showed Sqiril once on this site with /record in the side panel. Passwords are never recorded." },
   { id: "shortcuts", label: "Shortcuts", hint: "Addresses that open a result directly, like a search page, so Sqiril does not have to click through." },
   { id: "permissions", label: "Permissions", hint: "What Sqiril may do on this site without asking you each time. Switch one off to be asked again. You can also just tell the Copilot: \"always allow uploads here\" or \"ask me before spending money again\"." },
-  { id: "tests", label: "Tests", hint: "Check that the Copilot still finds and follows the guide on the real site." },
   { id: "files", label: "Files (advanced)", hint: "The raw files of this site's folder. Most people never need this tab." },
 ]
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
@@ -45,7 +40,7 @@ function Badge({ status }: { status: string }) {
 }
 const record = (successes: number, fails: number, last: string) => `${successes} successful run${successes === 1 ? "" : "s"}${fails ? ` · failed ${fails} time${fails === 1 ? "" : "s"} in a row` : ""}${last ? ` · last used ${last}` : ""}`
 
-// sqiril://packs : what Sqiril knows about each website. Left: the sites. Right: one site's overview, guide, maps, shortcuts, tests and files.
+// sqiril://packs : what Sqiril knows about each website. Left: the sites. Right: one site's overview, maps, permissions, shortcuts and files.
 export function SiteKnowledgePage() {
   const [rows, setRows] = useState<SitePack[]>([])
   const [sel, setSel] = useState("") // site folder path, "" = the list
@@ -54,10 +49,6 @@ export function SiteKnowledgePage() {
   const [filter, setFilter] = useState("")
   const [ok, setOk] = useState("")
   const [err, setErr] = useState("")
-  const [res, setRes] = useState<Record<string, PackTestResult[]>>({})
-  const [testing, setTesting] = useState("")
-  const [prog, setProg] = useState("")
-  const startedRun = useRef(false)
   const [icons, setIcons] = useState<Record<string, string>>({})
 
   const [loaded, setLoaded] = useState(false)
@@ -66,28 +57,24 @@ export function SiteKnowledgePage() {
   const load = useCallback(() => window.sqiril.packsList().then((r) => { setRows(r); setLoaded(true) }).catch(() => setLoaded(true)), [])
   useEffect(() => { window.sqiril.packsIcons().then(setIcons).catch(() => {}) }, [rows])
   useEffect(() => { load(); return window.sqiril.onPacksChanged(load) }, [load])
-  useEffect(() => window.sqiril.onPackTestProgress((p) => setProg(`${p.done}/${p.total}`)), [])
   useEffect(() => { document.title = "Site packs" }, [])
 
   const cur = rows.find((r) => r.path === sel) ?? null
   const flash = (m: string, bad = false) => { setOk(bad ? "" : m); setErr(bad ? m : "") }
 
   // The address is the source of truth for where you are:
-  //   /packs/<host>?tab=overview|guide|maps|shortcuts|tests|files   one site and its tab      &file=<path> (Files tab)
-  //   /packs/<host>?run=1                                      open the site's tests and run them once
+  //   /packs/<host>?tab=overview|maps|shortcuts|permissions|files   one site and its tab      &file=<path> (Files tab)
   const ready = useRef(false)
   const applyUrl = useCallback((list: SitePack[]) => {
     const p = q(), id = packFromUrl()
     const r = id ? list.find((x) => x.id === id) : null
     if (!r) { setSel(""); return }
     setSel(r.path)
-    setTab(p.get("run") ? "tests" : isTab(p.get("tab")) ? (p.get("tab") as Tab) : "overview")
+    setTab(isTab(p.get("tab")) ? (p.get("tab") as Tab) : "overview")
   }, [])
   useEffect(() => {
     if (!loaded || ready.current) return
     applyUrl(rows)
-    const r = q().get("run") ? rows.find((x) => x.id === packFromUrl()) : null
-    if (r && !startedRun.current) { startedRun.current = true; history.replaceState(null, "", `/packs/${encodeURIComponent(r.id)}?tab=tests`); runTests(r.path) }
     ready.current = true
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const on = () => applyUrl(rowsRef.current); window.addEventListener("popstate", on); return () => window.removeEventListener("popstate", on) }, [applyUrl])
@@ -103,13 +90,6 @@ export function SiteKnowledgePage() {
     const s = p.toString(), to = s ? `${path}?${s}` : path
     if (to !== location.pathname + location.search) history.pushState(null, "", to)
   }, [sel, tab, cur?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const runTests = async (path: string) => {
-    setErr(""); setOk(""); setTesting(path); setProg(""); setTab("tests")
-    const r = await window.sqiril.packsTest(path)
-    setTesting("")
-    if (r.ok && r.results) setRes((m) => ({ ...m, [path]: r.results! })); else flash(r.error || "Could not run the tests.", true)
-  }
 
   const removeSite = async (x: SitePack) => {
     if (!window.confirm(`Delete everything Sqiril knows about ${x.name || x.host}? Its guide, maps, tips and shortcuts are deleted. Sqiril starts learning the site again from your next task.`)) return
@@ -169,7 +149,7 @@ export function SiteKnowledgePage() {
                       <span className="rounded-full bg-muted px-2 py-0.5">{x.shortcuts.length} shortcut{x.shortcuts.length === 1 ? "" : "s"}</span>
                       <span className="rounded-full bg-muted px-2 py-0.5">{x.tips.length} tip{x.tips.length === 1 ? "" : "s"}</span>
                       {!x.ok && <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-destructive">needs fixing</span>}
-                      {res[x.path] && <span className={`rounded-full px-2 py-0.5 ${res[x.path].every((t) => t.pass) ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-destructive/15 text-destructive"}`}>{res[x.path].filter((t) => t.pass).length}/{res[x.path].length} tests passed</span>}
+                      
                     </div>
                     <div className="flex items-center gap-2">
                       <Button variant="outline" size="sm" onClick={() => { setSel(x.path); setTab("overview") }}>Open</Button>
@@ -195,18 +175,15 @@ export function SiteKnowledgePage() {
                 <Button variant="ghost" size="icon-sm" aria-label="Delete what Sqiril knows about this site" title="Delete what Sqiril knows about this site" onClick={() => removeSite(cur)}><Trash2 /></Button>
               </header>
               <nav className="flex gap-1 border-b">
-                {TABS.filter((t) => MAIN_TABS.has(t.id) || more || t.id === tab).map((t) => <button key={t.id} onClick={() => setTab(t.id)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === t.id ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{t.label}{t.id === "guide" && cur.operations.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.operations.length}</span>}{t.id === "maps" && cur.maps.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.maps.length}</span>}{t.id === "shortcuts" && cur.shortcuts.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.shortcuts.length}</span>}</button>)}
+                {TABS.filter((t) => MAIN_TABS.has(t.id) || more || t.id === tab).map((t) => <button key={t.id} onClick={() => setTab(t.id)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === t.id ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{t.label}{t.id === "maps" && cur.maps.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.maps.length}</span>}{t.id === "shortcuts" && cur.shortcuts.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.shortcuts.length}</span>}</button>)}
               <button onClick={() => setMore((m) => !m)} className="-mb-px ml-auto border-b-2 border-transparent px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground" aria-expanded={more}>{more ? "Less" : "More"}</button>
               </nav>
 
               <p className="-mt-2 text-xs text-muted-foreground">{TABS.find((t) => t.id === tab)?.hint}</p>
-              {tab === "overview" && <Overview x={cur} flash={flash} onEditGuide={() => setTab("guide")} />}
-              {tab === "guide" && <Guide key={cur.path} x={cur} flash={flash} />}
+              {tab === "overview" && <Overview x={cur} flash={flash} />}
               {tab === "maps" && <Maps key={cur.path} x={cur} flash={flash} />}
-              {tab === "recordings" && <Recordings key={cur.path} x={cur} />}
               {tab === "shortcuts" && <Shortcuts x={cur} flash={flash} />}
               {tab === "permissions" && <Permissions key={cur.path} x={cur} flash={flash} />}
-              {tab === "tests" && <Tests x={cur} results={res[cur.path]} testing={testing === cur.path} prog={prog} onRun={() => runTests(cur.path)} onFiles={() => setTab("files")} />}
               {tab === "files" && <Files key={cur.path} x={cur} flash={flash} />}
             </>
           )}
@@ -218,7 +195,7 @@ export function SiteKnowledgePage() {
 
 type Flash = (m: string, bad?: boolean) => void
 
-function Overview({ x, flash, onEditGuide }: { x: SitePack; flash: Flash; onEditGuide: () => void }) {
+function Overview({ x, flash }: { x: SitePack; flash: Flash }) {
   const forget = async (t: string) => { const r = await window.sqiril.packsTipRemove(x.path, t); if (!r.ok) flash(r.error || "Could not remove the tip.", true) }
   return (
     <section className="grid gap-4 text-sm">
@@ -226,10 +203,7 @@ function Overview({ x, flash, onEditGuide }: { x: SitePack; flash: Flash; onEdit
         <div className="grid gap-1 rounded-md border border-destructive/40 p-3"><p className="text-xs font-medium text-destructive">Sqiril does not use this site's knowledge until these are fixed:</p>{x.errors.map((m) => <p key={m} className="text-xs text-destructive">{m}</p>)}<p className="text-xs text-muted-foreground">Fix them in the Files tab, or delete the site.</p></div>
       )}
       <div className="grid gap-1"><p className="text-xs font-medium">Used on</p><div className="flex flex-wrap gap-1.5">{x.matches.length ? x.matches.map((m) => <span key={m} className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{m.replace(/^https?:\/\//, "").replace(/\/\*$/, "")}</span>) : <span className="text-xs text-muted-foreground">No addresses.</span>}</div></div>
-      <div className="grid gap-1">
-        <div className="flex items-center gap-2"><p className="text-xs font-medium">Guide</p><button className="text-xs text-muted-foreground underline hover:text-foreground" onClick={onEditGuide}>Edit</button></div>
-        {x.guide ? <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-sans text-xs">{x.guide}</pre> : <p className="text-xs text-muted-foreground">No guide yet. Sqiril adds tips below as it learns; you can write a guide here too.</p>}
-      </div>
+      {x.guide && <div className="grid gap-1"><p className="text-xs font-medium">Guide</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-sans text-xs">{x.guide}</pre></div>}
       <div className="grid gap-1">
         <p className="text-xs font-medium">Tips Sqiril learned ({x.tips.length})</p>
         {x.tips.length ? <ul className="grid gap-1">{x.tips.map((t) => (
@@ -240,37 +214,7 @@ function Overview({ x, flash, onEditGuide }: { x: SitePack; flash: Flash; onEdit
   )
 }
 
-type Rec = { name: string; task: string; start: string; steps: number; created: string }
-const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
 
-function Recordings({ x }: { x: SitePack }) {
-  const [rows, setRows] = useState<Rec[]>([])
-  const [open, setOpen] = useState("")
-  const [text, setText] = useState("")
-  const load = () => rpc<Rec[]>("packs:recordings", x.path).then(setRows).catch(() => {})
-  useEffect(() => { load() }, [x.path])
-  useEffect(() => { if (open) rpc<{ text: string } | null>("recordings:get", open).then((r) => setText(r?.text ?? "")).catch(() => setText("")) }, [open])
-  const del = async (r: Rec) => { if (!window.confirm(`Delete the recording "${r.name}"?`)) return; await rpc("recordings:delete", r.name); if (open === r.name) setOpen(""); load() }
-  return (
-    <section className="grid gap-3">
-      {rows.map((r) => (
-        <div key={r.name} className="grid gap-2 rounded-lg border p-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="grid min-w-0 flex-1 gap-0.5 text-left" onClick={() => setOpen(open === r.name ? "" : r.name)}>
-              <span className="truncate font-medium">{r.name}</span><span className="truncate text-xs text-muted-foreground">{r.task}</span>
-            </button>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{r.steps} steps</span>
-            <Button variant="ghost" size="icon-sm" aria-label="Delete recording" title="Delete this recording" onClick={() => del(r)}><Trash2 /></Button>
-          </div>
-          {open === r.name && <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{text || "…"}</pre>}
-        </div>
-      ))}
-      {!rows.length && <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">No recordings for this site yet. In the side panel, type /record and a task, do it once on this site, then press Done.</p>}
-    </section>
-  )
-}
-
-// What Sqiril may do here without asking. "Always" is saved; "this session" lasts until Sqiril is closed. Both can be switched back to asking.
 function Permissions({ x, flash }: { x: SitePack; flash: Flash }) {
   const [data, setData] = useState<{ kinds: PermissionKind[]; grants: PermissionGrant[] } | null>(null)
   const load = useCallback(() => { window.sqiril.permissionsList().then(setData) }, [])
@@ -414,26 +358,6 @@ function Files({ x, flash }: { x: SitePack; flash: (m: string, bad?: boolean) =>
           </>
         ) : <p className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">Choose a file to read or edit it.</p>}
       </div>
-    </section>
-  )
-}
-
-function Tests({ x, results, testing, prog, onRun, onFiles }: { x: SitePack; results?: PackTestResult[]; testing: boolean; prog: string; onRun: () => void; onFiles: () => void }) {
-  const pass = results?.filter((t) => t.pass).length ?? 0
-  return (
-    <section className="grid gap-3 text-sm">
-      <p className="text-xs text-muted-foreground">Each test in <code>tests/*.yml</code> opens a page in a normal tab, gives Sqiril Copilot a goal, then checks what happened. Steps that post, send, buy or delete are never run. <button className="underline" onClick={onFiles}>Open the files</button> to add or change tests.</p>
-      <div><Button size="sm" disabled={testing} onClick={onRun}><Play />{testing ? `Testing ${prog || "…"}` : results ? "Run again" : "Run tests"}</Button></div>
-      {testing && <p className="text-xs text-muted-foreground">Running in a separate tab. You can watch it there, and stop it from the chat. Results appear here.</p>}
-      {results && !testing && <p className={`text-sm font-medium ${pass === results.length ? "text-emerald-600" : "text-destructive"}`}>{pass} of {results.length} passed</p>}
-      {results?.map((t) => (
-        <div key={t.name} className="grid gap-1 rounded-lg border p-3 text-xs">
-          <p className={`text-sm ${t.pass ? "text-emerald-600" : "text-destructive"}`}>{t.pass ? "✓" : "✗"} {t.name}{t.guides.length > 0 && <span className="text-muted-foreground"> · read {t.guides.join(", ")}</span>}</p>
-          {t.checks.map((c) => <p key={c.label} className={c.ok ? "pl-4 text-muted-foreground" : "pl-4 text-destructive"}>{c.ok ? "ok" : "failed"}: {c.label}</p>)}
-          {t.answer && <p className="pl-4 whitespace-pre-wrap text-muted-foreground">Answer: {t.answer.slice(0, 400)}</p>}
-        </div>
-      ))}
-      {!results && !testing && x.ok && <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No results yet.</p>}
     </section>
   )
 }
