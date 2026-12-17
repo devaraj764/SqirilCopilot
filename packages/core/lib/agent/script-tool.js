@@ -15,7 +15,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const show = (v) => { try { return typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); } catch { return String(v); } };
 
 /** Run `code` (the body of an async function; use await and return) and report what it logged and returned. Never throws. */
-export async function runScript(code, { callTool, isStopped = () => false, limits = {} }) {
+export async function runScript(code, { callTool, isStopped = () => false, limits = {}, clock = { waited: 0, since: 0 } }) {
+  // clock.waited: milliseconds the host spent waiting for the user (an approval card), clock.since: when a wait that is still going on began.
+  // That time does not count against the limit.
   const L = { ...LIMITS, ...limits };
   qjs ||= await getQuickJS();
   const rt = qjs.newRuntime();
@@ -25,10 +27,11 @@ export async function runScript(code, { callTool, isStopped = () => false, limit
   const deferreds = [];
   let calls = 0, failsInRow = 0, abort = '', chain = Promise.resolve();
   const deadline = Date.now() + L.ms;
+  const late = () => Date.now() > deadline + (clock.waited || 0) + (clock.since ? Date.now() - clock.since : 0);
   try {
     rt.setMemoryLimit(L.memory);
     rt.setMaxStackSize(L.stack);
-    rt.setInterruptHandler(() => !!abort || isStopped() || Date.now() > deadline); // ends a busy loop in the script
+    rt.setInterruptHandler(() => !!abort || isStopped() || late()); // ends a busy loop in the script
 
     const log = vm.newFunction('__log', (...args) => { if (logs.join('\n').length < L.out) logs.push(args.map((a) => show(vm.dump(a))).join(' ')); });
     handles.push(log);
@@ -76,7 +79,7 @@ export async function runScript(code, { callTool, isStopped = () => false, limit
       try { rt.executePendingJobs(); } catch { /* an uncaught error shows in the promise state */ }
       state = vm.getPromiseState(promise);
       if (state.type !== 'pending') break;
-      if (Date.now() > deadline) { abort ||= `Stopped: the script ran longer than ${Math.round(L.ms / 1000)} seconds.`; break; }
+      if (late()) { abort ||= `Stopped: the script ran longer than ${Math.round(L.ms / 1000)} seconds.`; break; }
       if (abort && graceEnd && Date.now() > graceEnd) break; // it was told to stop and still has not: leave it
       if (abort) graceEnd ||= Date.now() + 1000;
       await Promise.race([chain, sleep(15)]);

@@ -552,7 +552,9 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       if (settings.load().allowScripts !== true) return 'run_script is turned off. The user can turn on "Let the Copilot run short scripts" in Settings. Use do_steps instead.';
       scriptDepth++;
       try {
-        const r = await runScript(String(i.code || ''), { isStopped: () => stopped, callTool: (n, a) => runToolOuter(n, a, { page, confirm, noSnap: true, emit }) });
+        const clock = { waited: 0, since: 0 }; // time spent waiting for the user's answer does not count against the script's time limit
+        const ask = async (...a) => { const t = clock.since = Date.now(); try { return await confirm(...a); } finally { clock.waited += Date.now() - t; clock.since = 0; } };
+        const r = await runScript(String(i.code || ''), { isStopped: () => stopped, clock, callTool: (n, a) => runToolOuter(n, a, { page, confirm: ask, noSnap: true, emit }) });
         console.log(`[timing] run_script ${r.ok ? 'finished' : 'failed'}: ${r.text.replace(/\s+/g, ' ').slice(0, 160)}`);
         out = r.text;
       } finally { scriptDepth--; approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; }

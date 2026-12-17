@@ -86,3 +86,14 @@ test('inside a script a risky click asks every time, and one No stops the loop',
   assert.match(r, /did not approve/);
   await settings.save({ allowScripts: false });
 });
+
+test('time spent waiting for the user does not count against the time limit', async () => {
+  const clock = { waited: 0, since: 0 };
+  // 300 ms limit; the one call "waits for the user" for 600 ms, which is recorded in the clock, so the script still finishes
+  const slow = async () => { const t = clock.since = Date.now(); await new Promise((r) => setTimeout(r, 600)); clock.waited += Date.now() - t; clock.since = 0; return 'ok'; };
+  const r = await runScript(`await tools.click({name:'Send'}); return 'done'`, { callTool: slow, clock, limits: { ms: 300 } });
+  assert.equal(r.ok, true); assert.match(r.text, /returned: done/);
+  // the same wait not recorded: the limit applies
+  const r2 = await runScript(`await tools.click({name:'Send'}); return 'done'`, { callTool: async () => { await new Promise((r) => setTimeout(r, 600)); return 'ok'; }, limits: { ms: 300 } });
+  assert.equal(r2.ok, false); assert.match(r2.text, /longer than/);
+});
