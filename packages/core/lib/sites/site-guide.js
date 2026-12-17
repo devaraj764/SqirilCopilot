@@ -119,6 +119,27 @@ export function parseGuide(md) {
 }
 
 /**
+ * Join the guides of several packs that cover one page (the user's own, then the one the website publishes) into one.
+ * list: [{ guide (parsed), pack (name), owner ('' or the website that published it) }]. The first pack wins an operation name.
+ * Text from a website's own guide is marked "[from <site>]" so the Copilot can tell it from what the user or Sqiril wrote.
+ */
+export function mergeGuides(list) {
+  const out = { title: '', about: '', rules: [], pages: [], operations: [], pitfalls: [], tips: [], other: [], unknown: [] };
+  const seen = new Set();
+  for (const { guide: g, pack = '', owner = '' } of list) {
+    const mark = (t) => (owner ? `[from ${owner}] ${t}` : t);
+    out.title ||= g.title;
+    if (g.about) out.about = out.about ? `${out.about}\n${mark(g.about)}` : mark(g.about);
+    out.rules.push(...g.rules.map((r) => ({ ...r, text: mark(r.text) })));
+    out.pages.push(...g.pages.map((x) => ({ ...x, pack, owner })));
+    out.pitfalls.push(...g.pitfalls.map(mark)); out.tips.push(...g.tips);
+    out.other.push(...g.other.map((o) => ({ ...o, text: mark(o.text) })));
+    for (const op of g.operations) if (!seen.has(op.id)) { seen.add(op.id); out.operations.push({ ...op, pack, owner }); }
+  }
+  return out;
+}
+
+/**
  * Check a guide. Errors are what would make the Copilot misread it; warnings are what makes it weaker. A free-form guide with no
  * operations is fine (it is still read as text). host: the site's address, to catch a start address on another site.
  * Returns { ok, errors[], warnings[], guide, summary } with every message starting with its code (SG01...).
@@ -237,4 +258,82 @@ What ${site} is for, in one or two sentences, and who uses it.
 ## Pitfalls
 - The results redraw after you type; wait for them before reading.
 `;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- writing
+
+const inputLine = (i) => `\`${i.name}\` (${i.required ? 'required' : 'optional'})${i.note ? ' — ' + i.note : ''}`;
+
+/** An operation as the markdown the format defines (what parseGuide reads back). */
+export function operationMarkdown(op) {
+  const l = [`### ${clean(op.name, 80)}`];
+  if (op.useWhen) l.push(`- **Use when:** ${clean(op.useWhen, 300)}`);
+  if (op.inputs?.length) l.push(`- **Inputs:** ${op.inputs.map(inputLine).join('; ')}`);
+  if (op.start) l.push(`- **Start:** ${clean(op.start, 300)}`);
+  l.push('- **Steps:**', ...(op.steps || []).map((s, i) => `  ${i + 1}. ${clean(s, 400)}`));
+  if (op.doneWhen?.length) l.push(`- **Done when:** ${op.doneWhen.map((d) => clean(d, 300)).join(' ')}`);
+  l.push(`- **Ask first:** ${op.askFirst?.length ? op.askFirst.map((d) => clean(d, 300)).join(' ') : 'nothing'}`);
+  if (op.ifWrong?.length) l.push('- **If it goes wrong:**', ...op.ifWrong.map((d) => `  - ${clean(d, 300)}`));
+  return l.join('\n');
+}
+
+/**
+ * Put an operation into a guide: replace the one with the same name (unless replace is false, then the existing one stays), or add it at the
+ * end of the "## Operations" section (made when there is none). Everything else in the file is left exactly as it was.
+ */
+export function upsertOperation(md, op, { replace = true } = {}) {
+  const text = String(md ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  const lines = text ? text.split('\n') : [];
+  const block = operationMarkdown(op);
+  const sec = lines.findIndex((l) => /^##\s+(operations?|tasks)\s*#*\s*$/i.test(l));
+  if (sec < 0) return (text ? text + '\n\n' : '') + '## Operations\n\n' + block + '\n';
+  let end = lines.findIndex((l, i) => i > sec && /^##\s/.test(l) && !/^###/.test(l));
+  if (end < 0) end = lines.length;
+  let at = -1, to = end;
+  for (let i = sec + 1; i < end; i++) {
+    if (!/^###\s/.test(lines[i])) continue;
+    if (at >= 0) { to = i; break; }
+    if (slug(lines[i].replace(/^###\s+/, '').replace(/\s*#*\s*$/, '')) === op.id) at = i;
+  }
+  if (at >= 0) { if (!replace) return text + '\n'; lines.splice(at, to - at, ...block.split('\n'), ''); return lines.join('\n').replace(/\s+$/, '') + '\n'; }
+  let insert = end; while (insert > sec + 1 && !lines[insert - 1].trim()) insert--;
+  lines.splice(insert, 0, '', ...block.split('\n'));
+  return lines.join('\n').replace(/\s+$/, '') + '\n';
+}
+
+/** Join an incoming guide into the one a site already has: its operations are added (an operation of the same name is replaced when `overwrite`), its rules and pitfalls that are not there yet are added too. */
+export function mergeGuideText(curMd, addMd, { overwrite = true } = {}) {
+  const cur = String(curMd ?? '').trim(), add = String(addMd ?? '').trim();
+  if (!add) return cur;
+  if (!cur) return add;
+  const a = parseGuide(add), c = parseGuide(cur);
+  if (!a.operations.length && !a.rules.length && !a.pitfalls.length && !a.pages.length) return cur.includes(add.slice(0, 200)) ? cur : `${cur}\n\n## Imported\n${add}`;
+  let out = cur;
+  for (const op of a.operations) out = upsertOperation(out, op, { replace: overwrite });
+  const haveRule = new Set(c.rules.map((r) => r.text.toLowerCase())), havePit = new Set(c.pitfalls.map((r) => r.toLowerCase()));
+  const newRules = a.rules.filter((r) => !haveRule.has(r.text.toLowerCase())), newPit = a.pitfalls.filter((r) => !havePit.has(r.toLowerCase()));
+  const addList = (md, head, items) => {
+    if (!items.length) return md;
+    const ls = md.replace(/\s+$/, '').split('\n'), i = ls.findIndex((l) => new RegExp(`^##\\s+${head}\\s*#*\\s*$`, 'i').test(l));
+    if (i < 0) return ls.join('\n') + `\n\n## ${head}\n${items.map((x) => '- ' + x).join('\n')}\n`;
+    let e = ls.findIndex((l, k) => k > i && /^##\s/.test(l) && !/^###/.test(l)); if (e < 0) e = ls.length;
+    while (e > i + 1 && !ls[e - 1].trim()) e--;
+    ls.splice(e, 0, ...items.map((x) => '- ' + x));
+    return ls.join('\n') + '\n';
+  };
+  out = addList(out, 'Rules', newRules.map((r) => (r.kind === 'rule' ? r.text : `${r.kind[0].toUpperCase() + r.kind.slice(1)}: ${r.text}`)));
+  out = addList(out, 'Pitfalls', newPit);
+  return out.replace(/\s+$/, '') + '\n';
+}
+
+/** An operation from what a tool or a form sends: { name, use_when, inputs: [name | { name, required, note }], start, steps[], done_when, ask_first, if_wrong[] }. Throws a plain message when it is not usable. */
+export function operationFromInput(i = {}) {
+  const list = (v, n = 400) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map((x) => clean(x, n)).filter(Boolean);
+  const name = clean(i.name, 80);
+  if (!name) throw new Error('Give the operation a name: the thing a user would ask for, e.g. "Reorder the last order".');
+  const steps = list(i.steps).map((x) => x.replace(/^\s*(?:\d+[.)]|[-*])\s+/, ''));
+  if (!steps.length) throw new Error('Give the operation at least one step.');
+  if (steps.length > STEPS_MAX) throw new Error(`An operation has at most ${STEPS_MAX} steps; this has ${steps.length}. Split it into two operations.`);
+  const inputs = (Array.isArray(i.inputs) ? i.inputs : []).map((x) => (typeof x === 'string' ? { name: x } : x || {})).map((x) => ({ name: String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, ''), required: x.required !== false, note: clean(x.note || '', 160) })).filter((x) => /^[a-z_][a-z0-9_]*$/.test(x.name));
+  return { name, id: slug(name), useWhen: clean(i.use_when ?? i.useWhen, 300), inputs, start: clean(i.start, 300), steps, doneWhen: list(i.done_when ?? i.doneWhen, 300), askFirst: list(i.ask_first ?? i.askFirst, 300).filter((x) => !/^(nothing|none|no|n\/a|-)\.?$/i.test(x)), ifWrong: list(i.if_wrong ?? i.ifWrong, 300) };
 }

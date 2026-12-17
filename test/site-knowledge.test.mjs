@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import { hostKey, slug } from '../packages/core/lib/sites/site-shared.js';
 import { shortcutsFromRun, checkShortcut, matchesShortcut } from '../packages/core/lib/sites/site-shortcuts.js';
 import { globToRe, forOs, thisOs, parsePlatforms } from '../packages/core/lib/sites/site-os.js';
-import { rng, beta } from '../packages/core/lib/sites/site-bandit.js';
 const sitePacks = await import('../packages/core/lib/sites/site-packs.js');
 
 test('site keys', () => {
@@ -45,34 +44,7 @@ test('URL patterns and OS tags', () => {
   assert.deepEqual(parsePlatforms('windows, mac').list, ['windows', 'mac']);
 });
 
-test('the flow draw is a probability, and site-packs re-exports what other files import', () => {
-  assert.ok(rng && typeof rng.next === 'function');
-  const b = beta(2, 3);
-  assert.ok(b > 0 && b < 1);
-  for (const n of ['hostKey', 'globToRe', 'shortcutsFromRun', 'checkShortcut', 'matchesShortcut', 'rng', 'thisOs', 'VERIFY_AFTER']) assert.ok(n in sitePacks, n);
-});
-
-test('a flow saved without a project folder goes into the pack of the site the tab is on', () => {
-  const md = '1. Go to https://mail.example.com and click "Compose".\n2. Type {recipient} into "To".\n3. Click "Send".\n';
-  const r = sitePacks.saveNewFlow('https://mail.example.com/inbox', 'Compose & send', md, 'Send an email');
-  assert.equal(r.host, 'mail.example.com');
-  assert.equal(r.name, 'compose-send');
-  const text = fs.readFileSync(`${r.dir}/flows/compose-send.md`, 'utf8');
-  assert.match(text, /description: Send an email/);
-  assert.match(text, /source: user/);
-  assert.match(text, /Type \{recipient\}/);
-  assert.throws(() => sitePacks.saveNewFlow('https://mail.example.com/', 'compose-send', md), /already has a flow/); // never overwrites
-  assert.throws(() => sitePacks.saveNewFlow('http://mail.example.com/', 'x', md), /secure/);
-  assert.throws(() => sitePacks.saveNewFlow('https://mail.example.com/', 'y', ''), /no steps/);
-});
-
-test('flow_save with no project folder refuses a run that used a private tab, and saves otherwise', async () => {
-  const { runTestTool } = await import('../packages/core/lib/testing/webtest.js');
-  const md = '1. Go to https://private-run.example.com and click "Open".\n2. Click "Done".\n';
-  const page = (sawPrivate) => ({ sawPrivate, wc: { getURL: () => 'https://private-run.example.com/' } });
-  const refused = await runTestTool('flow_save', { name: 'open-it', description: 'Open it', markdown: md }, page(true));
-  assert.match(refused, /private tab/);
-  assert.equal((sitePacks.siteFlows('private-run.example.com') || []).length, 0); // nothing was written
-  const saved = await runTestTool('flow_save', { name: 'open-it', description: 'Open it', markdown: md }, page(false));
-  assert.match(saved, /Saved flow "open-it"/);
+test('site-packs still exports what other files import', () => {
+  for (const n of ['hostKey', 'globToRe', 'shortcutsFromRun', 'checkShortcut', 'matchesShortcut', 'thisOs', 'VERIFY_AFTER', 'readGuide', 'operationFor', 'saveOperation', 'archiveOldFlows']) assert.ok(n in sitePacks, n);
+  for (const gone of ['readFlow', 'saveNewFlow', 'saveLearnedFlow', 'siteFlows', 'findFlows', 'rng']) assert.ok(!(gone in sitePacks), `${gone} is gone with the flows`);
 });

@@ -25,14 +25,14 @@ What you learn about the app and its tests live together in the repository, so t
 \`\`\`
 .sqiril/
   site.json      {"id": "myapp", "name": "My app", "matches": ["http://localhost:5173/*", "https://myapp.com/*"], "description": "..."}
-  GUIDE.md       a few lines on how the app works: main pages, the words it uses, pitfalls
-  flows/*.md     how to do one task (flow_save): test sentences with {inputs}, no Expect lines
+  GUIDE.md       how the app works and how to do each task in it (an Operations section, format in docs/site-guide.md)
+  flows/*.md     a building block for tests (flow_save): test sentences with {inputs}, no Expect lines
   tests/*.md     tests (test_save): steps, "Do flow" lines and Expect lines
 \`\`\`
 
 - Create site.json and GUIDE.md with your own file tools when they are missing (ask for the production address if you do not know it).
   "matches" lists the dev address and the real site: the Sqiril Copilot then knows the app on both.
-- A **flow** is a task a user does (sign in, check out, create a project). Save it once with flow_save; tests reuse it with
+- A **flow** is a task a user does (sign in, check out, create a project) kept as a building block for tests. Save it once with flow_save; tests reuse it with
   \`Do flow "checkout" with product "Mug" and email "a@b.c"\`. When the UI changes, fix the flow and every test that uses it follows.
 - A **test** is a flow plus checks. Keep checks out of flows. The Expect lines right after a \`Do flow\` also tell the Copilot
   when that task is done, so check the visible result there (\`Expect the text "Thank you, a@b.c!"\`).
@@ -54,7 +54,7 @@ to the live address from site.json; tests themselves are not published. The user
 - Look: \`console_log\`, \`network_log\`, \`storage\`, \`screenshot\`.
 - Tests: \`test_draft\` (turns what you just did into test markdown), \`test_save\`, \`test_run\` (no AI; PASS/FAIL per step),
   \`test_list\`, \`test_show\`, \`flow_save\`, \`flow_from_test\`, \`project_check\`, \`site_publish\`.
-- If a \`<site_knowledge>\` block appears in a snapshot, run the flow it lists with \`run_flow\` (its name and inputs): plain steps run at once, and it says where to carry on when a step needs a decision. Use \`read_flow\` when \`run_flow\` cannot run it.
+- If a \`<site_knowledge>\` block appears in a snapshot, call \`read_guide\` with the operation it lists (under Operations) and follow it as guidance: check each step against the page, and stop and ask where it says to.
 - \`map_list\`, \`map_run\`, \`map_explore\`: saved site maps. For a task that repeats on a site, \`map_list\` first; \`map_run\` does the whole task by code and says where it stopped and what to do (ask for an input, do one step yourself with the tool it names, then \`map_run\` again with \`from\`). \`map_explore\` does a task once and writes it down; it costs one AI call per step.
 - \`ask_user_to_record\`: when you cannot work out a widget, ask the user to do it once.
 

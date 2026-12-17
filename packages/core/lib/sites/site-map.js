@@ -87,7 +87,7 @@ export function validateMap(raw) {
     if (['ssr', 'csr'].includes(s.render)) step.render = s.render;
     if (s.why) step.why = str(s.why, 300);
     if (s.goal) step.goal = str(s.goal, 300);
-    if (s.label) step.label = str(s.label, 80); // the element's visible name, kept for flows and messages when the locator is an id or a test id
+    if (s.label) step.label = str(s.label, 80); // the element's visible name, kept for messages when the locator is an id or a test id
     if (['click', 'type', 'select', 'wait_for'].includes(s.do)) {
       if (s.target != null) step.target = bundleOf(s.target, `${at}.target`, errors);
       else if (who !== 'ai') errors.push(`${at}: a ${s.do} step needs a target (a locator), or who:"ai" with a goal.`);

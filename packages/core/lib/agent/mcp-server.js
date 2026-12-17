@@ -13,8 +13,8 @@ import { TEST_TOOLS, runTestTool, isTestTool } from '../testing/webtest.js';
 import * as project from '../sites/project.js';
 import * as webProjects from '../sites/web-projects.js';
 
-// Tasks run through MCP are not learned from afterwards (no goal or end signal reaches us), so the agent that did the task saves its own flow.
-const SAVE_FLOW_HINT = 'After you finish a task of 3 or more steps that worked and could be repeated with other values (a form, a search, an export), call flow_save so the next run is fast: a short name, one line of description, and plain numbered steps such as Click "Post" / Type {text} into "Field" / Go to site.com, with {placeholders} for values that change. Leave out detours, passwords, personal data and anything from a private tab. Do not save a task that failed or a one-off question. If a flow for the task is already listed in <site_knowledge>, run it with run_flow instead.';
+// Tasks run through MCP are not learned from afterwards (no goal or end signal reaches us), so the agent that did the task saves its own operation (guide_save).
+const SAVE_GUIDE_HINT = 'After you finish a task of 3 or more steps that worked and could be repeated with other values (a form, a search, an export), call guide_save so the Copilot knows how next time: a short name, when it fits, the inputs, plain steps such as Click "Post" / Type {text} into the Search box, how to tell it worked, and what to ask the user first if it sends, buys, deletes or posts. Leave out detours, passwords, personal data and anything from a private tab. Do not save a task that failed or a one-off question. If an operation for the task is already listed in <site_knowledge>, call read_guide and follow it instead.';
 
 const readBody = (req) => new Promise((resolve, reject) => {
   let n = 0; const chunks = [];
@@ -55,7 +55,7 @@ export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev 
       const body = JSON.parse(await readBody(req));
       // Development mode: the agent's project folder (.sqiril), sent by its launcher, for site knowledge and the test tools.
       if (dev) { let p = ''; try { p = decodeURIComponent(String(req.headers['x-sqiril-project'] || '')); } catch { /* ignored */ } project.setCurrent(p); if (project.currentRoot()) webProjects.remember(project.currentRoot(), 'agent').catch(() => {}); }
-      const mcp = new Server({ name: 'sqiril-browser', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: SAVE_FLOW_HINT });
+      const mcp = new Server({ name: 'sqiril-browser', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: SAVE_GUIDE_HINT });
       mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: dev ? mcpTools : [...mcpTools, ...mcpServers.toolDefs().filter((t) => !deny.includes(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema }))] }));
       mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         const args = params.arguments || {};

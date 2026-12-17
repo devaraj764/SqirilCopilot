@@ -15,7 +15,7 @@ const ago = (t: number) => { const s = Math.max(1, Math.round((Date.now() - t) /
 
 type Data = {
   entities: number; relations: number; keywords: number; saved: number
-  packs: number; flows: number; shortcuts: number
+  packs: number; operations: number; shortcuts: number
   reminders: number; watchers: number; files: number; chatCount: number
   usage: UsageSummary | null
   chats: { id: string; title: string; updated: number }[]
@@ -80,7 +80,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
       ])
       setD({
         entities: bc?.entities ?? 0, relations: bc?.relations ?? 0, keywords: bc?.keywords ?? 0, saved: (bc?.tasks ?? 0) + (bc?.docs ?? 0),
-        packs: packs.length, flows: packs.reduce((n, p) => n + (p.flows?.length ?? 0), 0), shortcuts: packs.reduce((n, p) => n + (p.shortcuts?.length ?? 0), 0),
+        packs: packs.length, operations: packs.reduce((n, p) => n + (p.operations?.length ?? 0), 0), shortcuts: packs.reduce((n, p) => n + (p.shortcuts?.length ?? 0), 0),
         reminders: sched.length, watchers: watch.length, files: files.length, usage, chatCount: chats.length, chats: chats.slice(0, 5), activity: act.slice(0, 6),
         flow: flow as Data["flow"], provider: set?.provider ?? "",
       })
@@ -140,7 +140,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
       {/* stats */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Stat icon={Brain} tint="orange" title="Brain" value={d?.entities} sub={d && `${d.relations} relations · ${d.keywords} keywords · ${d.saved} saved`} onClick={() => go("brain")} />
-        <Stat icon={Package} tint="sky" title="Site packs" value={d?.packs} sub={d && `${d.flows} flows · ${d.shortcuts} shortcuts`} onClick={() => go("packs")} />
+        <Stat icon={Package} tint="sky" title="Site packs" value={d?.packs} sub={d && `${d.operations} operations · ${d.shortcuts} shortcuts`} onClick={() => go("packs")} />
         <Stat icon={CalendarClock} tint="amber" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("reminders")} />
         <Stat icon={FolderOpen} tint="emerald" title="My files" value={d?.files} sub={d && (d.files ? "ready to attach in chat" : "drop files in to attach them")} onClick={() => go("files")} />
         <Stat icon={BarChart3} tint="pink" title="Used today" value={u && fmtCost(u.cost, u.partial && u.cost <= 0)} sub={u && `${fmtTokens(u.input + u.output)} tokens`} onClick={() => go("usage")} />

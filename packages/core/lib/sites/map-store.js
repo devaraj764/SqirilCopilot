@@ -1,11 +1,10 @@
-// Keeps site maps, learns from every run, and keeps the site's flows in step. The rules are the ones flows already live by:
+// Keeps site maps and learns from every run. The rules:
 //  - A map Sqiril generated (source: "generated") is updated by Sqiril, but ONLY after a run that finished (status done), and only with locators that were proved by that run.
 //  - A map a person wrote or edited (source: "user") is never rewritten: what the run learned is kept as a SUGGESTION until they accept or dismiss it.
 //  - A failed run counts against a map only when the map was at fault (a locator that finds nothing or too much, a page that never reached the expected state).
 //    Waiting for the user, an approval that was refused, a budget that ran out and a covered or disabled element are not the map's fault.
 //  - A repair found by the AI replaces the target only when it is a steady locator (grade A or B). A weak one (text only) is kept as an alternate. The old target is kept as an alternate too.
 //  - An alternate that rescues a step in two finished runs becomes the target: the map follows the site without asking the AI again.
-//  - Flows: a map's steps can be written as flow lines, and a changed map PROPOSES the new text through the flow suggestions (accepted or dismissed by the user, with undo), never by overwriting.
 // Statistics live in the pack's hidden .health folder (.health/<name>.json), never inside a person's file. applyRun is pure: it takes what was stored and the run's report, and returns what to store.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,19 +12,18 @@ import { app } from '../base/app-shim.js';
 import { hostKey } from './site-shared.js';
 import { validateMap } from './site-map.js';
 import { runMap } from './map-runner.js';
-import { FAILING_AFTER } from './flow-health.js';
-import * as flowHealth from './flow-health.js';
-import { proposedFlowText, packDirFor } from './site-packs.js';
+import { packDirFor } from './site-packs.js';
 
 export const MAPS_FAULT = new Set(['NO_MATCH', 'TIMEOUT', 'AMBIGUOUS', 'UNSUPPORTED', 'MISMATCH']);
 export const PROMOTE_AFTER = 2; // finished runs in which the same alternate rescued a step
+export const FAILING_AFTER = 2; // runs in a row that failed through the map's own fault
 const STEADY = new Set(['A', 'B']);
 const MAX_ALTERNATES = 5, MAX_HISTORY = 30;
 
 const safe = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 80);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// Maps live in the site's pack, beside GUIDE.md and flows/: <pack>/maps/<name>.map.json. What Sqiril keeps about them (statistics, waiting suggestions, the map before an
+// Maps live in the site's pack, beside GUIDE.md: <pack>/maps/<name>.map.json. What Sqiril keeps about them (statistics, waiting suggestions, the map before an
 // accepted suggestion) is in hidden folders of the pack (.health, .suggestions, .prev), which the pack's file list does not show and nothing shares. `dir` is for tests: a
 // folder that stands in for the packs folder.
 // A site that cannot have a pack (localhost, an address of numbers) keeps its maps in <data>/site-maps/<host>/ instead: a bare folder among the packs would show up as a broken pack.
@@ -199,53 +197,20 @@ export function applyRun(stored, stats, report, at = new Date().toISOString()) {
   return { map, stats: st, changes, suggestion, skipped, status: healthOf(st) };
 }
 
-// ------------------------------------------------------------------ flows
-/** A map's steps as flow lines in the wording flows use, so a flow can follow the map. Lines code can run are written in the runnable forms; the rest are plain sentences (a flow stops there for the model). */
-export function mapToFlowSteps(map) {
-  const q = (s) => String(s).replace(/["“”]/g, "'");
-  const out = [];
-  for (const s of map.steps || []) {
-    const name = s.label || (s.target && (s.target.name || s.target.text));
-    if (s.do === 'navigate') out.push(`Go to ${s.url}`);
-    else if (s.do === 'click' && s.who !== 'ai' && name) out.push(`Click "${q(name)}"`);
-    else if (s.do === 'type' && s.who !== 'ai' && name) out.push(`Type ${/^\{[a-z][a-z0-9_]*\}$/i.test(s.text) ? s.text : `"${q(s.text)}"`} into "${q(name)}"`);
-    else if (s.do === 'select' && name) out.push(`Choose "${q(s.option)}" in the "${q(name)}" list`);
-    else if (s.do === 'wait_for' && name) out.push(`Wait until "${q(name)}" shows`);
-    else if (s.do === 'ask') out.push(`Ask the user: ${s.question}`);
-    else if (s.do === 'confirm') out.push(`Ask the user to approve: ${s.question}`);
-    else if (s.do === 'handoff') out.push(`Ask the user to do this themselves: ${s.say}`);
-    else out.push(s.goal || s.why || `${s.do} (${s.id})`);
-  }
-  return out;
-}
-
-/** Propose the flow text that matches the map, through the flow suggestions (accept / dismiss / undo are the ones flows already have). Never writes the flow itself. */
-export function suggestFlowUpdate({ packPath, flowName, map, note }) {
-  const p = proposedFlowText(packPath, flowName, mapToFlowSteps(map), undefined);
-  if (!p) return { suggested: false, why: 'the flow could not be read' };
-  const stepsOf = (t) => String(t).split('\n').map((l) => /^\s*\d+[.)]\s+(.*)$/.exec(l)).filter(Boolean).map((m) => m[1].trim());
-  if (JSON.stringify(stepsOf(p.old)) === JSON.stringify(mapToFlowSteps(map).map((x) => x.trim()))) return { suggested: false, why: 'the flow already says this' };
-  if (!flowHealth.canSuggest(packPath, flowName)) return { suggested: false, why: 'a fix is already waiting for this flow, or one was dismissed lately' };
-  flowHealth.saveSuggestion(packPath, flowName, { text: p.next, old: p.old, reason: 'adapted', note: note || 'the site map for this task changed', failsAt: 0 });
-  return { suggested: true };
-}
-
 // ------------------------------------------------------------------ one call: run, learn, keep
 /**
- * Run a saved map and learn from it. env is the runner's (navigate, ask, confirm, ai). `flow` ({ packPath, flowName }) names a flow to keep in step.
- * Returns { report, status, changes, suggestion, flow }.
+ * Run a saved map and learn from it. env is the runner's (navigate, ask, confirm, ai).
+ * Returns { report, status, changes, suggestion, skipped }.
  */
-export async function runAndLearn({ dir, host, name, wc, env, inputs, flow, from = 0 }) {
+export async function runAndLearn({ dir, host, name, wc, env, inputs, from = 0 }) {
   const stored = loadMap({ dir, host, name });
   if (!stored) throw new Error(`There is no map "${name}" for ${host}.`);
   const report = await runMap(stored, { wc, env, inputs, from });
   const stats = loadStats({ dir, host, name });
-  if (report.status === 'invalid') return { report, status: 'invalid', changes: [], suggestion: null, flow: null };
+  if (report.status === 'invalid') return { report, status: 'invalid', changes: [], suggestion: null };
   const res = applyRun(stored, stats, report);
   writeJson(healthFile(dir, host, name), res.stats);
-  let flowResult = null;
   if (res.map !== stored) writeJson(mapFile(dir, host, name), res.map);
   if (res.suggestion) writeJson(sugFile(dir, host, name), { at: new Date().toISOString(), note: `${res.changes.length} change${res.changes.length > 1 ? 's' : ''} learned from a finished run`, changes: res.changes, map: res.suggestion.map });
-  if (flow && res.changes.length) flowResult = suggestFlowUpdate({ packPath: flow.packPath, flowName: flow.flowName, map: res.suggestion ? res.suggestion.map : res.map, note: 'the site map for this task changed' });
-  return { report, status: res.status, changes: res.changes, suggestion: res.suggestion, skipped: res.skipped, flow: flowResult };
+  return { report, status: res.status, changes: res.changes, suggestion: res.suggestion, skipped: res.skipped };
 }

@@ -102,7 +102,6 @@ function describeRun(name, r) {
   if (r.status === 'failing') tail.push('This map keeps failing: tell the user it may need to be made again (map_explore).');
   if (learned) tail.push(`Learned from this run: ${learned}.`);
   if (r.suggestion) tail.push('The map is the user\'s own, so Sqiril did not change it; a change is waiting for them to accept in Settings.');
-  if (r.flow && r.flow.suggested) tail.push('A matching change to the saved flow is waiting for the user to accept.');
   switch (rep.status) {
     case 'done': lines.push(`Map "${name}" finished: ${stepsDone} steps.`); break;
     case 'needs_user': {

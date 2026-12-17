@@ -117,3 +117,27 @@ Errors stop a save from being trusted; warnings are shown beside the file.
 
 The guide is text the Copilot reads as *background*. It cannot override Sqiril's rules or the user's request, and it is shown to
 the Copilot inside a marked block with any tag-like text defused. Steps that ask for secrets are never followed.
+
+## Who writes the guide
+
+- **You**, in the control panel: Site packs → the site → **Guide**. The editor checks the format as you type and will not save a guide
+  with an error. **Insert template** gives the whole format.
+- **A coding agent**, with the `guide_save` tool, after it finished a task that could be repeated. It adds one operation (or replaces
+  the one with the same name) and leaves the rest of the file alone; it refuses a secret, an operation over 12 steps and a private tab.
+- **The website**, in its `/.well-known/sqiril.json`. Flows an older file publishes are shown as operations, marked as the website's.
+
+## How the Copilot uses it
+
+1. The index (names and **Use when**), the rules and the pages go in with the task, inside a marked block.
+2. When a request clearly fits one operation, that operation is read and started at step 1. When two fit about equally, or none, the
+   Copilot picks from the index, or goes without.
+3. `read_guide` loads one operation in full. Its steps are guidance: each is checked against the page, and the Copilot stops and
+   asks where **Ask first** says to.
+4. Whole tasks that can be done by code live next to the guide as **maps** (`maps/*.map.json`); the guide says what and why, the map
+   says exactly where to click.
+
+## Flows are gone
+
+Earlier versions kept step-by-step *flows* in `flows/*.md`. They are not read any more: the first start moves each pack's `flows/`
+folder to `.old-flows/` (nothing is deleted, you can remove it yourself). A project's `.sqiril/flows` (building blocks for web tests,
+`Do flow "…"`) are a different thing and are unchanged.

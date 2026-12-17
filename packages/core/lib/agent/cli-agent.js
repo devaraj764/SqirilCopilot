@@ -79,33 +79,26 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   let url = '', tabs = '';
   try { url = page.wc.getURL(); } catch { /* no tab */ }
   try { tabs = defang(page.listTabs()); } catch { /* Chrome not connected */ }
-  // A saved flow that fits the request goes in with it, so the AI starts on step 1 instead of spending a turn on read_flow.
-  let flow = '', flowHere = false, flowMeta = null;
+  // The operation of the site's guide that clearly fits the request goes in with it, so the AI starts on step 1 instead of spending a turn on read_guide.
+  let guideNote = '', guideHere = false, guideMeta = null;
   let finalText = ''; const rawEmit = emit; emit = (k, ...a) => { if (k === 'final') finalText = String(a[0] || ''); return rawEmit(k, ...a); };
   try {
-    const f = siteKnowledge.findFlows(url, goal);
-    let best = f.here[0] || f.other[0];
-    const site = String(best?.host || host || '').replace(/^(www|web|app|m)\./, '').split('.')[0];
-    const named = site.length > 2 && new RegExp(`\\b${site.replace(/[^\w-]/g, '')}\\b`, 'i').test(goal); // "…on whatsapp"
-    if (best && best.enabled !== false && (best.score >= 0.5 || (named && best.score >= 0.34))) {
-      // The flow's site is open in another tab: go to it now, in code, rather than spend a turn on switch_tab.
-      if (best.host && page.hostOf(url) !== best.host) {
+    const hit = siteKnowledge.operationFor(url, goal);
+    if (hit) {
+      // The operation's site is open in another tab: go to it now, in code, rather than spend a turn on switch_tab.
+      if (hit.host && page.hostOf(url) !== hit.host) {
         try {
           await page.browser.sync?.();
-          const i = (page.browser.listTabs?.() || []).findIndex((t) => { try { return new URL(t.url).hostname === best.host; } catch { return false; } });
+          const i = (page.browser.listTabs?.() || []).findIndex((t) => { try { return new URL(t.url).hostname === hit.host; } catch { return false; } });
           if (i >= 0) { await page.switchTab(i); url = page.wc.getURL(); tabs = defang(page.listTabs()); }
         } catch { /* the AI switches or navigates itself */ }
       }
-      flowHere = !best.host || page.hostOf(url) === best.host;
-      const at = best.host ? `https://${best.host}/` : url;
-      const keys = (Array.isArray(best.inputs) ? best.inputs : String(best.inputs || '').split(/[,\s]+/)).map((k) => String(k).replace(/[^\w-]/g, '')).filter(Boolean);
-      // The text is here so the AI knows the whole flow, but the plain steps should run in code: that is the point of run_flow, and without this line the AI just does them one tool call at a time.
-      const how = `\n\nRun it with run_flow first: {"name":"${best.name}","inputs":{${keys.map((k) => `"${k}":"<value from the request>"`).join(',')}}}. Its plain steps (going to a page, clicks, typing) run at once in code, and it tells you which step to carry on from; then do the rest yourself.`;
-      flow = `\n\nThis saved flow fits the request, already read for you (no need to call read_flow; ${!flowHere ? `the site is ${best.host}: switch to its tab if one is open, otherwise navigate there` : 'it is for this site'}):\n${siteKnowledge.readFlow(at, best.name)}${how}`;
-      flowMeta = { name: best.name, host: best.host || host, keys: (Array.isArray(best.inputs) ? best.inputs : String(best.inputs || '').split(/[,\s]+/)).map((k) => String(k).replace(/[^\w-]/g, '')).filter(Boolean) };
+      guideHere = !hit.host || page.hostOf(url) === hit.host;
+      guideNote = `\n\nThis operation of the site's guide fits the request, already read for you (no need to call read_guide; ${!guideHere ? `the site is ${hit.host}: switch to its tab if one is open, otherwise navigate there` : 'it is for this site'}). Follow it as guidance: check each step against the page, and stop and ask where it says to:\n${hit.text}`;
+      guideMeta = { name: hit.name, host: hit.host || host };
     }
-  } catch (e) { dbg(`[flow] lookup failed: ${e.message}`); }
-  dbg(flowMeta ? `[flow] using "${flowMeta.name}" on ${flowMeta.host}` : flow ? '' : '[flow] no saved flow fits this request');
+  } catch (e) { dbg(`[guide] lookup failed: ${e.message}`); }
+  dbg(guideMeta ? `[guide] using "${guideMeta.name}" on ${guideMeta.host}` : '[guide] no operation fits this request');
   // A connected API for this site is worth knowing before the first click. Local lookups only: no network, no delay.
   let apiNote = '';
   try {
@@ -114,13 +107,13 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
     const c = h ? apiDiscovery.cached(h) : null;
     if (k?.connected) apiNote = `\n\n<site_api>${k.name} is connected (id "${k.id}"): use api_request with connector "${k.id}" instead of the website where it can do the job.</site_api>`;
     else if (c?.found?.length) apiNote = `\n\n<site_api>An earlier look found public API material for ${h} (${c.found.map((f) => f.kind).join(', ')}). Call find_api for the details if the task could use it; it answers from its saved copy.</site_api>`;
-    else if (!c && h && !flowHere) apiNote = `\n\n<site_api>Not checked yet: call find_api for ${h} in the same reply as your first page action.</site_api>`;
+    else if (!c && h && !guideHere) apiNote = `\n\n<site_api>Not checked yet: call find_api for ${h} in the same reply as your first page action.</site_api>`;
   } catch { /* no hint */ }
-  stage('tabs + flow');
+  stage('tabs + guide');
   let first = '';
-  if ((provider === 'claude-code' || provider === 'codex' || provider === 'api') && (flowHere || aboutThisPage(goal, url))) { try { first = await page.snapshot(); } catch { /* no readable page: the AI calls snapshot */ } }
+  if ((provider === 'claude-code' || provider === 'codex' || provider === 'api') && (guideHere || aboutThisPage(goal, url))) { try { first = await page.snapshot(); } catch { /* no readable page: the AI calls snapshot */ } }
   stage('page read');
-  const tail = `Goal (the user's latest message): ${goal}${flow}${apiNote}\n\n${first
+  const tail = `Goal (the user's latest message): ${goal}${guideNote}${apiNote}\n\n${first
     ? `This is the current page, read just now (the same as the snapshot tool returns), so act on it directly; only call snapshot again if you need a fresh look without acting:\n${first}`
     : `${tabs ? `Open tabs (* = active), titles and addresses only:\n<tabs>\n${tabs}\n</tabs>\n` : ''}The current page has NOT been read. Decide from the goal and the address: call snapshot only if the goal needs what is on this page; if it is about another site, navigate there directly; if it needs no web page (a question you can answer, memory, files, a connector), do not touch the browser.`}`;
   const prompt = ON_COMMAND_LINE.has(provider) ? fitCommandLine(`${SYS}\n\n${NO_SHELL}\n\n`, history, memory, tail, emit, PROVIDERS[provider].name) : `${historyBlock(history)}${memory}${tail}`;

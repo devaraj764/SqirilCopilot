@@ -83,7 +83,7 @@ From the header of `site-packs.js`, one folder per site, named by the host with 
 | `site.json` | `id` (the host), `name`, `matches` (URL patterns), `description`, `platforms` |
 | `GUIDE.md` | How the site works: layout and pitfalls |
 | `TIPS.md` | Short tips learned in the background from tasks that succeeded; managed by Sqiril |
-| `flows/*.md` | Step-by-step flows. Learned flows keep their status, successes and failures in front matter |
+| `maps/*.map.json` | Whole tasks as steps the runner can do by code (see maps). `flows/` of an earlier version is moved to `.old-flows/` once and never read |
 | `shortcuts.json` | URL templates learned from addresses a run visited |
 | `tests/` | The header names optional `*.yml` checks for the flows. The code (`testsDir()`) also uses this folder for saved UI tests, which the test tools write as JSON |
 | `.disabled` | Present when the site's knowledge is switched off |

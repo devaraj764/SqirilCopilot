@@ -84,12 +84,12 @@ Every file in `packages/core/lib/` sits in a folder named for what it does: `bas
 
 | File | Purpose |
 |---|---|
-| `site-shared.js`, `site-os.js`, `site-bandit.js`, `site-shortcuts.js` | Pieces split out of site-packs.js: folder keys and thresholds, OS and URL-pattern helpers, the random draws for choosing between flows, and learning shortcut templates from visited addresses |
-| `site-packs.js` | Site knowledge: one folder per website with a guide, tips, flows and shortcuts |
+| `site-shared.js`, `site-os.js`, `site-shortcuts.js` | Pieces split out of site-packs.js: folder keys and thresholds, OS and URL-pattern helpers, and learning shortcut templates from visited addresses |
+| `site-packs.js` | Site knowledge: one folder per website with a guide (operations), maps, tips and shortcuts |
 | `site-owner.js` | Knowledge a website publishes about itself at `/.well-known/sqiril.json`, read when the Copilot works on that site |
 | `site-file.js` | The format of that published file, built from a project's `.sqiril` folder after its tests pass |
-| `flow-health.js` | How well each flow is doing, and the fixes proposed for it |
-| `flowrun.js` | The flow the copilot is part-way through, saved so it can be resumed |
+| `site-guide.js` | The format of a site's GUIDE.md: parser, checks (SG codes), choosing an operation for a request, writing one back |
+| `flowrun.js` | The task the copilot is part-way through, saved so it can be resumed |
 | `favicons.js` | A site's own favicon for its pack, fetched once and cached |
 | `connectors.js` | Services the Copilot can use through their API: the catalog, key storage, and the guarded request function |
 | `connector-guides/` | One markdown guide per connector id, plus `custom.md`; read by the Copilot when the user presses Connect |
