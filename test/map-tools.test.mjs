@@ -50,7 +50,7 @@ test("map tools", { skip }, async (t) => {
     const r = await runMapTool("map_explore", { goal: "Buy a laptop", name: "buy-laptop" }, ctx())
     assert.match(r, /^<map_result>\nSaved map "buy-laptop" for 127\.0\.0\.1: 5 steps, replayed by code to check it\. Inputs: \{query\}\./, r)
     const m = loadMap({ host: "127.0.0.1", name: "buy-laptop" }); assert.equal(m.source, "generated"); assert.deepEqual(Object.keys(m.inputs), ["query"]); assert.equal(m.steps[1].text, "{query}")
-    assert.match(await runMapTool("map_list", {}, ctx()), /- buy-laptop: 5 steps; inputs: \{query\} \(What should I search for\?\); new, run 0 times/)
+    assert.match(await runMapTool("map_list", {}, ctx()), /- buy-laptop: 5 steps — Buy a laptop; inputs: \{query\} \(What should I search for\?\); new, run 0 times/)
   })
 
   await t.test("map_run asks once (a standing 'map' permission can answer it), runs by code, and keeps its statistics", async () => {

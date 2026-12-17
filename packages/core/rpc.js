@@ -27,6 +27,7 @@ import * as mem from "./lib/brain/memory.js";
 import * as kb from "./lib/brain/knowledge.js";
 import * as emb from "./lib/brain/embed.js";
 import * as siteKnowledge from "./lib/sites/site-packs.js";
+import * as mapStore from "./lib/sites/map-store.js";
 import * as permissions from "./lib/safety/permissions.js";
 import * as webProjects from "./lib/sites/web-projects.js";
 import * as siteOwner from "./lib/sites/site-owner.js";
@@ -319,6 +320,12 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:suggestionAccept": (p, name) => { try { siteKnowledge.acceptSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:suggestionDismiss": (p, name) => { try { siteKnowledge.dismissSuggestion(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:flowRestore": (p, name) => { try { siteKnowledge.restoreFlow(String(p), String(name)); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
+    // Site maps of a pack (see lib/sites/map-store.js). The pack path says which site; a name that is not a plain map name is refused by the store's own name cleaning.
+    "maps:list": (p) => { try { return { ok: true, maps: mapStore.viewMaps(siteKnowledge.assertPack(p)) }; } catch (e) { return fail(e); } },
+    "maps:remove": (p, name) => { try { mapStore.removeMap({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
+    "maps:suggestionAccept": (p, name) => { try { mapStore.acceptSuggestion({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
+    "maps:suggestionDismiss": (p, name) => { try { mapStore.dismissSuggestion({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
+    "maps:restore": (p, name) => { try { mapStore.restoreMap({ ...siteKnowledge.assertPack(p, { write: true }), name: String(name) }); return { ok: true }; } catch (e) { return fail(e); } },
     "packs:flowEnable": (p, name, on) => { try { siteKnowledge.setFlowEnabled(String(p), String(name), !!on); push("packs:changed"); return { ok: true }; } catch (e) { return fail(e); } },
     "permissions:list": (site) => ({ kinds: permissions.kinds(), grants: permissions.list(site ? String(site) : "") }),
     "permissions:set": async (kind, scope, how) => { try { if (how === "ask") await permissions.revoke(String(kind), String(scope)); else if (!(await permissions.grant(String(kind), String(scope), how === "session" ? "session" : "always"))) throw new Error("Unknown permission."); return { ok: true }; } catch (e) { return fail(e); } },
