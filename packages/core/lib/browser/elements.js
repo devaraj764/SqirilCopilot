@@ -17,7 +17,10 @@ async function elementsInPage(o, H) {
   const read = (el) => {
     let text = clean(el.innerText);
     if (!text && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) text = secret(el) ? '' : clean(el.value);
-    const row = { text: text.slice(0, o.maxText), attrs: {} };
+    // A box someone types in is read whole (up to 4000 characters): a cut-off read of a message looks like a message that was cut off.
+    const editor = el.isContentEditable || el.getAttribute('role') === 'textbox' || /^(INPUT|TEXTAREA)$/.test(el.tagName);
+    const keep = editor ? Math.max(o.maxText, 4000) : o.maxText;
+    const row = { text: text.length > keep ? text.slice(0, keep) + ' …[' + (text.length - keep) + ' more characters not shown; read again with a larger max_text]' : text, attrs: {} };
     const cells = [...el.children].filter((c) => /^(TD|TH)$/.test(c.tagName) || /^(cell|gridcell|columnheader|rowheader)$/.test(c.getAttribute('role') || ''));
     if (cells.length > 1) row.cells = cells.map((c) => clean(c.innerText).slice(0, o.maxText));
     for (const f of o.fields) {
@@ -81,7 +84,7 @@ export function normalize(i = {}) {
   const selector = String(i.selector || '').trim().slice(0, 500);
   if (!selector) throw new Error("read_elements needs a CSS selector for the items, such as 'table tbody tr', '[role=row]' or 'li'.");
   const fields = (Array.isArray(i.fields) ? i.fields : []).map((f) => String(f).trim()).filter((f) => /^[a-zA-Z][\w:.-]{0,40}$/.test(f) && !/^on/i.test(f)).slice(0, 6);
-  return { selector, fields, limit: num(i.limit, 50, 1, MAX_LIMIT), offset: num(i.offset, 0, 0, 100000), maxText: num(i.max_text, 200, 20, 1000), scroll: i.scroll === true, maxSteps: MAX_STEPS };
+  return { selector, fields, limit: num(i.limit, 50, 1, MAX_LIMIT), offset: num(i.offset, 0, 0, 100000), maxText: num(i.max_text, 200, 20, 4000), scroll: i.scroll === true, maxSteps: MAX_STEPS };
 }
 
 export const elementsScript = (o) => `(${elementsInPage.toString()})(${JSON.stringify(o)}, ${helpersSource})`;

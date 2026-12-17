@@ -6,7 +6,7 @@ import * as siteOwner from '../sites/site-owner.js';
 import { isPackUrl } from '../sites/site-file.js';
 import { targetScript, secretField, defang } from '../safety/action-guard.js';
 import { candidatesScript, bundlesFor } from './candidates.js';
-import { clickAt } from './input.js';
+import { clickAt, pressKeys } from './input.js';
 
 // What the Copilot may do during a task and still have the task turned into a map afterwards: what a map can repeat (go to a page, click, type, choose in a list),
 // and looks and questions that change nothing. Anything else (a coordinate click, a key press, an upload, a script, a command, another tab, the API, a map run) means
@@ -685,7 +685,14 @@ export class PageTools {
     })()`);
     if (r && r.rich) {
       // Real text input fires the beforeinput events editors such as Lexical, Slate and ProseMirror listen for.
-      try { await this.wc.insertText(String(text)); } catch { /* fall back below */ }
+      // A line break is Shift+Enter: a plain Enter would send the message in a chat box. Each line goes in as typed input, in order.
+      try {
+        const lines = String(text).split(/\r\n|\r|\n/);
+        for (let n = 0; n < lines.length; n++) {
+          if (n > 0) await pressKeys(this.wc, 'Shift+Enter', { noFocus: true });
+          if (lines[n]) await this.wc.insertText(lines[n]);
+        }
+      } catch { /* fall back below */ }
       r.now = await this.inFrame(id, `(() => {
         const t = document.querySelector('[data-sqiril-typing]'); if (!t) return null; t.removeAttribute('data-sqiril-typing');
         const text = ${JSON.stringify(String(text))}, has = () => t.innerText.replace(/\\s+/g, ' ').includes(text.replace(/\\s+/g, ' ').trim());

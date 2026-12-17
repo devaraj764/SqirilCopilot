@@ -37,6 +37,7 @@ export async function launch() {
   // Real mouse and key events, through the same mapping the extension path uses (ChromeWc.sendInputEvent), so tests of the real-input steps exercise that code.
   const ctx = { q: Promise.resolve(), cmd: (m, p) => send(m, p, sessionId) }
   wc.sendInputEvent = (e) => ChromeWc.prototype.sendInputEvent.call(ctx, e)
+  wc.insertText = (text) => ChromeWc.prototype.insertText.call(ctx, text)
   wc.flush = () => ctx.q
   const navigate = async (url) => {
     const loaded = new Promise((resolve) => { const l = (m) => { if (m.method === "Page.loadEventFired" && m.sessionId === sessionId) { listeners.delete(l); resolve() } }; listeners.add(l) })
