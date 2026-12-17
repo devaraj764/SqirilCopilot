@@ -47,12 +47,35 @@ test("a fixed choice is kept as written; a risky click is marked", () => {
 
 test("no map, with the reason, when it cannot be written down safely", () => {
   const why = (over) => { const r = mapFromRun({ host: H, operation: OP, learn: over }); assert.equal(r.ok, false); return r.why }
-  assert.match(why(RUN.map((r) => (r.do === "type" ? { ...r, label: "Other box" } : r))), /has no input in the operation/)
-  assert.match(why([...RUN.slice(0, 2), { do: "click", url: U("/r"), label: "Laptop B", ...bundle({ id: "b" }) }]), /changes from task to task/)
+  assert.match(why([...RUN, { do: "check", url: U("/results"), label: "Gift wrap", on: true, ...bundle({ id: "gift" }) }]), /ticked "Gift wrap", which the operation does not name/)
   assert.match(why([...RUN, { do: "click", url: "https://other.example.com/", label: "Add to basket", ...bundle({ id: "z" }) }]), /more than one site/)
   assert.equal(mapFromRun({ host: H, operation: { ...OP, steps: ['Type {query} into "Search"', 'Click "Price: low to high"', 'Choose "17 inch" in "Size"', 'Click "Add to basket"'] }, learn: RUN }).ok, false, "the operation says 17 inch, 15 inch was chosen")
   assert.match(why([]), /nothing was recorded/); assert.match(why(Array.from({ length: 41 }, () => RUN[2])), /more than 40/)
   assert.match(why([{ do: "goto", url: "http://shop.example.com/" }, RUN[1]]), /https|more than one site/)
+})
+
+test("a typed value the operation does not name gets an input made from its field, and a click it does not name is the AI's step, so a WhatsApp-like task still becomes a map", () => {
+  const CHAT = [
+    { do: "goto", url: "https://chat.example.com/" },
+    { do: "type", url: "https://chat.example.com/", label: "Search or start a new chat", ...bundle({ role: "textbox", name: "Search or start a new chat" }) },
+    { do: "click", url: "https://chat.example.com/", label: "AI4Contracts", ...bundle({ role: "listitem", name: "AI4Contracts" }) },
+    { do: "type", url: "https://chat.example.com/", label: "Type a message to group AI4Contracts", ...bundle({ role: "textbox", name: "Type a message" }) },
+    { do: "click", url: "https://chat.example.com/", label: "Send", ...bundle({ testid: "send" }) },
+  ]
+  // The drafted operation says nothing usable: no Type {x} into lines at all.
+  const r = mapFromRun({ host: "chat.example.com", operation: { name: "Send a message to a chat", inputs: [], steps: ["Open the chat", "Write the message", "Send it"] }, learn: CHAT })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(Object.keys(r.map.inputs).sort(), ["message", "query"], "one input per typed field, named for what the field is")
+  assert.match(r.map.inputs.message.ask, /What should I type into "Type a message to group AI4Contracts"\?/)
+  const [nav, search, pick, msg, send] = r.map.steps
+  assert.equal(nav.do, "navigate"); assert.equal(search.text, "{query}"); assert.equal(msg.text, "{message}")
+  assert.equal(pick.do, "click"); assert.equal(pick.who, "ai", "the chat to open differs from task to task: the AI picks it, code does the rest")
+  assert.match(pick.goal, /when this was recorded it was "AI4Contracts"/)
+  assert.equal(send.who, "code"); assert.equal(send.risk, "sends", "Send still asks first")
+  assert.ok(!JSON.stringify(r.map).includes("SECRET"), "nothing typed is kept")
+  // Two typed fields with the same kind of name do not share an input.
+  const two = mapFromRun({ host: "chat.example.com", operation: { name: "Reply twice", inputs: [], steps: ["Reply"] }, learn: [CHAT[0], CHAT[3], { ...CHAT[3], label: "Reply to the thread" }] })
+  assert.deepEqual(Object.keys(two.map.inputs).sort(), ["message", "message_2"])
 })
 
 // ---------------------------------------------------------------------------------------------------- the real thing, in a browser

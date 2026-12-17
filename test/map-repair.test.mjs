@@ -32,8 +32,7 @@ test("repair: the by-hand steps replace the step the map stopped at; the tail is
 
 test("repair: refused, with the reason, when it could keep what a person typed or cannot place the stop", () => {
   const typed = (label) => [{ do: "type", url: U("/"), label, ...b({ id: "q" }) }]
-  assert.match(repairMapFromRun({ map: MAP(), stopIndex: 1, nextFrom: 2, operation: OP, learn: typed("Other box"), host: H }).why, /no input in the operation/)
-  assert.match(repairMapFromRun({ map: MAP(), stopIndex: 2, operation: OP, learn: [{ do: "click", url: U("/"), label: "Laptop B", ...b({ id: "x" }) }], host: H }).why, /changes from task to task/)
+  assert.match(repairMapFromRun({ map: MAP(), stopIndex: 1, nextFrom: 2, operation: OP, learn: typed("Other box"), host: H }).why, /the by-hand steps use \{other_box\}, which the map does not ask for/, "a typed value with no input now gets one made from its field, and a repair still cannot add an input the map lacks")
   const op2 = { ...OP, inputs: [{ name: "query" }, { name: "size" }], steps: ['Type {size} into "Size box"'] }
   assert.match(repairMapFromRun({ map: MAP(), stopIndex: 1, nextFrom: 2, operation: op2, learn: [{ do: "type", url: U("/"), label: "Size box", ...b({ id: "z" }) }], host: H }).why, /\{size\}, which the map does not ask for/)
   assert.match(repairMapFromRun({ map: MAP(), stopIndex: 9, operation: OP, learn: [], host: H }).why, /not known where/)

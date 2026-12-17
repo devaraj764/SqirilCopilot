@@ -1,13 +1,22 @@
 // Builds a site map from what the Copilot actually did in a finished task, so the next run can be done by code. Pure: no page, no model, no disk.
 //   learn:     what page-tools recorded, in order: [{ do: 'goto', url } | { do: 'click'|'type'|'select', url, bundles: [{ bundle, grade }], label, option?, submit? }]
 //   operation: the drafted operation in input form ({ name, inputs: [{ name, note }], steps: ['Type {query} into "Search"', ...] })
-// Nothing a person typed is ever in a map: the typed text was not even recorded, and a typed or chosen value becomes the {input} the operation names for that
-// field. If any step cannot be written down that way (a value with no input, a click on something that changes from task to task, a second site) there is no
-// map at all, with the reason: a half map would do the wrong thing on the next run. The map is built from real, steady identifiers, and it is still checked
+// Nothing a person typed is ever in a map: the typed text was not even recorded, and a typed or chosen value becomes an {input}: the one the operation names for that
+// field, or, when it names none, one made from the field's name (message, query...). A click the operation does not name (a chat, a result: it can differ from task to
+// task) becomes a step the AI does, so code runs everything around it and the AI is called for that one choice. A second site, or a box ticked that the operation does not
+// name, still gives no map at all, with the reason: a half map would do the wrong thing on the next run. The map is built from real, steady identifiers, and it is still checked
 // the first time it runs (the runner repairs a locator that has gone, and asks before anything risky).
 import { validateMap, RISKY_WORDS } from './site-map.js';
 import { slug } from './site-guide.js';
 
+/** A name for the input of a typed field, from what the field is called: message, query, or the field's own words. Never one already taken. */
+function inputNameFor(label, taken) {
+  const l = norm(label);
+  let base = /message|reply|comment|note|post|write|say/.test(l) ? 'message' : /search|find|query|filter/.test(l) ? 'query' : l.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24).replace(/_+$/, '') || 'text';
+  if (!/^[a-z]/.test(base)) base = `text_${base}`;
+  let name = base, i = 2; while (taken.has(name)) name = `${base}_${i++}`;
+  return name;
+}
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 const pathOf = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -33,7 +42,8 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
   }
   const isQuoted = (label) => { const l = norm(label); return !!l && [...quoted].some((q) => q === l || (l.length >= 60 && q.startsWith(l.slice(0, 60)))); };
 
-  const steps = [], used = new Set();
+  const steps = [], used = new Set(), auto = new Map(); // auto: the inputs made here, name -> the field they fill
+  const taken = new Set((operation.inputs || []).map((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_')));
   let last = '';
   for (let i = 0; i < learn.length; i++) {
     const r = learn[i], next = learn[i + 1], id = `${prefix}${steps.length + 1}`;
@@ -63,11 +73,17 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
       if (!isQuoted(r.label)) return { ok: false, why: `it ${r.on === false ? 'cleared' : 'ticked'} "${String(r.label || 'an unnamed box').slice(0, 40)}", which the operation does not name` };
       step.on = r.on !== false;
     } else if (r.do === 'click') {
-      if (!isQuoted(r.label)) return { ok: false, why: `it clicked "${String(r.label || 'an unnamed element').slice(0, 40)}", which changes from task to task, so a map cannot say where to click` };
-      const risk = riskFor(`${target.name || ''} ${target.text || ''} ${r.label || ''}`); if (risk) step.risk = risk;
+      const risk = riskFor(`${target.name || ''} ${target.text || ''} ${r.label || ''}`);
+      const steady = !!(r.bundles[0].bundle.testid || r.bundles[0].bundle.id); // a fixed control (a Send button) has a test id or an id; a row or a result is found only by its words
+      if (!isQuoted(r.label) && !steady) { // not named in the operation and found by its words: it may be a different one next time (a chat, a search result), so the AI picks it and code does the rest
+        const what = String(r.label || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        steps.push({ id, do: 'click', who: 'ai', goal: `Click the right element for this task${what ? ` (when this was recorded it was "${what}")` : ''}`, ...(r.label ? { label: r.label } : {}), ...(risk ? { risk } : {}) });
+        last = ''; continue;
+      }
+      if (risk) step.risk = risk;
     } else if (r.do === 'type') {
-      const q = typed.get(norm(r.label)); const name = q?.shift();
-      if (!name) return { ok: false, why: `what was typed into "${String(r.label || 'a field').slice(0, 40)}" has no input in the operation, and a map never keeps what a person typed` };
+      const q = typed.get(norm(r.label)); let name = q?.shift();
+      if (!name) { name = inputNameFor(r.label, taken); taken.add(name); auto.set(name, String(r.label || '').slice(0, 60)); } // a map never keeps what a person typed: it asks for it
       step.text = `{${name}}`; used.add(name); if (r.submit) step.submit = true;
     } else if (r.do === 'select') {
       const q = chosen.get(norm(r.label)); const c = q?.shift();
@@ -80,17 +96,19 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
     steps.push(step); last = '';
   }
   if (!steps.some((s) => s.do !== 'navigate' && s.do !== 'press' && s.do !== 'tool')) return { ok: false, why: 'there was nothing to click or type' };
-  return { ok: true, steps, used, host: h };
+  return { ok: true, steps, used, auto, host: h };
 }
 
-const askOf = (operation, name) => { const note = (operation.inputs || []).find((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') === name)?.note; return note ? `${String(note).replace(/[?.]$/, '')}?` : `What is the ${name.replace(/_/g, ' ')}?`; };
+const askOf = (operation, name, auto) => auto?.has(name) && !(operation.inputs || []).some((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') === name) ? `What should I type into "${auto.get(name)}"?` :
+  askOf0(operation, name);
+const askOf0 = (operation, name) => { const note = (operation.inputs || []).find((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') === name)?.note; return note ? `${String(note).replace(/[?.]$/, '')}?` : `What is the ${name.replace(/_/g, ' ')}?`; };
 
 /** Returns { ok: true, map } or { ok: false, why }. */
 export function mapFromRun({ host, operation, learn }) {
   const r = stepsFromRun({ host, operation, learn });
   if (!r.ok) return r;
   const inputs = {};
-  for (const name of r.used) inputs[name] = { ask: askOf(operation, name), required: true };
+  for (const name of r.used) inputs[name] = { ask: askOf(operation, name, r.auto), required: true };
   const v = validateMap({ version: 1, name: slug(operation.name), host: r.host, goal: operation.name, inputs, steps: r.steps });
   if (!v.ok) return { ok: false, why: v.errors[0] };
   return { ok: true, map: v.map };

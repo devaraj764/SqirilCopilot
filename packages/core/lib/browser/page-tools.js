@@ -228,6 +228,8 @@ export class PageTools {
   rec = []; // what an agent did, as test steps (for test_draft)
   learn = []; // what the Copilot did this task with the real identifiers of each element, so a map can be made from it: [{ do, url, title, bundles, label, ... }]
   learnOk = true; // false once the task did something a map cannot repeat
+  learnWhy = ''; // and what that was, in words: the first thing, kept so a missing map is never a silent one
+  noMap(why) { if (this.learnOk) { this.learnOk = false; this.learnWhy = String(why).slice(0, 160); } }
   mapRuns = []; // each map_run this task: { host, name, status, fault, stopIndex, from, at } with `at` = how many steps had been recorded by hand when it ended
   learnOn = false; // set per task by the runner (the "learn from chats" setting); off, nothing here costs anything
   record(step) { this.rec.push(step); if (this.rec.length > 200) this.rec.shift(); }
@@ -242,7 +244,7 @@ export class PageTools {
     this.siteSeen = new Map(); // site knowledge block -> when it was last shown to the AI (sent again after 10 minutes, for agents that connect without a new task)
   }
 
-  startRun() { this.learn = []; this.mapRuns = []; this.learnOk = true; this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
+  startRun() { this.learn = []; this.mapRuns = []; this.learnOk = true; this.learnWhy = ''; this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
   get isPrivate() { return !!this.browser.isPrivate?.(); }
 
   hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
@@ -258,17 +260,17 @@ export class PageTools {
     try {
       const r = await this.wc.executeJavaScript(candidatesScript({ max: 400 }));
       const c = (r.items || []).find((x) => x.sid === String(id));
-      if (!c || c.secret || c.limit || c.disabled || (kind === 'select' && c.tag !== 'select') || (kind === 'type' && !c.editable && !/^(input|textarea)$/.test(c.tag))) { this.learnOk = false; return null; }
+      if (!c || c.secret || c.limit || c.disabled || (kind === 'select' && c.tag !== 'select') || (kind === 'type' && !c.editable && !/^(input|textarea)$/.test(c.tag))) { this.noMap('an element it used could not be described steadily (a secret, a limit, or not what it was said to be)'); return null; }
       const bundles = bundlesFor(c, r.items);
-      if (!bundles.length) { this.learnOk = false; return null; }
+      if (!bundles.length) { this.noMap('an element it used had no steady identifier'); return null; }
       // A click on a box or a switch is recorded as what it did to it (ticked or cleared), so the map sets that state and does not click blindly.
       if (kind === 'click' && c.checked !== null && c.checked !== undefined && !(c.type === 'radio' && c.checked)) return { do: 'check', url: bareUrl(r.url), bundles, label: c.name, on: !c.checked };
       return { do: kind, url: bareUrl(r.url), bundles, label: c.name }; // the address without its query or title: those can carry what a person typed
-    } catch { this.learnOk = false; return null; }
+    } catch { this.noMap('the page could not be read to describe an element'); return null; }
   }
   learnCommit(rec, extra = {}) {
     if (!rec || !this.learnOn || !this.learnOk) return;
-    if (this.learn.length >= 60) { this.learnOk = false; return; }
+    if (this.learn.length >= 60) { this.noMap('it took more than 60 actions'); return; }
     this.learn.push({ ...rec, ...extra });
   }
   /** An upload through the agent's tool: recorded as a step the agent does (a script cannot choose files), with the element it was aimed at when there is one. */
@@ -279,7 +281,7 @@ export class PageTools {
       const c = id == null ? null : (r.items || []).find((x) => x.sid === String(id));
       const bundles = c ? bundlesFor(c, r.items) : [];
       this.learnCommit({ do: 'tool', method: 'upload-tool', url: bareUrl(r.url), bundles, label: c ? c.name : '' });
-    } catch { this.learnOk = false; }
+    } catch { this.noMap('an upload could not be described'); }
   }
   /** Typing with real keys into the focused element: recorded like typing (the text is never kept), and an Enter at the end as submit. Nothing focused: not mappable. */
   async learnTypeKeys(text) {
@@ -287,11 +289,11 @@ export class PageTools {
     try {
       const r = await this.wc.executeJavaScript(candidatesScript({ max: 400 }));
       const c = (r.items || []).find((x) => x.focused);
-      if (!c || c.secret || c.limit || c.disabled || (!c.editable && !/^(input|textarea)$/.test(c.tag))) { this.learnOk = false; return; }
+      if (!c || c.secret || c.limit || c.disabled || (!c.editable && !/^(input|textarea)$/.test(c.tag))) { this.noMap('typing with real keys went into something that cannot be described steadily'); return; }
       const bundles = bundlesFor(c, r.items);
-      if (!bundles.length) { this.learnOk = false; return; }
+      if (!bundles.length) { this.noMap('the field typed into had no steady identifier'); return; }
       this.learnCommit({ do: 'type', url: bareUrl(r.url), bundles, label: c.name, ...(/[\r\n]$/.test(String(text)) ? { submit: true } : {}) });
-    } catch { this.learnOk = false; }
+    } catch { this.noMap('the page could not be read to describe the field typed into'); }
   }
   /** A real key press: recorded with the element that has the cursor (when it can be described), so a map presses it there. Keys only, never text. */
   async learnPress(keys) {
@@ -299,13 +301,13 @@ export class PageTools {
     try {
       const r = await this.wc.executeJavaScript(candidatesScript({ max: 400 }));
       const c = (r.items || []).find((x) => x.focused);
-      if (c && (c.secret || c.limit)) { this.learnOk = false; return; }
+      if (c && (c.secret || c.limit)) { this.noMap('a key was pressed in a secret or limited field'); return; }
       const bundles = c ? bundlesFor(c, r.items) : [];
       this.learnCommit({ do: 'press', url: bareUrl(r.url), keys: String(keys).slice(0, 120), bundles, label: c ? c.name : '' });
-    } catch { this.learnOk = false; }
+    } catch { this.noMap('the page could not be read to describe where a key was pressed'); }
   }
   learnMapRun(ev) { if (this.learnOn && this.mapRuns.length < 10) this.mapRuns.push({ ...ev, at: this.learn.length }); }
-  learnTool(name) { if (this.learnOn && this.learnOk && !LEARN_OK_TOOLS.has(name)) this.learnOk = false; }
+  learnTool(name) { if (this.learnOn && this.learnOk && !LEARN_OK_TOOLS.has(name)) this.noMap(`it used ${name}, which a map cannot repeat`); }
 
   note(step, url = this.wc.getURL()) {
     if (this.isPrivate) this.sawPrivate = true;
@@ -721,7 +723,7 @@ export class PageTools {
 
   // Tick or untick a checkbox, radio or switch, only clicking when it is not already as wanted.
   async setChecked(id, on = true) {
-    this.learnOk = false; // a checkbox toggles: what a repeat does depends on how it stands then, which a map cannot say
+    this.noMap('it ticked or cleared a box or switch'); // a checkbox toggles: what a repeat does depends on how it stands then, which a map cannot say
     const r = await this.inFrame(id, `(() => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;

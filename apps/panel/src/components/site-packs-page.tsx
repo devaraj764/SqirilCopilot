@@ -12,6 +12,8 @@ import type { PackTestResult, PermissionGrant, PermissionKind, ShortcutInfo, Sit
 type Tab = "overview" | "guide" | "maps" | "recordings" | "shortcuts" | "permissions" | "tests" | "files"
 type FileRow = { path: string; size: number; editable: boolean }
 
+// Maps, permissions and the overview are what most people use. The rest (the written guide, recordings, shortcuts, tests, raw files) are behind "More".
+const MAIN_TABS = new Set<Tab>(["overview", "maps", "permissions"])
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "overview", label: "Overview", hint: "What Sqiril knows about this site in general: the guide and the tips it picked up." },
   { id: "guide", label: "Guide", hint: "How this site works and how to do each task on it. Sqiril reads it before it acts and follows the operation that fits what you ask." },
@@ -48,6 +50,7 @@ export function SiteKnowledgePage() {
   const [rows, setRows] = useState<SitePack[]>([])
   const [sel, setSel] = useState("") // site folder path, "" = the list
   const [tab, setTab] = useState<Tab>("overview")
+  const [more, setMore] = useState(false)
   const [filter, setFilter] = useState("")
   const [ok, setOk] = useState("")
   const [err, setErr] = useState("")
@@ -192,7 +195,8 @@ export function SiteKnowledgePage() {
                 <Button variant="ghost" size="icon-sm" aria-label="Delete what Sqiril knows about this site" title="Delete what Sqiril knows about this site" onClick={() => removeSite(cur)}><Trash2 /></Button>
               </header>
               <nav className="flex gap-1 border-b">
-                {TABS.map((t) => <button key={t.id} onClick={() => setTab(t.id)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === t.id ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{t.label}{t.id === "guide" && cur.operations.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.operations.length}</span>}{t.id === "maps" && cur.maps.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.maps.length}</span>}{t.id === "shortcuts" && cur.shortcuts.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.shortcuts.length}</span>}</button>)}
+                {TABS.filter((t) => MAIN_TABS.has(t.id) || more || t.id === tab).map((t) => <button key={t.id} onClick={() => setTab(t.id)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === t.id ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{t.label}{t.id === "guide" && cur.operations.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.operations.length}</span>}{t.id === "maps" && cur.maps.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.maps.length}</span>}{t.id === "shortcuts" && cur.shortcuts.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{cur.shortcuts.length}</span>}</button>)}
+              <button onClick={() => setMore((m) => !m)} className="-mb-px ml-auto border-b-2 border-transparent px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground" aria-expanded={more}>{more ? "Less" : "More"}</button>
               </nav>
 
               <p className="-mt-2 text-xs text-muted-foreground">{TABS.find((t) => t.id === tab)?.hint}</p>

@@ -12,7 +12,8 @@ import { app } from '../base/app-shim.js';
 import { hostKey } from './site-shared.js';
 import { validateMap } from './site-map.js';
 import { runMap } from './map-runner.js';
-import { packDirFor } from './site-packs.js';
+import { packDirFor, packsRoot } from './site-packs.js';
+import { defang } from '../safety/action-guard.js';
 
 export const MAPS_FAULT = new Set(['NO_MATCH', 'TIMEOUT', 'AMBIGUOUS', 'UNSUPPORTED', 'MISMATCH']);
 export const PROMOTE_AFTER = 2; // finished runs in which the same alternate rescued a step
@@ -240,4 +241,34 @@ export async function runAndLearn({ dir, host, name, wc, env, inputs, from = 0 }
   if (res.map !== stored) writeJson(mapFile(dir, host, name), res.map);
   if (res.suggestion) writeJson(sugFile(dir, host, name), { at: new Date().toISOString(), note: `${res.changes.length} change${res.changes.length > 1 ? 's' : ''} learned from a finished run`, changes: res.changes, map: res.suggestion.map });
   return { report, status: res.status, changes: res.changes, suggestion: res.suggestion, skipped: res.skipped };
+}
+
+/**
+ * The saved maps that fit a request, chosen by code (the words of the request against each map's name, goal and site), as a block for the agent's first message.
+ * The agent does not have to think of calling map_list: a map that fits is put in front of it, with what to do. Healthy maps only, at most three.
+ * `dir` is for tests: a folder that stands in for the packs folder.
+ */
+export function mapsForGoal(goal, { dir } = {}) {
+  const words = new Set(String(goal || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+  if (!words.size) return '';
+  const root = dir || packsRoot();
+  let hosts = []; try { hosts = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name); } catch { return ''; }
+  const found = [];
+  for (const host of hosts) {
+    const label = host.split('.').filter((w) => !['www', 'web', 'com', 'org', 'net', 'app', 'io', 'co'].includes(w)).join(' ');
+    const siteHit = label.split(' ').some((w) => w.length >= 3 && words.has(w));
+    for (const name of listMaps({ dir, host })) {
+      const m = loadMap({ dir, host, name }); if (!m) continue;
+      if (loadStats({ dir, host, name }).failStreak >= FAILING_AFTER) continue; // one that keeps failing is not put forward
+      const own = new Set(`${m.name} ${m.goal || ''}`.toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+      let overlap = 0; for (const w of own) if (words.has(w) && !['the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'your', 'you', 'please'].includes(w)) overlap++;
+      if (overlap >= 2 || (siteHit && overlap >= 1)) found.push({ host, m, score: overlap + (siteHit ? 2 : 0) });
+    }
+  }
+  found.sort((a, b) => b.score - a.score);
+  const lines = found.slice(0, 3).map(({ host, m }) => {
+    const inputs = Object.entries(m.inputs || {}).map(([k, v]) => `{${k}}${v.ask ? ` (${String(v.ask).slice(0, 60)})` : ''}`).join(', ');
+    return `- ${defang(host)}: map_run name="${defang(m.name)}"${m.goal ? ` — ${defang(String(m.goal).slice(0, 100))}` : ''}${inputs ? `; inputs: ${defang(inputs)}` : ''}`;
+  });
+  return lines.length ? `\n\n<saved_maps>\nSqiril has saved maps that fit this task. A map runs its steps in code, with no model turn per step, so try it BEFORE doing the task by hand: open the site if the tab is not on it, then call map_run with the name and the inputs it needs, filled from the request. If it stops, it says where and why: finish from there by hand.\n${lines.join('\n')}\n</saved_maps>` : '';
 }

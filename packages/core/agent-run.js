@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import { afterRun } from "./lib/brain/learn.js";
 import * as siteKnowledge from "./lib/sites/site-packs.js";
+import { mapsForGoal } from "./lib/sites/map-store.js";
 import { feed as devFeed } from "./lib/testing/webtest.js";
 import { feed as netFeed } from "./lib/browser/netcap.js";
 import { PageTools } from "./lib/browser/page-tools.js";
@@ -129,7 +130,7 @@ export function createRunner({ callExt, broadcast }) {
       };
       try {
         await runCli({
-          provider, model: cfg.models?.[provider], goal: goal + (() => { try { return siteKnowledge.shortcutsForGoal(goal); } catch { return ""; } })(), history: cleanHistory(rawHistory), page, emit, confirm,
+          provider, model: cfg.models?.[provider], goal: goal + (() => { try { return siteKnowledge.shortcutsForGoal(goal); } catch { return ""; } })() + (() => { try { return page.isPrivate ? "" : mapsForGoal(goal); } catch { return ""; } })(), history: cleanHistory(rawHistory), page, emit, confirm,
           signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory,
         });
       } catch (e) {

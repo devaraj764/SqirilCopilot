@@ -10,11 +10,14 @@ export const MAX_CANDIDATES = 80;
 // Runs inside the page (it is turned into source text, so it must not use anything from this file).
 function candidatesInPage(o, H) {
   const { secret, visible, handle, roleOf, accName, landmarkOf, deepAll, placeOf } = H;
-  const SEL = 'a[href],button,input,select,textarea,summary,h1,h2,h3,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[role=textbox],[role=combobox],[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only]';
+  const SEL = 'a[href],button,input,select,textarea,summary,h1,h2,h3,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[role=textbox],[role=combobox],[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],[role=searchbox],[role=switch],[role=radio],[role=slider],[role=spinbutton],[role=menuitemcheckbox],[role=menuitemradio],[role=listitem],[role=row],[role=gridcell],[role=treeitem]';
+  // Apps made of divs (a chat list, a mail list) use these roles for rows you click. They count only when the row looks clickable, or every item of every list would be offered.
+  const WEAK = /^(listitem|row|gridcell|treeitem)$/, clickable = (e) => e.hasAttribute('tabindex') || e.hasAttribute('onclick') || typeof e.onclick === 'function' || getComputedStyle(e).cursor === 'pointer';
   const items = [], els = [];
   for (const e of deepAll(SEL)) { // the page, then open shadow roots and same-origin frames
     if (items.length >= o.max) break;
     if (e.type === 'hidden' || !visible(e)) continue;
+    if (WEAK.test(e.getAttribute('role') || '') && !clickable(e)) continue;
     const isSecret = secret(e);
     let href = '';
     // only on web pages: on a data: or file: page the address would carry the whole page
