@@ -6,6 +6,7 @@ import * as siteOwner from '../sites/site-owner.js';
 import { isPackUrl } from '../sites/site-file.js';
 import { targetScript, secretField, defang } from '../safety/action-guard.js';
 import { candidatesScript, bundlesFor } from './candidates.js';
+import { clickAt } from './input.js';
 
 // What the Copilot may do during a task and still have the task turned into a map afterwards: what a map can repeat (go to a page, click, type, choose in a list),
 // and looks and questions that change nothing. Anything else (a coordinate click, a key press, an upload, a script, a command, another tab, the API, a map run) means
@@ -562,7 +563,7 @@ export class PageTools {
 
   async click(id) {
     const lr = await this.learnCapture(id, 'click');
-    const script = `(() => {${HELPERS}
+    const script = `(async () => {${HELPERS}
       const el = find(${Number(id)});
       if (!el) return null;
       const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || e.alt || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
@@ -578,18 +579,40 @@ export class PageTools {
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
       const why = blockedBy(el);
       if (why) return { blocked: why, label };
+      // Did the click do anything? Some apps (chat lists, custom rows) ignore script-made events and react only to a real mouse: then nothing on the page changes.
+      let muts = 0; const mo = new MutationObserver(() => {}); mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      const sig = () => location.href + '|' + document.title, s0 = sig(); // focus moving is not a change: the script-made click focuses the element itself
       press(el);
-      return { label, within };
+      const look = () => { muts += mo.takeRecords().length; return muts > 0 || sig() !== s0; }; // read the records directly: the observer's own callback is not always delivered while the script waits
+      for (let t = 0; t < 6 && !look(); t++) await new Promise((r) => setTimeout(r, 50));
+      look(); mo.disconnect();
+      const changed = muts > 0 || sig() !== s0, b = el.getBoundingClientRect();
+      const plain = el.matches('a[href],button,input,select,textarea,summary,label'); // these have a native click that a script can trigger properly
+      return { label, within, changed, plain, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), inView: b.width > 1 && b.height > 1 && b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth };
     })()`;
-    let r = await this.inFrame(id, script);
+    // The script now waits a moment to see whether the click did anything; a click that loads another page ends that wait with an error from the browser. That page change IS the click working.
+    const run = async () => {
+      try { return await this.inFrame(id, script); }
+      catch (e) { if (/navigated or closed|context was destroyed|detached|Target closed/i.test(String(e?.message || e))) return { label: lr?.label || '', within: '', changed: true, plain: true }; throw e; }
+    };
+    let r = await run();
     // a dialog that is still closing lets go within a moment; one that stays open really is in the way
-    for (let t0 = Date.now(); r && r.blocked && Date.now() - t0 < 1500;) { await sleep(120); r = await this.inFrame(id, script); }
+    for (let t0 = Date.now(); r && r.blocked && Date.now() - t0 < 1500;) { await sleep(120); r = await run(); }
     if (r === null) throw new Error(`No element with id ${id}. Take a new snapshot.`);
     if (r.blocked) throw new Error(`Nothing was clicked: [${id}]${r.label ? ` "${r.label}"` : ''} is behind an open dialog ("${r.blocked}"), so a person could not click it either. Use the dialog's own buttons, or close it first (press Escape), then take a new snapshot.`);
     const { label, within } = r;
     this.note(`click "${label || 'unlabeled element'}"`);
     this.learnCommit(lr);
     if (label) this.record({ do: 'click', text: label, ...(within ? { within } : {}) });
+    if (!r.changed) {
+      // Nothing on the page moved. An element with no native click (a row, a card) may need a real mouse: repeat it once as one. A button or link is left alone: its click already worked, it just shows nothing.
+      if (!r.plain && r.inView && !this.frames.get(Number(id)) && !this.isPrivate) {
+        await clickAt(this.wc, r.x, r.y, { noFocus: true });
+        await sleep(300);
+        return `Clicked [${id}], but nothing on the page changed, so it was repeated as a real mouse click.`;
+      }
+      return `Clicked [${id}]. The page did not change after the click: check with a snapshot or screenshot before assuming it worked${r.plain ? '' : ', or try click_at on it'}.`;
+    }
     return `Clicked [${id}]`;
   }
 
