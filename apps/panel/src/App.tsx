@@ -148,6 +148,7 @@ export default function App() {
         ) : (
           <div className="grid gap-2 p-4 text-xs">
             <div className="flex items-center justify-between"><span className="flex items-center gap-2"><Dot on={conn.core} />Core</span><Badge variant={conn.core ? "secondary" : "outline"}>{conn.core ? "running" : "offline"}</Badge></div>
+            {!conn.core && core.problem && <p role="alert" className="rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">{core.problem}</p>}
             <div className="flex items-center justify-between"><span className="flex items-center gap-2"><Dot on={conn.ext} />Chrome</span><Badge variant={conn.ext ? "secondary" : "outline"}>{conn.ext ? "connected" : "not paired"}</Badge></div>
             <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><PanelRight className="size-3" />Chat is in Chrome's side panel</p>
           </div>

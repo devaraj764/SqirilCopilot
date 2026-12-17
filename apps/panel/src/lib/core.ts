@@ -11,6 +11,8 @@ let token = meta("sqiril-token").startsWith("__") ? "" : meta("sqiril-token")
 let port = (meta("sqiril-port").startsWith("__") ? "" : meta("sqiril-port")) || (inExtension ? "17871" : location.port)
 const portOf = (p: unknown) => (Number.isInteger(p) && (p as number) > 1023 ? String(p) : "17871") // the side panel: the port saved by pairing
 
+const RETRY_MS = 1500, WRONG_TOKEN_RETRY_MS = 30_000
+
 type Msg = { type: string; [k: string]: unknown }
 type Listener = (m: Msg) => void
 
@@ -49,11 +51,18 @@ class Core {
     this.ws = ws
     ws.onopen = () => { this.connected = true; this.problem = ""; for (const t of this.outbox.splice(0)) ws.send(t); this.emit({ type: "core", connected: true }) }
     ws.onclose = (e) => {
-      if (e.code === 4001) this.problem = "The pairing token does not match the Sqiril app."
+      // A wrong token cannot fix itself by asking again every 1.5 s (that only fills the core's log), so wait much longer. The control panel's
+      // token is fixed into the page it was served in: after the core restarts with a new one, the page must be opened again from the app.
+      const wrong = e.code === 4001
+      if (wrong) this.problem = inExtension ? "The pairing token does not match the Sqiril app. Press Pair this Chrome on the control panel." : "Sqiril restarted with a new key. Open the control panel again from the app, or run sqiril-copilot."
       this.connected = false; this.extension = false; this.extVersion = null
       this.emit({ type: "core", connected: false })
       this.waiting.forEach((w) => w.bad(new Error("core disconnected"))); this.waiting.clear(); this.outbox = []
-      setTimeout(() => this.open(), 1500)
+      const again = () => this.open()
+      setTimeout(() => {
+        if (wrong && inExtension) chrome.storage.local.get(["token", "port"]).then((r: { token?: string; port?: number }) => { token = r.token ?? token; port = portOf(r.port); again() }).catch(again) // pairing may have saved a new one
+        else again()
+      }, wrong ? WRONG_TOKEN_RETRY_MS : RETRY_MS)
     }
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data) as Msg
