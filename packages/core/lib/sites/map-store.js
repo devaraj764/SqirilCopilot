@@ -51,7 +51,7 @@ export const loadMap = ({ dir, host, name }) => readJson(mapFile(dir, host, name
 export function listMaps({ dir, host }) {
   try { return fs.readdirSync(mapsDir(dir, host)).filter((f) => f.endsWith('.map.json')).map((f) => f.replace(/\.map\.json$/, '')); } catch { return []; }
 }
-export function removeMap({ dir, host, name }) { for (const f of [mapFile(dir, host, name), healthFile(dir, host, name), sugFile(dir, host, name)]) fs.rmSync(f, { force: true }); }
+export function removeMap({ dir, host, name }) { for (const f of [mapFile(dir, host, name), healthFile(dir, host, name), sugFile(dir, host, name), path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`)]) fs.rmSync(f, { force: true }); }
 export const loadStats = ({ dir, host, name }) => readJson(healthFile(dir, host, name), { runs: 0, ok: 0, failStreak: 0, lastRun: null, lastChange: null, steps: {} });
 export const getSuggestion = ({ dir, host, name }) => readJson(sugFile(dir, host, name), null);
 export function dismissSuggestion({ dir, host, name }) { fs.rmSync(sugFile(dir, host, name), { force: true }); }
@@ -63,6 +63,74 @@ export function acceptSuggestion({ dir, host, name }) {
   writeJson(mapFile(dir, host, name), { ...s.map, source: 'user' });
   fs.rmSync(sugFile(dir, host, name), { force: true });
 }
+
+/** Undo an accepted suggestion: the map from before it comes back (the one that was replaced is dropped). */
+export function restoreMap({ dir, host, name }) {
+  const f = path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`);
+  const prev = readJson(f, null); if (!prev) throw new Error('There is nothing to undo for this map.');
+  writeJson(mapFile(dir, host, name), prev); fs.rmSync(f, { force: true });
+}
+export const canUndo = ({ dir, host, name }) => fs.existsSync(path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`));
+
+// ------------------------------------------------------------------ what a person sees
+/** A locator in words: how Sqiril finds the element. */
+export function describeBundle(b) {
+  if (!b) return 'nothing';
+  const parts = [];
+  if (b.testid) parts.push(`test id ${b.testid}`);
+  if (b.id) parts.push(`id #${b.id}`);
+  if (b.role || b.name) parts.push(`${b.role || 'element'}${b.name ? ` "${b.name}"` : ''}`);
+  if (b.href) parts.push(`link to ${b.href}`);
+  if (b.text && !b.name) parts.push(`text "${b.text}"`);
+  if (b.landmark) parts.push(`in ${b.landmark}`);
+  if (b.nth != null) parts.push(`number ${Number(b.nth) + 1} of the matches`);
+  return parts.join(', ') || 'nothing';
+}
+const EXPECT_WORDS = (e) => {
+  if (!e) return '';
+  const out = [];
+  if (e.url_contains) out.push(`the address has "${e.url_contains}"`);
+  if (e.title_contains) out.push(`the title has "${e.title_contains}"`);
+  if (e.text_contains) out.push(`the page says "${e.text_contains}"`);
+  if (e.appears) out.push(`${describeBundle(e.appears)} shows`);
+  if (e.changed === true && !out.length) out.push('the page changes');
+  return out.join(' and ');
+};
+/** One step as a person reads it. */
+export function stepView(step, n) {
+  const name = step.label || (step.target && (step.target.name || step.target.text)) || '';
+  const q = (x) => `"${String(x == null ? '' : x).replace(/["“”]/g, "'")}"`;
+  const val = (t) => (/^\{[a-z][a-z0-9_]*\}$/i.test(String(t)) ? String(t) : q(t));
+  let text;
+  if (step.who === 'ai') text = `AI step: ${step.goal || step.why || step.do}`;
+  else if (step.do === 'navigate') text = `Go to ${step.url}`;
+  else if (step.do === 'click') text = `Click ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'type') text = `Type ${val(step.text)} into ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'select') text = `Choose ${q(step.option)} in ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'wait_for') text = `Wait until ${name ? q(name) : describeBundle(step.target)} shows`;
+  else if (step.do === 'ask') text = `Ask you: ${step.question}`;
+  else if (step.do === 'confirm') text = `Ask you to approve: ${step.question}`;
+  else if (step.do === 'handoff') text = `You do this yourself: ${step.say}`;
+  else text = `${step.do} (${step.id})`;
+  return { n, id: step.id, text, who: step.who || 'code', risk: step.risk || '', optional: !!step.optional, expect: EXPECT_WORDS(step.expect), how: step.target ? describeBundle(step.target) : '', backups: (step.alternates || []).length };
+}
+const KIND_WORDS = { repair: 'was repaired', 'repair-kept-as-alternate': 'got a backup way to find it', 'promoted-alternate': 'switched to a backup that kept working' };
+const changeView = (c) => ({ step: c.step, text: `${c.step} ${KIND_WORDS[c.kind] || c.kind}: now found by ${describeBundle(c.to)}${c.from ? `; before: ${describeBundle(c.from)}` : ''}` });
+/** A saved map as the panel shows it: readable steps, inputs, health, what Sqiril changed, and a waiting suggestion. Null when there is no such map. */
+export function viewMap({ dir, host, name }) {
+  const m = loadMap({ dir, host, name }); if (!m) return null;
+  const st = loadStats({ dir, host, name }), sug = getSuggestion({ dir, host, name });
+  return {
+    name: m.name, goal: m.goal || '', source: m.source === 'user' ? 'user' : 'generated', health: healthOf(st),
+    runs: st.runs, ok: st.ok, failStreak: st.failStreak, lastRun: st.lastRun || null,
+    inputs: Object.entries(m.inputs || {}).map(([k, v]) => ({ name: k, ask: v.ask, required: v.required !== false, ...(v.default != null ? { default: v.default } : {}) })),
+    steps: (m.steps || []).map((s, i) => stepView(s, i + 1)),
+    history: (m.history || []).slice(-5).reverse().map((h) => ({ at: h.at || null, ...changeView(h) })),
+    suggestion: sug ? { at: sug.at || null, note: sug.note || '', changes: (sug.changes || []).map(changeView) } : null,
+    canUndo: canUndo({ dir, host, name }),
+  };
+}
+export const viewMaps = ({ dir, host }) => listMaps({ dir, host }).map((name) => viewMap({ dir, host, name })).filter(Boolean);
 
 // ------------------------------------------------------------------ learning from a run
 /** What the run says about the map's health: 'new', 'healthy', 'drifting' (it needed repairing lately), 'failing'. */

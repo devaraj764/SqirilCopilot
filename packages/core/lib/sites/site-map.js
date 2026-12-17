@@ -49,6 +49,7 @@ export function validateMap(raw) {
   if (raw.version !== VERSION) errors.push(`version must be ${VERSION}.`);
   const map = { version: VERSION, name: str(raw.name, 120), host: str(raw.host, 200), inputs: {}, steps: [], budget: { steps: 100, ms: 180000 } };
   if (!map.name) errors.push('name is required.');
+  if (raw.goal != null && str(raw.goal, 300)) map.goal = str(raw.goal, 300);
   if (raw.render != null) { if (['ssr', 'csr'].includes(raw.render)) map.render = raw.render; else errors.push('render must be "ssr" or "csr".'); }
   if (raw.budget != null) {
     const s = Number(raw.budget.steps), m = Number(raw.budget.ms);

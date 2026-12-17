@@ -5,14 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { PackIcon, Switch } from "@/components/pack-icon"
 import { core } from "@/lib/core"
+import { Maps } from "@/components/site-maps"
 import type { FlowInfo, PackTestResult, PermissionGrant, PermissionKind, ShortcutInfo, SitePack } from "@/env"
 
-type Tab = "overview" | "flows" | "recordings" | "shortcuts" | "permissions" | "tests" | "files"
+type Tab = "overview" | "flows" | "maps" | "recordings" | "shortcuts" | "permissions" | "tests" | "files"
 type FileRow = { path: string; size: number; editable: boolean }
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "overview", label: "Overview", hint: "What Sqiril knows about this site in general: the guide and the tips it picked up." },
   { id: "flows", label: "Flows", hint: "Step-by-step ways to do a task here. Sqiril writes one after a task it thinks you will repeat, and checks it by using it." },
+  { id: "maps", label: "Maps", hint: "Whole tasks written down as steps, so Sqiril can do them by itself without asking the AI at each step. Sqiril keeps one up to date when the site changes; a map you edit is yours, and it only suggests changes to it." },
   { id: "recordings", label: "Recordings", hint: "Tasks you showed Sqiril once on this site with /record in the side panel. Turn one into a flow to test and publish it. Passwords are never recorded." },
   { id: "shortcuts", label: "Shortcuts", hint: "Addresses that open a result directly, like a search page, so Sqiril does not have to click through." },
   { id: "permissions", label: "Permissions", hint: "What Sqiril may do on this site without asking you each time. Switch one off to be asked again. You can also just tell the Copilot: \"always allow uploads here\" or \"ask me before spending money again\"." },
@@ -201,6 +203,7 @@ export function SiteKnowledgePage() {
               <p className="-mt-2 text-xs text-muted-foreground">{TABS.find((t) => t.id === tab)?.hint}</p>
               {tab === "overview" && <Overview x={cur} flash={flash} onEditGuide={() => { setParam("file", "GUIDE.md"); setTab("files") }} />}
               {tab === "flows" && <Flows key={cur.path} x={cur} flash={flash} />}
+              {tab === "maps" && <Maps key={cur.path} x={cur} flash={flash} />}
               {tab === "recordings" && <Recordings key={cur.path} x={cur} flash={flash} onFlows={() => setTab("flows")} />}
               {tab === "shortcuts" && <Shortcuts x={cur} flash={flash} />}
               {tab === "permissions" && <Permissions key={cur.path} x={cur} flash={flash} />}

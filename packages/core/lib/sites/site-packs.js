@@ -1354,6 +1354,8 @@ export function commandAvailability(names, exceptId = '') {
 // ---- File management (the Site knowledge page): every file of a site's folder, read and edited safely ----
 const FILE_OK = /\.(md|json|ya?ml|txt)$/i, FILE_MAX = 60000;
 const packRow = (p) => { const r = rows().find((x) => x.path === p); if (!r) throw new Error('Unknown pack.'); return r; };
+/** Check that `p` is one of the packs (and, for a change, that it is not one loaded from a development folder); the folder name is the host. */
+export function assertPack(p, { write = false } = {}) { const r = packRow(String(p)); if (write && r.dev) throw new Error('This pack is loaded for development from your own folder. Change its files there.'); return { dir: path.dirname(r.path), host: path.basename(r.path) }; }
 /** A path inside the pack folder (never outside it), in the forms Sqiril understands. */
 function insidePack(p, rel, write) {
   const r = packRow(p);
@@ -1400,7 +1402,14 @@ export function writePackFile(p, rel, text) {
   const { full, clean } = insidePack(p, rel, true);
   if (String(text).length > FILE_MAX) throw new Error('That file is too large.');
   const prev = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '';
-  const out = /^flows\/[^/]+\.md$/i.test(clean) ? asUserEdit(String(text), prev) : String(text);
+  let out = /^flows\/[^/]+\.md$/i.test(clean) ? asUserEdit(String(text), prev) : String(text);
+  // A map a person edits is theirs from then on: Sqiril only suggests changes to it (see map-store.js). It must still be a valid map.
+  if (/^maps\/[^/]+\.map\.json$/i.test(clean)) {
+    let raw; try { raw = JSON.parse(String(text)); } catch { throw new Error('That is not valid JSON, so the map was not saved.'); }
+    const v = validateMap(raw); if (!v.ok) throw new Error(`That is not a valid map, so it was not saved: ${v.errors[0]}`);
+    let history; try { history = JSON.parse(prev).history; } catch { /* a new file */ }
+    out = JSON.stringify({ ...v.map, source: 'user', ...(Array.isArray(history) ? { history } : {}) }, null, 1) + '\n';
+  }
   return guarded(p, [full], () => { fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, out); });
 }
 export function deletePackFile(p, rel) {
