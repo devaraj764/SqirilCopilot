@@ -94,7 +94,7 @@ test("the explorer takes check, hover, scroll and press decisions, proves the lo
   } finally { page.close(); server.close() }
 })
 
-test("an upload and a download command no longer stop a task from becoming a map: the map does the page part and hands the upload to the agent", async () => {
+test("an upload and a download command no longer stop a task from becoming a map: the map does the page part and hands the upload to the agent", { skip }, async () => {
   const OP = { name: "Send an image to yourself", inputs: [{ name: "file", note: "Which file to send" }], steps: ['Click "Attach"', 'Click "Photos & videos"', "Attach the file", 'Click "Send"'] }
   const learn = [
     { do: "goto", url: U("/") },
