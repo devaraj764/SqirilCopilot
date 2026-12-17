@@ -6,7 +6,7 @@
 //  - A repair found by the AI replaces the target only when it is a steady locator (grade A or B). A weak one (text only) is kept as an alternate. The old target is kept as an alternate too.
 //  - An alternate that rescues a step in two finished runs becomes the target: the map follows the site without asking the AI again.
 //  - Flows: a map's steps can be written as flow lines, and a changed map PROPOSES the new text through the flow suggestions (accepted or dismissed by the user, with undo), never by overwriting.
-// Statistics live beside the map (.health/<name>.json), never inside a person's file. applyRun is pure: it takes what was stored and the run's report, and returns what to store.
+// Statistics live in the pack's hidden .health folder (.health/<name>.json), never inside a person's file. applyRun is pure: it takes what was stored and the run's report, and returns what to store.
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from '../base/app-shim.js';
@@ -15,7 +15,7 @@ import { validateMap } from './site-map.js';
 import { runMap } from './map-runner.js';
 import { FAILING_AFTER } from './flow-health.js';
 import * as flowHealth from './flow-health.js';
-import { proposedFlowText } from './site-packs.js';
+import { proposedFlowText, packDirFor } from './site-packs.js';
 
 export const MAPS_FAULT = new Set(['NO_MATCH', 'TIMEOUT', 'AMBIGUOUS', 'UNSUPPORTED', 'MISMATCH']);
 export const PROMOTE_AFTER = 2; // finished runs in which the same alternate rescued a step
@@ -25,9 +25,13 @@ const MAX_ALTERNATES = 5, MAX_HISTORY = 30;
 const safe = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 80);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-export const baseDir = () => path.join(app.getPath('userData'), 'site-maps');
-const hostDir = (dir, host) => path.join(dir || baseDir(), hostKey(host) || 'unknown');
-const mapFile = (dir, host, name) => path.join(hostDir(dir, host), `${safe(name)}.map.json`);
+// Maps live in the site's pack, beside GUIDE.md and flows/: <pack>/maps/<name>.map.json. What Sqiril keeps about them (statistics, waiting suggestions, the map before an
+// accepted suggestion) is in hidden folders of the pack (.health, .suggestions, .prev), which the pack's file list does not show and nothing shares. `dir` is for tests: a
+// folder that stands in for the packs folder.
+// A site that cannot have a pack (localhost, an address of numbers) keeps its maps in <data>/site-maps/<host>/ instead: a bare folder among the packs would show up as a broken pack.
+const hostDir = (dir, host) => (dir ? path.join(dir, hostKey(host) || 'unknown') : packDirFor(host) || path.join(app.getPath('userData'), 'site-maps', hostKey(host) || 'unknown'));
+const mapsDir = (dir, host) => path.join(hostDir(dir, host), 'maps');
+const mapFile = (dir, host, name) => path.join(mapsDir(dir, host), `${safe(name)}.map.json`);
 const healthFile = (dir, host, name) => path.join(hostDir(dir, host), '.health', `${safe(name)}.json`);
 const sugFile = (dir, host, name) => path.join(hostDir(dir, host), '.suggestions', `${safe(name)}.json`);
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
@@ -45,9 +49,9 @@ export function saveMap({ dir, host, map, source = 'generated' }) {
 }
 export const loadMap = ({ dir, host, name }) => readJson(mapFile(dir, host, name), null);
 export function listMaps({ dir, host }) {
-  try { return fs.readdirSync(hostDir(dir, host)).filter((f) => f.endsWith('.map.json')).map((f) => f.replace(/\.map\.json$/, '')); } catch { return []; }
+  try { return fs.readdirSync(mapsDir(dir, host)).filter((f) => f.endsWith('.map.json')).map((f) => f.replace(/\.map\.json$/, '')); } catch { return []; }
 }
-export function removeMap({ dir, host, name }) { for (const f of [mapFile(dir, host, name), healthFile(dir, host, name), sugFile(dir, host, name)]) fs.rmSync(f, { force: true }); }
+export function removeMap({ dir, host, name }) { for (const f of [mapFile(dir, host, name), healthFile(dir, host, name), sugFile(dir, host, name), path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`)]) fs.rmSync(f, { force: true }); }
 export const loadStats = ({ dir, host, name }) => readJson(healthFile(dir, host, name), { runs: 0, ok: 0, failStreak: 0, lastRun: null, lastChange: null, steps: {} });
 export const getSuggestion = ({ dir, host, name }) => readJson(sugFile(dir, host, name), null);
 export function dismissSuggestion({ dir, host, name }) { fs.rmSync(sugFile(dir, host, name), { force: true }); }
@@ -59,6 +63,74 @@ export function acceptSuggestion({ dir, host, name }) {
   writeJson(mapFile(dir, host, name), { ...s.map, source: 'user' });
   fs.rmSync(sugFile(dir, host, name), { force: true });
 }
+
+/** Undo an accepted suggestion: the map from before it comes back (the one that was replaced is dropped). */
+export function restoreMap({ dir, host, name }) {
+  const f = path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`);
+  const prev = readJson(f, null); if (!prev) throw new Error('There is nothing to undo for this map.');
+  writeJson(mapFile(dir, host, name), prev); fs.rmSync(f, { force: true });
+}
+export const canUndo = ({ dir, host, name }) => fs.existsSync(path.join(hostDir(dir, host), '.prev', `${safe(name)}.map.json`));
+
+// ------------------------------------------------------------------ what a person sees
+/** A locator in words: how Sqiril finds the element. */
+export function describeBundle(b) {
+  if (!b) return 'nothing';
+  const parts = [];
+  if (b.testid) parts.push(`test id ${b.testid}`);
+  if (b.id) parts.push(`id #${b.id}`);
+  if (b.role || b.name) parts.push(`${b.role || 'element'}${b.name ? ` "${b.name}"` : ''}`);
+  if (b.href) parts.push(`link to ${b.href}`);
+  if (b.text && !b.name) parts.push(`text "${b.text}"`);
+  if (b.landmark) parts.push(`in ${b.landmark}`);
+  if (b.nth != null) parts.push(`number ${Number(b.nth) + 1} of the matches`);
+  return parts.join(', ') || 'nothing';
+}
+const EXPECT_WORDS = (e) => {
+  if (!e) return '';
+  const out = [];
+  if (e.url_contains) out.push(`the address has "${e.url_contains}"`);
+  if (e.title_contains) out.push(`the title has "${e.title_contains}"`);
+  if (e.text_contains) out.push(`the page says "${e.text_contains}"`);
+  if (e.appears) out.push(`${describeBundle(e.appears)} shows`);
+  if (e.changed === true && !out.length) out.push('the page changes');
+  return out.join(' and ');
+};
+/** One step as a person reads it. */
+export function stepView(step, n) {
+  const name = step.label || (step.target && (step.target.name || step.target.text)) || '';
+  const q = (x) => `"${String(x == null ? '' : x).replace(/["“”]/g, "'")}"`;
+  const val = (t) => (/^\{[a-z][a-z0-9_]*\}$/i.test(String(t)) ? String(t) : q(t));
+  let text;
+  if (step.who === 'ai') text = `AI step: ${step.goal || step.why || step.do}`;
+  else if (step.do === 'navigate') text = `Go to ${step.url}`;
+  else if (step.do === 'click') text = `Click ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'type') text = `Type ${val(step.text)} into ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'select') text = `Choose ${q(step.option)} in ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'wait_for') text = `Wait until ${name ? q(name) : describeBundle(step.target)} shows`;
+  else if (step.do === 'ask') text = `Ask you: ${step.question}`;
+  else if (step.do === 'confirm') text = `Ask you to approve: ${step.question}`;
+  else if (step.do === 'handoff') text = `You do this yourself: ${step.say}`;
+  else text = `${step.do} (${step.id})`;
+  return { n, id: step.id, text, who: step.who || 'code', risk: step.risk || '', optional: !!step.optional, expect: EXPECT_WORDS(step.expect), how: step.target ? describeBundle(step.target) : '', backups: (step.alternates || []).length };
+}
+const KIND_WORDS = { repair: 'was repaired', 'repair-kept-as-alternate': 'got a backup way to find it', 'promoted-alternate': 'switched to a backup that kept working' };
+const changeView = (c) => ({ step: c.step, text: `${c.step} ${KIND_WORDS[c.kind] || c.kind}: now found by ${describeBundle(c.to)}${c.from ? `; before: ${describeBundle(c.from)}` : ''}` });
+/** A saved map as the panel shows it: readable steps, inputs, health, what Sqiril changed, and a waiting suggestion. Null when there is no such map. */
+export function viewMap({ dir, host, name }) {
+  const m = loadMap({ dir, host, name }); if (!m) return null;
+  const st = loadStats({ dir, host, name }), sug = getSuggestion({ dir, host, name });
+  return {
+    name: m.name, goal: m.goal || '', source: m.source === 'user' ? 'user' : 'generated', health: healthOf(st),
+    runs: st.runs, ok: st.ok, failStreak: st.failStreak, lastRun: st.lastRun || null,
+    inputs: Object.entries(m.inputs || {}).map(([k, v]) => ({ name: k, ask: v.ask, required: v.required !== false, ...(v.default != null ? { default: v.default } : {}) })),
+    steps: (m.steps || []).map((s, i) => stepView(s, i + 1)),
+    history: (m.history || []).slice(-5).reverse().map((h) => ({ at: h.at || null, ...changeView(h) })),
+    suggestion: sug ? { at: sug.at || null, note: sug.note || '', changes: (sug.changes || []).map(changeView) } : null,
+    canUndo: canUndo({ dir, host, name }),
+  };
+}
+export const viewMaps = ({ dir, host }) => listMaps({ dir, host }).map((name) => viewMap({ dir, host, name })).filter(Boolean);
 
 // ------------------------------------------------------------------ learning from a run
 /** What the run says about the map's health: 'new', 'healthy', 'drifting' (it needed repairing lately), 'failing'. */

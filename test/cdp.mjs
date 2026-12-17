@@ -1,5 +1,5 @@
 // A real headless Chromium for tests, driven over the debugging pipe: no extension, no core, no network beyond a local server.
-// launch() -> { wc, navigate(url), close() }. wc.executeJavaScript(src) is what the page tools expect: the expression is evaluated in the page and awaited.
+// launch() -> { wc, navigate(url), screenshot(file, {width, height}), close() }. wc.executeJavaScript(src) is what the page tools expect: the expression is evaluated in the page and awaited.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -38,5 +38,9 @@ export async function launch() {
     await send("Page.navigate", { url }, sessionId); await loaded
   }
   const close = () => { try { proc.kill("SIGKILL") } catch { /* gone */ } fs.rmSync(dir, { recursive: true, force: true }) }
-  return { wc, navigate, close }
+  const screenshot = async (file, { width = 1100, height = 900 } = {}) => {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId)
+    const r = await send("Page.captureScreenshot", { format: "png" }, sessionId); fs.writeFileSync(file, Buffer.from(r.data, "base64"))
+  }
+  return { wc, navigate, screenshot, close }
 }

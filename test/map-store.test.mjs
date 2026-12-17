@@ -132,10 +132,10 @@ test("store", { skip }, async (t) => {
 
   await t.test("a person's map is left alone: the repair waits as a suggestion, and accepting it keeps the earlier map for undo", async () => {
     const c = fresh(); site.rename(true); gen(c, "user")
-    const before = fs.readFileSync(path.join(c.dir, "127.0.0.1", "buy.map.json"), "utf8")
+    const before = fs.readFileSync(path.join(c.dir, "127.0.0.1", "maps", "buy.map.json"), "utf8")
     const r = await store.runAndLearn({ ...c, env: env({ ai: () => ({ bundle: { id: "cart" } }) }) })
     assert.equal(r.report.status, "done"); assert.equal(r.suggestion.changes.length, 1)
-    assert.equal(fs.readFileSync(path.join(c.dir, "127.0.0.1", "buy.map.json"), "utf8"), before, "the file is byte for byte what the person wrote")
+    assert.equal(fs.readFileSync(path.join(c.dir, "127.0.0.1", "maps", "buy.map.json"), "utf8"), before, "the file is byte for byte what the person wrote")
     const s = store.getSuggestion(c); assert.match(s.note, /1 change learned from a finished run/); assert.equal(s.map.steps.find((x) => x.id === "cart").target.id, "cart")
     store.acceptSuggestion(c)
     assert.equal(store.loadMap(c).steps.find((x) => x.id === "cart").target.id, "cart"); assert.equal(store.loadMap(c).source, "user"); assert.equal(store.getSuggestion(c), null)
