@@ -374,7 +374,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
     case 'fill_form': out = await page.fillForm(i.fields, i.submit); break;
     case 'click_at': out = await input.clickAt(page.wc, i.x, i.y, { double: i.double, right: i.right, noFocus: !!page.browser.background?.() }); break;
     case 'press_key': await page.learnPress?.(i.key); out = await input.pressKeys(page.wc, i.key, { noFocus: !!page.browser.background?.() }); break;
-    case 'type_keys': out = await input.typeKeys(page.wc, i.text, { noFocus: !!page.browser.background?.() }); break;
+    case 'type_keys': await page.learnTypeKeys?.(i.text); out = await input.typeKeys(page.wc, i.text, { noFocus: !!page.browser.background?.() }); break;
     case 'read_sheet': return await input.readSheet(page.wc, i.range);
     case 'copy_selection': return await input.copySelection(page.wc);
     case 'read_network': {
@@ -420,6 +420,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       let host = ''; try { host = new URL(page.wc.getURL()).hostname; } catch { /* no page */ }
       const ok = await confirm(i.path ? `Attach the file ${f.path} (${Math.max(1, Math.round(f.size / 1024))} KB) to ${host || 'this page'}?` : `Attach "${f.label}" (${f.name}) to ${host || 'this page'}?`, { perm: { kind: 'upload', scope: host } });
       if (!ok) return 'denied: the user did not approve attaching this file, so it was not attached. Ask which file they want, or let them attach it themselves.';
+      await page.learnUpload?.(i.id ?? null);
       const out = await uploadFile(page.wc, i.id ?? null, f.path, i.id == null ? null : page.frames?.get(Number(i.id)) || null) + ` (${f.label}, ${f.name}).`;
       return `${out}\n\n${await page.snapshot()}`; // the page after attaching, to check the file name shows
     }

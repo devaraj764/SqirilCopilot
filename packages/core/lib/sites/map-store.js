@@ -122,6 +122,7 @@ export function stepView(step, n) {
   else if (step.do === 'hover') text = `Hover over ${name ? q(name) : describeBundle(step.target)}`;
   else if (step.do === 'focus') text = `Put the cursor in ${name ? q(name) : describeBundle(step.target)}`;
   else if (step.do === 'scroll') text = `Scroll ${step.to === 'top' ? 'to the top of' : step.to === 'bottom' ? 'to the bottom of' : step.to === 'up' ? 'up in' : step.to === 'down' ? 'down in' : 'to'} ${name ? q(name) : describeBundle(step.target)}`;
+  else if (step.do === 'tool') text = `The agent does this with its ${step.method} tool: ${step.say}`;
   else if (step.do === 'press') text = `Press ${step.keys}${step.target ? ` in ${name ? q(name) : describeBundle(step.target)}` : ''}`;
   else if (step.do === 'point') text = `Click by position (${Math.round((step.at?.x ?? 0.5) * 100)}%, ${Math.round((step.at?.y ?? 0.5) * 100)}%) inside ${name ? q(name) : describeBundle(step.target)}${step.text ? ' and type ' + val(step.text) : ''}`;
   else if (step.do === 'wait_for') text = `Wait until ${name ? q(name) : describeBundle(step.target)} shows`;

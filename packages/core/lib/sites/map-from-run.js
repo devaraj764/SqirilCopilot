@@ -43,6 +43,13 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
       if (u === last) continue; // the same page again
       steps.push({ id, do: 'navigate', url: u }); last = u; continue;
     }
+    if (r.do === 'tool') { // an upload: the map stops here for the agent; the operation's file input (when it lists one) says which file
+      const fileInput = (operation.inputs || []).map((x) => String(x.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_')).find((n) => /^(file|image|photo|picture|attachment|document|path|meme)/.test(n));
+      const named = Array.isArray(r.bundles) && r.bundles.length && isQuoted(r.label);
+      if (fileInput) used.add(fileInput);
+      steps.push({ id, do: 'tool', method: r.method, say: `Attach ${fileInput ? `{${fileInput}}` : 'the file this task is about'} with upload_file${named ? `, aimed at "${r.label}"` : ''}. The user approves it.`, ...(named ? { target: r.bundles[0].bundle, alternates: r.bundles.slice(1, 4).map((b) => b.bundle), label: r.label } : {}) });
+      last = ''; continue;
+    }
     if (r.do === 'press') { // real keys: the element with the cursor is kept only when the operation names it (otherwise it may be a different one next time)
       const named = Array.isArray(r.bundles) && r.bundles.length && isQuoted(r.label);
       const ps = { id, do: 'press', keys: r.keys, ...(named ? { target: r.bundles[0].bundle, alternates: r.bundles.slice(1, 4).map((b) => b.bundle), label: r.label } : {}) };
@@ -72,7 +79,7 @@ function stepsFromRun({ host, operation, learn, prefix = 's' }) {
     if (next && pathOf(next.url) && pathOf(next.url) !== pathOf(r.url) && r.do !== 'select') step.expect = { changed: true };
     steps.push(step); last = '';
   }
-  if (!steps.some((s) => s.do !== 'navigate' && s.do !== 'press')) return { ok: false, why: 'there was nothing to click or type' };
+  if (!steps.some((s) => s.do !== 'navigate' && s.do !== 'press' && s.do !== 'tool')) return { ok: false, why: 'there was nothing to click or type' };
   return { ok: true, steps, used, host: h };
 }
 

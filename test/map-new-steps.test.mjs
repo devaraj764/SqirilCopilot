@@ -70,7 +70,7 @@ test("recorded in a real browser by the real tools: a click on a box and a key p
     assert.equal(run.status, "done", JSON.stringify(run).slice(0, 500))
     assert.deepEqual(await play.wc.executeJavaScript("[news.checked, tips.checked]"), [true, false])
     // unplayed key presses are never recorded for a task that did something a map cannot repeat
-    tools.startRun(); tools.learnOn = true; tools.learnTool("upload_file"); await tools.learnPress("Enter"); assert.deepEqual(tools.learn, [])
+    tools.startRun(); tools.learnOn = true; tools.learnTool("click_at"); await tools.learnPress("Enter"); assert.deepEqual(tools.learn, [])
   } finally { rec.close(); play.close(); server.close() }
 })
 
@@ -92,4 +92,55 @@ test("the explorer takes check, hover, scroll and press decisions, proves the lo
     assert.equal(r.verified, true, JSON.stringify(r.replay))
     assert.deepEqual(await page.wc.executeJavaScript("[news.checked, tips.checked]"), [true, false])
   } finally { page.close(); server.close() }
+})
+
+test("an upload and a download command no longer stop a task from becoming a map: the map does the page part and hands the upload to the agent", async () => {
+  const OP = { name: "Send an image to yourself", inputs: [{ name: "file", note: "Which file to send" }], steps: ['Click "Attach"', 'Click "Photos & videos"', "Attach the file", 'Click "Send"'] }
+  const learn = [
+    { do: "goto", url: U("/") },
+    { do: "click", url: U("/"), label: "Attach", bundles: [{ bundle: { id: "attach" }, grade: "A" }] },
+    { do: "tool", method: "upload-tool", url: U("/"), label: "Photos & videos", bundles: [{ bundle: { role: "menuitem", name: "Photos & videos" }, grade: "B" }] },
+    { do: "click", url: U("/"), label: "Send", bundles: [{ bundle: { id: "send" }, grade: "A" }] },
+  ]
+  const r = mapFromRun({ host: H, operation: OP, learn }); assert.equal(r.ok, true, JSON.stringify(r))
+  const s = r.map.steps; assert.deepEqual(s.map((x) => x.do), ["navigate", "click", "tool", "click"])
+  assert.equal(s[2].method, "upload-tool"); assert.match(s[2].say, /\{file\}/); assert.deepEqual(s[2].target, { role: "menuitem", name: "Photos & videos" }); assert.deepEqual(Object.keys(r.map.inputs), ["file"])
+  assert.equal(validateMap(r.map).ok, true)
+  // a map with no file input listed still works: the step says "the file this task is about"
+  const bare = mapFromRun({ host: H, operation: { ...OP, inputs: [] }, learn }); assert.equal(bare.ok, true); assert.match(bare.map.steps[2].say, /the file this task is about/)
+  // the runner stops at the upload for the agent, and says where to carry on
+  const page = await launch()
+  const server = http.createServer((q, res) => { res.setHeader("content-type", "text/html"); res.end('<!doctype html><title>Chat</title><button id=attach onclick="window.__a=1">Attach</button><button id=send>Send</button>') }); await new Promise((x) => server.listen(0, "127.0.0.1", x))
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/`
+    const m = { version: 1, name: "up", inputs: { file: { ask: "Which file?", required: true } }, steps: [{ id: "open", do: "navigate", url: base }, { id: "attach", do: "click", target: { id: "attach" } }, { id: "up", do: "tool", method: "upload-tool", say: "Attach {file} with upload_file" }, { id: "send", do: "click", target: { id: "send" } }] }
+    const run = await runMap(m, { wc: page.wc, inputs: { file: "/tmp/meme.jpg" }, env: { navigate: (u) => page.navigate(u) } })
+    assert.equal(run.status, "handover", JSON.stringify(run).slice(0, 400)); assert.equal(run.handover.method, "upload-tool"); assert.match(run.handover.tools, /upload_file/); assert.match(run.reason, /Attach \/tmp\/meme\.jpg/)
+    assert.equal(run.stoppedAt, "up"); assert.equal(run.after.from, 3, "carry on from the click on Send once the file is attached"); assert.equal(await page.wc.executeJavaScript("window.__a"), 1, "the click before it was done by code")
+    const rest = await runMap(m, { wc: page.wc, from: run.after.from, inputs: run.after.inputs, env: { navigate: (u) => page.navigate(u) } }); assert.equal(rest.status, "needs_user", "a click on Send asks first")
+    const sent = await runMap(m, { wc: page.wc, from: run.after.from, inputs: run.after.inputs, env: { navigate: (u) => page.navigate(u), confirm: async () => true } }); assert.equal(sent.status, "done")
+  } finally { page.close(); server.close() }
+  assert.equal(validateMap({ version: 1, name: "x", steps: [{ id: "a", do: "tool", method: "rm -rf", say: "x" }] }).ok, false, "only the tools that exist")
+})
+
+test("recorded by the real tools: an upload, typing with real keys and a download command keep the task mappable; anything else still does not", { skip }, async () => {
+  const server = http.createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end('<!doctype html><title>Chat</title><div contenteditable=true role=textbox aria-label="Type a message" id=box></div><button id=attach aria-label="Attach">+</button><input type=file id=f hidden>') }); await new Promise((x) => server.listen(0, "127.0.0.1", x))
+  const base = `http://127.0.0.1:${server.address().port}`, rec = await launch()
+  try {
+    let url = "about:blank"
+    const wc = { executeJavaScript: (s) => rec.wc.executeJavaScript(s), getURL: () => url, isLoading: () => false, async refreshState() { return {} }, getTitle: () => "", sendInputEvent: (e) => rec.wc.sendInputEvent(e) }
+    const browser = { wc: () => wc, sync: async () => {}, listTabs: () => [{ url }], isBlank: () => true, isInternal: () => false, switchTab: async () => true, newTab: async (u) => { await rec.navigate(u); url = u } }
+    const tools = new PageTools(browser); tools.startRun(); tools.learnOn = true
+    await tools.navigate(base + "/"); await tools.snapshot().catch(() => {})
+    for (const name of ["run_command", "find_api", "upload_file", "type_keys", "press_key", "switch_tab"]) tools.learnTool(name)
+    assert.equal(tools.learnOk, true, "these no longer end the recording")
+    const idOf = async (sel) => rec.wc.executeJavaScript(`document.querySelector(${JSON.stringify(sel)}).getAttribute('data-sqiril-id')`)
+    await tools.learnUpload(Number(await idOf("#attach")))
+    await rec.wc.executeJavaScript("document.getElementById('box').focus()"); await tools.learnTypeKeys("hello\n")
+    assert.deepEqual(tools.learn.map((r) => r.do), ["goto", "tool", "type"]); assert.equal(tools.learn[2].submit, true); assert.equal(tools.learn[2].label, "Type a message"); assert.equal(JSON.stringify(tools.learn).includes("hello"), false, "the typed text is not kept")
+    // typing with nothing focused cannot be described: not mappable
+    await rec.wc.executeJavaScript("document.activeElement.blur()"); await tools.learnTypeKeys("x"); assert.equal(tools.learnOk, false)
+    // anything else a map cannot repeat still ends it
+    tools.startRun(); tools.learnOn = true; tools.learnTool("click_at"); assert.equal(tools.learnOk, false)
+  } finally { rec.close(); server.close() }
 })

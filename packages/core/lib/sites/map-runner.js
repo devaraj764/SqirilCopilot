@@ -103,6 +103,11 @@ export async function runMap(raw, { wc, env = {}, inputs = {}, from = 0 } = {}) 
       return a === 'done' ? { status: 'ok', attempts, note: 'the user did it themselves' } : a == null ? { status: 'needs_user', reason: step.say, attempts } : { status: 'declined', reason: 'the user cancelled the handoff', attempts };
     }
 
+    // A step only the agent's own tool can do (an upload): the run stops here as a handover, with where to carry on.
+    if (step.do === 'tool') {
+      const say = fillText(step.say, answers);
+      return { status: 'handover', method: step.method, reason: say.text || step.say, attempts, limits: [] };
+    }
     // Real keys to whatever has focus, when the step names no element to focus first.
     if (step.do === 'press' && !step.target) { await pressKeys(wc, step.keys, { noFocus: true }); return await ok({}); }
 

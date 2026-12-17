@@ -16,7 +16,9 @@
 export const VERSION = 1;
 // Code steps. click/type/select/check/hover/focus/scroll act on ONE element found by a locator. press sends real keys to what has focus (after focusing its target, when it has one).
 // point is the last resort: a real mouse click aimed INSIDE the box of a found element (a canvas, a frame from another site, a closed component), at a spot given as fractions of its size.
-export const DO = ['navigate', 'click', 'type', 'select', 'check', 'hover', 'focus', 'scroll', 'press', 'point', 'wait_for', 'ask', 'confirm', 'handoff'];
+export const DO = ['navigate', 'click', 'type', 'select', 'check', 'hover', 'focus', 'scroll', 'press', 'point', 'tool', 'wait_for', 'ask', 'confirm', 'handoff'];
+// tool hands ONE step to the agent's own tool, by name (an upload needs the user's approval and the browser's file chooser): the run stops there as a handover and carries on after it.
+export const TOOL_METHODS = ['upload-tool', 'coordinates', 'screenshot', 'frame-tools'];
 export const ON_ELEMENT = ['click', 'type', 'select', 'check', 'hover', 'focus', 'scroll', 'point', 'wait_for'];
 export const AI_DO = ['click', 'type', 'select', 'check', 'hover', 'wait_for'];
 export const USER_DO = ['ask', 'confirm', 'handoff'];
@@ -93,7 +95,7 @@ export function validateMap(raw) {
     if (s.why) step.why = str(s.why, 300);
     if (s.goal) step.goal = str(s.goal, 300);
     if (s.label) step.label = str(s.label, 80); // the element's visible name, kept for messages when the locator is an id or a test id
-    if (ON_ELEMENT.includes(s.do) || (s.do === 'press' && s.target != null)) {
+    if (ON_ELEMENT.includes(s.do) || ((s.do === 'press' || s.do === 'tool') && s.target != null)) {
       if (s.target != null) step.target = bundleOf(s.target, `${at}.target`, errors);
       else if (who !== 'ai') errors.push(`${at}: a ${s.do} step needs a target (a locator), or who:"ai" with a goal.`);
       if (who === 'ai' && !step.goal) errors.push(`${at}: an AI step needs a goal saying what to find.`);
@@ -101,6 +103,7 @@ export function validateMap(raw) {
     }
     if (s.do === 'type') { if (typeof s.text === 'string') step.text = s.text.slice(0, 5000); else errors.push(`${at}: type needs text (a string; {name} fills an input).`); if (s.submit === true) step.submit = true; /* press Enter after typing */ }
     if (s.do === 'select') { if (s.option != null && str(s.option)) step.option = str(s.option, 200); else errors.push(`${at}: select needs option.`); }
+    if (s.do === 'tool') { step.method = TOOL_METHODS.includes(s.method) ? s.method : ''; if (!step.method) errors.push(`${at}: tool needs method: one of ${TOOL_METHODS.join(', ')}.`); step.say = str(s.say, 300); if (!step.say) errors.push(`${at}: tool needs say (what the agent has to do with its tool).`); }
     if (s.do === 'check') step.on = s.on !== false; // true (the default) checks it, false clears it
     if (s.do === 'scroll') { if (s.to == null || ['into-view', 'top', 'bottom', 'down', 'up'].includes(s.to)) step.to = s.to || 'into-view'; else errors.push(`${at}: scroll "to" must be into-view, top, bottom, down or up.`); }
     if (s.do === 'press') { const k = str(s.keys, 120); if (k && /^[\w+\- ]+$/.test(k)) step.keys = k; else errors.push(`${at}: press needs keys such as "Enter", "Escape" or "Down Down Enter".`); }
