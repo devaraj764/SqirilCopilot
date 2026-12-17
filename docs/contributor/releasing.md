@@ -8,8 +8,8 @@ Releases are published on GitHub by one workflow, `.github/workflows/desktop.yml
 2. If anything in `apps/extension/` changed, raise `apps/extension/manifest.json` `version` too (see Versions below).
 3. Push a tag that matches, with a leading `v`:
    ```sh
-   git tag v0.1.0-beta.5
-   git push origin main v0.1.0-beta.5
+   git tag v0.1.0-beta.1
+   git push origin main v0.1.0-beta.1
    ```
 4. The workflow checks the tag against the three versions, runs the typecheck and the tests, then builds on Linux, macOS (Apple silicon and Intel) and Windows. It attaches the installers and `latest.json` (the update manifest) to a Release.
 
