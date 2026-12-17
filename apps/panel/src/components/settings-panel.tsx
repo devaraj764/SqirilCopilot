@@ -1,4 +1,4 @@
-import { Bot, CircleAlert, CircleCheck, Cloud, HardDrive, SlidersHorizontal, Terminal } from "lucide-react"
+import { Bot, CircleAlert, CircleCheck, Cloud, HardDrive, Plug, SlidersHorizontal, Terminal } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -93,10 +93,13 @@ const NAV = [
 type Page = (typeof NAV)[number]["id"]
 const hint = "text-xs text-muted-foreground"
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="grid gap-3">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+        {action}
+      </div>
       {children}
     </section>
   )
@@ -188,7 +191,7 @@ export function SettingsPanel({ section, onClose, onSaved, onDirty }: { section:
           </Section>
 
           {kind === "agent" && (
-          <Section title="Which coding agent?">
+          <Section title="Which coding agent?" action={<Button size="sm" variant="outline" title="Copy the command that lets Claude Code, Codex or another coding agent drive your Chrome through Sqiril" onClick={() => window.sqiril.openApp("mcp")}><Plug className="size-3.5" />Use Sqiril from your coding agent</Button>}>
             <div className="grid gap-2" role="radiogroup">
               {PROVIDERS.filter((p) => p.id !== "api").map((p) => {
                 const on = agentId === p.id

@@ -14,6 +14,7 @@ import * as madefiles from "./lib/brain/madefiles.js";
 import * as converter from "./lib/brain/convert.js";
 import * as connectors from "./lib/sites/connectors.js";
 import * as mcpServers from "./lib/sites/mcp-servers.js";
+import * as mcpImport from "./lib/sites/mcp-import.js";
 import * as activity from "./lib/base/activity.js";
 import * as schedule from "./lib/sites/schedule.js";
 import * as flowrun from "./lib/sites/flowrun.js";
@@ -436,6 +437,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mcpservers:test": async (id) => { try { return { ok: true, server: await mcpServers.refresh(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:tools": (id, names) => { try { return { ok: true, server: mcpServers.setTools(String(id || ""), names) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:remove": (id) => mcpServers.remove(String(id || "")),
+    "mcpservers:scan": () => { try { return { ok: true, found: mcpImport.scan({ ports: [port, port + 1] }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:import": async (keys) => { try { return { ok: true, results: await mcpImport.importSelected(keys, { ports: [port, port + 1] }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "files:list": () => myfiles.list(),
     "activity:list": (n) => activity.list(Math.min(Math.max(Number(n) || 40, 1), 500)),
     "activity:clear": () => activity.clear(),

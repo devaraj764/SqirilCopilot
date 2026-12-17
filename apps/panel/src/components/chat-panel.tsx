@@ -28,10 +28,10 @@ const INTRO: Msg = {
 const CMD_ICON: Record<string, typeof Sparkles> = { summarize: Sparkles, "explain-sitemap": MapIcon, compact: Sparkles, solo: Zap, save: Brain, brain: Brain, history: MessageSquare, settings: Workflow, new: Plus, clear: Trash2, help: MessageSquare }
 
 
-const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | "connectors" | "packs" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "webtest" | "overview"; name: string }[] = [
+const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | "connectors" | "packs" | "files" | "usage" | "mcp" | "mcpservers" | "updates" | "setup" | "health" | "webtest" | "overview"; name: string }[] = [
   { id: "settings", name: "Settings" }, { id: "ai", name: "Models & agents" }, { id: "brain", name: "Brain" }, { id: "memory", name: "Memory" }, { id: "reminders", name: "Reminders & watchers" }, { id: "connectors", name: "Connectors" }, { id: "packs", name: "Site packs" },
   { id: "files", name: "My files" }, { id: "usage", name: "Usage" }, { id: "health", name: "Health & activity" },
-  { id: "mcp", name: "Connect MCP" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Setup guide" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
+  { id: "mcpservers", name: "MCP servers" }, { id: "mcp", name: "Coding agents" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Setup guide" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
 ]
 const LAST_CHAT = "sqiril.chat.last" // the chat to reopen when the side panel is opened again
 const BUILTIN = new Set(["remind","remember","research", "work", "teach", "learn", "find-flow", "flows", "general", "record", "compact", "summarize", "solo", "explain-sitemap", "save", "new", "clear", "history", "brain", "help", "model", "settings", "agent", "status"]) // a flow command may not take these names
@@ -241,7 +241,7 @@ export function ChatPanel({ provider, models, onClose, pack, url }: { models?: P
       start(a ? `/explain-sitemap ${a}` : "/explain-sitemap", task, historyOf())
     } },
     // Settings you can reach from the chat. These are commands you type: the Copilot (the AI) has no tool for settings.
-    { name: "settings", hint: "/settings [page]: open the control panel (settings, ai, brain, memory, reminders, connectors, packs, files, usage, mcp, updates, setup, health)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
+    { name: "settings", hint: "/settings [page]: open the control panel (settings, ai, brain, memory, reminders, connectors, packs, files, usage, mcp, mcpservers, updates, setup, health)", info: "Opens the control panel on the page you name, or on Settings. Only you can do this: the Copilot itself cannot open or change settings.", run: (a) => {
       const want = a.trim().toLowerCase().replace(/^site ?packs?$/, "packs").replace(/^(web ?testing|tests?)$/, "webtest").replace(/^(my )?files$/, "files").replace(/^(models?|agents?)$/, "ai").replace(/^activity$/, "health")
       const page = PANEL_PAGES.find((p) => p.id === (want || "settings"))
       if (!page) return say(`No page "${a.trim()}". Pages: ${PANEL_PAGES.map((p) => p.id).join(", ")}.`, "error")

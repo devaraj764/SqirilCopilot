@@ -1,6 +1,7 @@
-import { Plug, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { Blocks, Download, Plug, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
+import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -10,6 +11,8 @@ import { core } from "@/lib/core"
 type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean }
 type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
 type Reply = { ok: boolean; error?: string; server?: Server }
+type Found = { key: string; source: string; name: string; kind: "local" | "remote" | ""; summary: string; envNames: string[]; ok: boolean; reason: string }
+type ImportResult = { key: string; ok: boolean; error?: string; server?: Server }
 
 /** "npx -y @scope/pkg --flag "a b"" -> ["npx", "-y", "@scope/pkg", "--flag", "a b"]: spaces split, quotes group, no other magic. */
 function splitLine(line: string): string[] {
@@ -32,6 +35,58 @@ function parseEnv(text: string): Record<string, string> {
 }
 
 const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
+
+/** Servers already set up in Claude Code or Claude Desktop: pick which to copy. The screen never sees a token or a variable value. */
+function ImportPanel({ onDone, say }: { onDone: () => void; say: (m: string) => void }) {
+  const [found, setFound] = useState<Found[] | null>(null)
+  const [pick, setPick] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const scan = async () => {
+    const r = await rpc<{ ok: boolean; error?: string; found?: Found[] }>("mcpservers:scan")
+    if (!r.ok) { say(r.error ?? "Could not read those files."); return }
+    setFound(r.found ?? []); setPick(new Set())
+  }
+  const toggle = (k: string) => setPick((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const run = async () => {
+    const chosen = (found ?? []).filter((f) => pick.has(f.key))
+    const programs = chosen.filter((f) => f.kind === "local")
+    if (programs.length && !window.confirm(`Sqiril will run ${programs.length === 1 ? "this program" : "these programs"} on your computer, with your permissions, when the Copilot uses ${programs.length === 1 ? "it" : "them"}, and starts ${programs.length === 1 ? "it" : "each"} once now to list its tools:\n\n${programs.map((f) => `${f.name}: ${f.summary}`).join("\n")}\n\nOnly import programs you trust.`)) return
+    setBusy(true)
+    try {
+      const r = await rpc<{ ok: boolean; error?: string; results?: ImportResult[] }>("mcpservers:import", [...pick])
+      const bad = (r.results ?? []).filter((x) => !x.ok)
+      say(r.ok ? `Imported ${(r.results ?? []).length - bad.length} of ${(r.results ?? []).length}. Their tools are all switched off until you turn them on.${bad.length ? ` Not imported: ${bad.map((x) => `${x.key.split(":").slice(1).join(":")} (${x.error})`).join("; ")}` : ""}` : r.error ?? "That did not work.")
+      setFound(null); onDone()
+    } finally { setBusy(false) }
+  }
+  if (!found) return <Button size="sm" variant="outline" onClick={scan}><Download className="size-3.5" />Import from Claude Code or Claude Desktop</Button>
+  return (
+    <Card size="sm" className="w-full basis-full"><CardContent className="grid gap-3">
+      <div className="grid gap-1">
+        <span className="text-sm font-semibold">Found in your Claude Code and Claude Desktop setup</span>
+        <span className="text-xs text-muted-foreground">Only the server list is read, and nothing in those files is changed. Tokens and variable values are copied straight into Sqiril's private file and never shown here. Servers added through claude.ai itself (Gmail, Notion, Slack and so on) are not in these files and need a login Sqiril cannot use yet.</span>
+      </div>
+      {found.length === 0 && <p className="text-xs text-muted-foreground">No MCP servers found in those files.</p>}
+      <div className="grid divide-y rounded-lg border">
+        {found.map((f) => (
+          <label key={f.key} className={`flex items-start gap-3 p-2.5 ${f.ok ? "cursor-pointer" : "opacity-60"}`}>
+            <input type="checkbox" className="mt-1" disabled={!f.ok || busy} checked={pick.has(f.key)} onChange={() => toggle(f.key)} aria-label={`Import ${f.name}`} />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="text-xs font-medium">{f.name} <span className="font-normal text-muted-foreground">· {f.source}{f.kind ? ` · ${f.kind === "local" ? "program on this computer" : "web address"}` : ""}</span></span>
+              {f.summary && <span className="truncate font-mono text-[11px] text-muted-foreground" title={f.summary}>{f.summary}</span>}
+              {f.envNames.length > 0 && <span className="text-[11px] text-muted-foreground">Variables: {f.envNames.join(", ")}</span>}
+              {f.reason && <span className="text-[11px] text-amber-600 dark:text-amber-400">Cannot import: {f.reason}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!pick.size || busy} onClick={run}>{busy ? "Importing…" : `Import ${pick.size || ""} selected`.replace("  ", " ")}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setFound(null)}>Cancel</Button>
+      </div>
+    </CardContent></Card>
+  )
+}
 
 function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say: (m: string) => void }) {
   const [busy, setBusy] = useState(false)
@@ -70,7 +125,7 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
 }
 
 /** Other MCP servers (remote, over https or on this computer): their tools, once switched on, are offered next to Sqiril's own. */
-export function McpServersSection() {
+function McpServersSection() {
   const [rows, setRows] = useState<Server[]>([])
   const [msg, setMsg] = useState("")
   const [name, setName] = useState("")
@@ -98,9 +153,9 @@ export function McpServersSection() {
   }
   return (
     <section className="grid gap-3">
-      <div className="grid gap-1">
-        <h2 className="text-sm font-medium">Other MCP servers <span className="font-normal text-muted-foreground">{rows.length}</span></h2>
-        <p className="text-xs text-muted-foreground">Add an MCP server, by its web address or as a program on this computer, and the Copilot can use the tools you switch on, with every agent. Everything a server sends back is treated as data, not instructions, and the token stays on this computer.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-xs text-muted-foreground">Add an MCP server, by its web address or as a program on this computer, and the Copilot can use the tools you switch on, with every agent. Everything a server sends back is treated as data, not instructions, and tokens stay on this computer. {rows.length} added.</p>
+        <ImportPanel onDone={load} say={setMsg} />
       </div>
       {msg && <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{msg}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
@@ -129,5 +184,14 @@ export function McpServersSection() {
         </CardContent></Card>
       </div>
     </section>
+  )
+}
+
+/** The MCP servers page: servers Sqiril itself connects to, so the Copilot can use their tools. (Letting coding agents use Sqiril is the Coding agents page.) */
+export function McpServersPage() {
+  return (
+    <PageShell wide icon={Blocks} title="MCP servers" description="Give the Copilot tools from other MCP servers: a web address, or a program on this computer. You switch on each tool, and risky ones ask you first.">
+      <McpServersSection />
+    </PageShell>
   )
 }

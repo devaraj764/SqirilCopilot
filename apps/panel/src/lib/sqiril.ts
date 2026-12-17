@@ -291,7 +291,7 @@ export const sqiril = {
 }
 
 // Things that were native windows or dialogs in SqirilBrowser. In Copilot the page opens in Chrome, the control panel is a web page.
-const PAGES = { welcome: "overview", overview: "overview", settings: "settings", ai: "ai", models: "ai", memory: "memory", reminders: "reminders", knowledge: "brain", brain: "brain", packs: "packs", usage: "usage", files: "files", chats: "overview", activity: "health?tab=activity", connectors: "connectors", webtest: "webtest", mcp: "mcp", updates: "updates", setup: "setup", health: "health" }
+const PAGES = { welcome: "overview", overview: "overview", settings: "settings", ai: "ai", models: "ai", memory: "memory", reminders: "reminders", knowledge: "brain", brain: "brain", packs: "packs", usage: "usage", files: "files", chats: "overview", activity: "health?tab=activity", connectors: "connectors", webtest: "webtest", mcp: "mcp", mcpservers: "mcpservers", updates: "updates", setup: "setup", health: "health" }
 const openControl = (name) => {
   const [head, ...rest] = String(name).split("/") // "files/chat/<chat>/<id>" opens one file on the Files page
   const page = PAGES[head.split("#")[0]] ?? "overview"

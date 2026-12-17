@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
-import { ArrowUpCircle, CalendarClock, Database, HeartPulse, Plug, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react"
+import { ArrowLeft, ArrowUpCircle, CalendarClock, Database, HeartPulse, Plug, Blocks, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react"
 import { core } from "@/lib/core"
 import { segs } from "@/lib/route"
 import "@/lib/sqiril" // sets window.sqiril, the same API the screens from SqirilBrowser expect
@@ -9,6 +9,7 @@ import { Overview } from "@/components/overview"
 import { UpdateBanner } from "@/components/update-banner"
 import { ExtensionBanner } from "@/components/extension-banner"
 import { PageShell } from "@/components/page-shell"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
@@ -19,6 +20,7 @@ const lazyPage = <T extends string>(load: () => Promise<Record<T, React.Componen
 const KnowledgePanel = lazyPage(() => import("@/components/knowledge-panel"), "KnowledgePanel")
 const SiteKnowledgePage = lazyPage(() => import("@/components/site-packs-page"), "SiteKnowledgePage")
 const ConnectorsPage = lazyPage(() => import("@/components/connectors-page"), "ConnectorsPage")
+const McpServersPage = lazyPage(() => import("@/components/mcp-servers-section"), "McpServersPage")
 const WebTestingPage = lazyPage(() => import("@/components/web-testing-page"), "WebTestingPage")
 const FilesRoute = lazyPage(() => import("@/components/file-page"), "FilesRoute")
 const SettingsPanel = lazyPage(() => import("@/components/settings-panel"), "SettingsPanel")
@@ -29,7 +31,7 @@ const MaintenancePanel = lazyPage(() => import("@/components/maintenance-panel")
 const setup = () => import("@/components/setup-page")
 const Onboarding = lazyPage(() => import("@/components/onboarding"), "Onboarding"), HealthPage = lazyPage(setup, "HealthPage"), AgentsTab = lazyPage(setup, "AgentsTab")
 
-type Page = "overview" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "updates" | "setup" | "health" | "settings" | "ai" | "memory" | "reminders"
+type Page = "overview" | "brain" | "packs" | "connectors" | "webtest" | "files" | "usage" | "mcp" | "mcpservers" | "updates" | "setup" | "health" | "settings" | "ai" | "memory" | "reminders"
 const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIcon }[] }[] = [
   { label: "Workspace", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -43,7 +45,7 @@ const GROUPS: { label: string; items: { id: Page; label: string; icon: LucideIco
   { label: "Tools", items: [
     { id: "connectors", label: "Connectors", icon: KeyRound },
     { id: "webtest", label: "Web testing", icon: FlaskConical },
-    { id: "mcp", label: "Connect MCP", icon: Plug },
+    { id: "mcpservers", label: "MCP servers", icon: Blocks },
   ] },
   { label: "System", items: [
     { id: "ai", label: "Models & agents", icon: Bot },
@@ -56,8 +58,8 @@ const TABS: Record<string, { id: Page; label: string }[]> = {
   brain: [{ id: "brain", label: "Brain" }, { id: "memory", label: "Memory" }],
   settings: [{ id: "settings", label: "General" }, { id: "usage", label: "Usage" }, { id: "updates", label: "Updates & data" }],
 }
-const PARENT: Partial<Record<Page, Page>> = { memory: "brain", usage: "settings", updates: "settings" }
-const ALL = [...GROUPS.flatMap((g) => g.items), { id: "memory" as Page, label: "Memory", icon: Database }, { id: "usage" as Page, label: "Usage", icon: BarChart3 }, { id: "updates" as Page, label: "Updates & data", icon: ArrowUpCircle }, { id: "setup" as Page, label: "Set up", icon: Settings2 }] // memory, usage and updates are tabs; /setup is the first-run wizard: none are in the menu
+const PARENT: Partial<Record<Page, Page>> = { memory: "brain", usage: "settings", updates: "settings", mcp: "ai" } // the coding-agent setup is reached from Models & agents
+const ALL = [...GROUPS.flatMap((g) => g.items), { id: "memory" as Page, label: "Memory", icon: Database }, { id: "mcp" as Page, label: "Use Sqiril from coding agents", icon: Plug }, { id: "usage" as Page, label: "Usage", icon: BarChart3 }, { id: "updates" as Page, label: "Updates & data", icon: ArrowUpCircle }, { id: "setup" as Page, label: "Set up", icon: Settings2 }] // memory, usage and updates are tabs; /setup is the first-run wizard: none are in the menu
 // /activity is the Activity tab of the Health page now.
 const fromUrl = (): Page => (segs()[0] === "activity" ? "health" : ALL.find((p) => p.id === segs()[0])?.id ?? "overview")
 
@@ -177,7 +179,8 @@ export default function App() {
         {page === "webtest" && <WebTestingPage />}
         {page === "files" && <FilesRoute />}
         {page === "health" && <HealthPage />}
-        {page === "mcp" && <PageShell icon={Plug} title="Connect MCP" description="Let outside coding agents use your Chrome through Sqiril Copilot."><AgentsTab /></PageShell>}
+        {page === "mcpservers" && <McpServersPage />}
+        {page === "mcp" && <PageShell icon={Plug} title="Use Sqiril from your coding agent" description="Let Claude Code, Codex and other coding agents drive your Chrome through Sqiril Copilot. (To give the Copilot tools from other MCP servers, see MCP servers.)" actions={<Button size="sm" variant="ghost" onClick={() => go("ai")}><ArrowLeft className="size-3.5" />Models & agents</Button>}><AgentsTab /></PageShell>}
         {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
         {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}
         {page === "reminders" && <RemindersPage />}
