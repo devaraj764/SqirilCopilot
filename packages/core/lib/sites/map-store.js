@@ -128,6 +128,13 @@ export function viewMap({ dir, host, name }) {
     canUndo: canUndo({ dir, host, name }),
   };
 }
+/** What the Copilot is told when the operation that fits its task has a saved map of the same name: use the map, not the steps. '' when there is none, or when it keeps failing (then the operation is the better guide). */
+export function mapHint({ dir, host, name }) {
+  const m = loadMap({ dir, host, name }); if (!m || !Array.isArray(m.steps) || !m.steps.length) return '';
+  const st = loadStats({ dir, host, name }); if (healthOf(st) === 'failing') return '';
+  const inputs = Object.entries(m.inputs || {}).map(([k, v]) => `{${k}}${v.ask ? ` (${String(v.ask).replace(/\s+/g, ' ').slice(0, 60)})` : ''}`).join(', ');
+  return `\n\nThis operation has a saved map, "${m.name}" (${m.steps.length} steps, ${st.runs ? `run ${st.runs} time${st.runs === 1 ? '' : 's'}, ${healthOf(st)}` : 'not run yet'}): it does the whole task in code, with no model turn per step, so it is much faster than following the steps yourself. Call map_run with map "${m.name}"${inputs ? ` and these inputs, filled in from the request (ask the user for any you cannot tell): ${inputs}` : ''} instead of doing the steps one by one. If it stops, it says why and where: do that step yourself as the operation says, then map_run again with from, or finish by hand.`;
+}
 export const viewMaps = ({ dir, host }) => listMaps({ dir, host }).map((name) => viewMap({ dir, host, name })).filter(Boolean);
 
 // ------------------------------------------------------------------ learning from a run
