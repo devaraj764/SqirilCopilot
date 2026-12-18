@@ -6,6 +6,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 
 const MAX_STEPS = 80;
 const WARN_AT = 60;
+const TRIM_BATCH = 4; // how many old results are cut at once (see trimOld)
+const TRIMMED = '\n…[older result trimmed; read the page again if you need it]';
 const KEEP_FULL = 4; // the newest tool results stay whole; older page reads are cut down so the chat stays small and fast
 const OLD_LIMIT = 1500;
 
@@ -30,11 +32,19 @@ function explain(status, body, url) {
   return `The model API answered ${status}: ${text}${hint}`;
 }
 
-function trimOld(messages) {
+/**
+ * Older page reads are cut down so the chat stays small. They are cut in batches, not one more every step: model APIs reuse their cached
+ * work for the start of the conversation only while that start is byte-for-byte the same, so cutting one old result per step changed the
+ * middle of the chat on every call and made the provider read the newest few page reads again each time (slower, and billed in full).
+ * With batches the start stays the same for TRIM_BATCH - 1 calls out of every TRIM_BATCH. Exported for the test.
+ */
+export function trimOld(messages) {
   const tools = messages.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
-  for (const i of tools.slice(0, Math.max(0, tools.length - KEEP_FULL))) {
+  if (tools.length < KEEP_FULL + TRIM_BATCH) return; // not enough old ones yet: leave everything as it is
+  const cut = tools.length - KEEP_FULL - ((tools.length - KEEP_FULL) % TRIM_BATCH); // a whole number of batches, oldest first
+  for (const i of tools.slice(0, cut)) {
     const c = messages[i].content;
-    if (typeof c === 'string' && c.length > OLD_LIMIT) messages[i] = { ...messages[i], content: `${c.slice(0, 300)}\n…[older result trimmed; read the page again if you need it]` };
+    if (typeof c === 'string' && c.length > OLD_LIMIT && !c.endsWith(TRIMMED)) messages[i] = { ...messages[i], content: `${c.slice(0, 300)}${TRIMMED}` };
   }
 }
 
