@@ -165,6 +165,13 @@ const MIGRATIONS = [
    CREATE INDEX entities_recent ON entities(type, updated DESC, id DESC);
    CREATE INDEX entities_updated ON entities(updated DESC, id DESC);
    CREATE INDEX relations_recent ON relations(updated DESC, id DESC);`,
+  // The run timeline (timeline.js): one row per task, and its events in order.
+  `CREATE TABLE task_runs (id TEXT PRIMARY KEY, chat TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '',
+     started INTEGER NOT NULL, ended INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'preparing', reason TEXT NOT NULL DEFAULT '',
+     steps INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0) STRICT;
+   CREATE INDEX task_runs_recent ON task_runs(started DESC);
+   CREATE TABLE task_events (task TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '',
+     ms INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(task, seq)) STRICT;`,
 ];
 
 export function getDb() {

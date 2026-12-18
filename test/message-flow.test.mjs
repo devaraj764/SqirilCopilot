@@ -94,4 +94,77 @@ test("a follow-up message tells the model that earlier answers may be out of dat
   assert.match(lastPrompt(), /Earlier answers in this conversation describe pages as they were then/)
 })
 
+// Step 2: typed cards and the run timeline.
+const timeline = await import("../packages/core/lib/base/timeline.js")
+const cards = () => of("approval").map((e) => JSON.parse(e.text))
+const answer = async (card, text) => { await until(() => cards().some((c) => c.card === card)); runner.note(text, "a" + Math.random()) }
+const taskOf = (msgId) => of("msg").map((e) => JSON.parse(e.text)).find((m) => m.id === msgId && m.task)?.task
+
+test("a plan card shows the steps, Go carries on, each reported step ticks it, and the timeline keeps it all", async () => {
+  reset()
+  script = [
+    async () => ({ tool: "plan", args: { steps: ["Open the inbox", "Find Andrea's mail", "Reply"], done_when: "the reply shows in the thread" } }),
+    async (b) => { assert.match(JSON.stringify(b.messages), /Approved[\s\S]*total = 3/); return { tool: "flow_progress", args: { step: 1, total: 3 } } },
+    async () => ({ final: "Replied." }),
+  ]
+  const done = runner.run("reply to Andrea", [], "general", { msgId: "p1", noMemory: true })
+  await answer("plan", "Go")
+  await done
+  const plan = cards().find((c) => c.card === "plan")
+  assert.deepEqual(plan.steps, ["Open the inbox", "Find Andrea's mail", "Reply"])
+  assert.equal(plan.doneWhen, "the reply shows in the thread")
+  assert.deepEqual(of("plan-step").map((e) => JSON.parse(e.text).step), [1])
+  const t = timeline.get(taskOf("p1"))
+  assert.equal(t.run.state, "done")
+  assert.equal(t.run.steps, 2, "plan and flow_progress are the two steps")
+  const kinds = t.events.map((e) => e.kind)
+  for (const k of ["state", "card", "answer", "tool", "plan", "final"]) assert.ok(kinds.includes(k), `timeline has ${k}: ${kinds}`)
+  assert.match(t.events.find((e) => e.kind === "card").text, /^plan: .*Open the inbox \/ Find Andrea's mail \/ Reply/)
+})
+
+test("Cancel on a plan stops the task, and a typed change goes back to the model", async () => {
+  reset()
+  script = [async () => ({ tool: "plan", args: { steps: ["a", "b"], done_when: "x" } }), async (b) => { assert.match(JSON.stringify(b.messages), /changed the plan[\s\S]*skip step b/); return { final: "ok" } }]
+  let done = runner.run("t", [], "general", { msgId: "p2", noMemory: true })
+  await answer("plan", "skip step b"); await done
+  reset()
+  script = [async () => ({ tool: "plan", args: { steps: ["a", "b"], done_when: "x" } }), async () => ({ final: "Cancelled." })]
+  done = runner.run("t", [], "general", { msgId: "p3", noMemory: true })
+  await answer("plan", "Cancel"); await done
+  assert.equal(states().at(-1), "stopped")
+})
+
+test("hand_over waits for Continue, then gives the model the page as it is now", async () => {
+  reset()
+  script = [
+    async () => ({ tool: "hand_over", args: { what: "Sign in to cubeai.youdi.ai, then press Continue" } }),
+    async (b) => { assert.match(JSON.stringify(b.messages), /The user says it is done/); return { final: "Signed in, carrying on." } },
+  ]
+  const done = runner.run("ask cubeai", [], "general", { msgId: "h1", noMemory: true })
+  await answer("turn", "Continue"); await done
+  assert.equal(cards().find((c) => c.card === "turn").action, "Sign in to cubeai.youdi.ai, then press Continue")
+})
+
+test("the same action failing twice raises the Stuck card, and its answer reaches the model", async () => {
+  reset()
+  script = [
+    async () => ({ tool: "click", args: { id: 42 } }),
+    async () => ({ tool: "click", args: { id: 42 } }),
+    async (b) => { assert.match(JSON.stringify(b.messages), /try another way/); return { final: "Tried another way." } },
+  ]
+  const done = runner.run("press the button", [], "general", { msgId: "s1", noMemory: true })
+  await answer("stuck", "Try another way"); await done
+  assert.match(cards().find((c) => c.card === "stuck").action, /click failed twice/)
+  const t = timeline.get(taskOf("s1"))
+  assert.equal(t.run.failed, 2)
+})
+
+test("recent tasks and the summary count how tasks ended", () => {
+  const r = timeline.recent(50)
+  assert.ok(r.length >= 5 && r.every((x) => x.id && x.started))
+  const sum = timeline.summary(7)
+  assert.ok(sum.ends.some((e) => e.state === "done" && e.n >= 1))
+  assert.ok(sum.ends.some((e) => e.state === "stopped"))
+})
+
 test.after(() => { api.close(); fs.rmSync(process.env.SQIRIL_DATA, { recursive: true, force: true }); setTimeout(() => process.exit(0), 50).unref?.() })

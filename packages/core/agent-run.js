@@ -14,7 +14,8 @@ import * as approvals from "./lib/safety/approvals.js";
 import * as settings from "./lib/base/settings.js";
 import { cleanHistory } from "./lib/agent/agent.js";
 import { record, clean } from "./lib/base/usage.js";
-import { pushNote, clearNotes, stopTools, resumeTools, setPaused, takeNotes, onNoteSeen } from "./lib/agent/tools.js";
+import { pushNote, clearNotes, stopTools, resumeTools, setPaused, takeNotes, onNoteSeen, onToolDone, endedByUser } from "./lib/agent/tools.js";
+import * as timeline from "./lib/base/timeline.js";
 import { dbg } from "./lib/base/debug.js";
 
 /** The page tools, with the allowed-tabs list and tab address refreshed before each read (Chrome answers asynchronously). */
@@ -55,7 +56,19 @@ export function createRunner({ callExt, broadcast }) {
       if (current) queueMicrotask(() => setState(waiting.size ? 'waiting' : 'working'));
     }
     broadcast({ type: 'push', ch: 'agent:event', data: { kind: m.kind, text: m.text ?? '' } });
+    if (current?.id) try { record(current.id, m); } catch (e) { dbg(`[timeline] ${e.message}`); }
   };
+  // What the timeline keeps of each chat event: cards with what they asked (never a private answer), states, messages and results.
+  const record = (id, m) => {
+    const t = String(m.text ?? '');
+    if (m.kind === 'approval') { const a = JSON.parse(t); timeline.add(id, 'card', `${a.card || (a.question ? 'question' : a.command ? 'command' : 'approve')}: ${a.action}${a.steps?.length ? ' · ' + a.steps.join(' / ') : ''}`); }
+    else if (m.kind === 'approval-done') { const a = JSON.parse(t); timeline.add(id, 'answer', /private/.test(a.decision) ? 'Answered (kept private)' : a.decision); }
+    else if (m.kind === 'state') { const s = JSON.parse(t); if (!['done', 'not_done', 'stopped'].includes(s.state)) timeline.add(id, 'state', s.state + (s.reason ? `: ${s.reason}` : '')); }
+    else if (m.kind === 'usage') { const u = JSON.parse(t); timeline.usage(id, (u.input || 0) + (u.output || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0), u.cost || 0); }
+    else if (m.kind === 'file') { const f = JSON.parse(t); timeline.add(id, 'file', f.name || ''); }
+    else if (['final', 'error', 'status', 'thinking', 'msg', 'plan-step'].includes(m.kind)) timeline.add(id, m.kind === 'plan-step' ? 'plan' : m.kind, t);
+  };
+  onToolDone((d) => { if (current?.id) try { timeline.add(current.id, 'tool', d.text, { ms: d.ms, ok: d.ok }); } catch { /* ignore */ } });
   // Approvals and questions are shown in every UI; the first answer wins (see approvals.js).
   const confirm = (question, opts = {}) => approvals.ask(send, question, opts);
   // A chat message's life: received (queued while a task works) -> seen (given to the model) -> answered (by the reply, or as the
@@ -78,8 +91,6 @@ export function createRunner({ callExt, broadcast }) {
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const ctrl = new AbortController();
       current = { ctrl };
-      setState("preparing", opts?.followUp ? "follow-up" : "");
-      msgState(msgId, "seen");
       callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun(); clearNotes(); siteKnowledge.resetReads();
       let answer = '', error = '';
@@ -122,9 +133,11 @@ export function createRunner({ callExt, broadcast }) {
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const goal = String(goal0 || "");
       const ctrl = new AbortController();
-      current = { ctrl };
+      const taskId = crypto.randomUUID();
+      current = { ctrl, id: taskId };
+      try { timeline.start(taskId, { goal, chat: String(opts?.chatId || ""), provider }); } catch (e) { dbg(`[timeline] ${e.message}`); }
       setState("preparing", opts?.followUp ? "follow-up" : "");
-      msgState(msgId, "seen");
+      if (msgId) send({ kind: "msg", text: JSON.stringify({ id: msgId, state: "seen", how: "", task: taskId }) });
       callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun();
       page.learnOn = cfg.learnFromChats !== false; // a finished task may be offered as a map afterwards (page-tools.js, brain/learn.js)
@@ -166,7 +179,9 @@ export function createRunner({ callExt, broadcast }) {
         // Messages sent after the model's last step: never dropped. They become the next task at once, unless the user pressed Stop.
         const late = takeNotes().filter((n) => n.id);
         if (finalText) msgState(msgId, "answered");
-        setState(aborted ? "stopped" : ok ? "done" : "not_done", aborted ? "you pressed Stop" : ok ? "" : failure || "the task was not finished");
+        const byUser = endedByUser(), endState = aborted || byUser ? "stopped" : ok ? "done" : "not_done", endWhy = aborted ? "you pressed Stop" : byUser || (ok ? "" : failure || "the task was not finished");
+        try { timeline.add(taskId, "state", endState + (endWhy ? `: ${endWhy}` : "")); timeline.end(taskId, endState, endWhy); } catch (e) { dbg(`[timeline] ${e.message}`); }
+        setState(endState, endWhy);
         send({ kind: "done" });
         // Learn in the background, now that the answer is on screen: memory, how sites work, shortcuts.
         afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), stopped: aborted, noMemory });

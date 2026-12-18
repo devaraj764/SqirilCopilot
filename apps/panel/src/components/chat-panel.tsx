@@ -10,6 +10,7 @@ import { Tip } from "@/components/ui/tooltip"
 import type { Msg, MsgState } from "./chat/types"
 import { parseApproval, wrap } from "./chat/types"
 import { group, Work } from "./chat/work"
+import { TimelineDialog } from "./chat/timeline"
 import { Reply } from "./chat/reply"
 import { ChatHistory, type PastChat } from "./chat/history"
 import { AttachChip, MessageFiles } from "./chat/attach"
@@ -95,6 +96,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     if (m) { setMsgs((m as Msg[]).map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision: "expired" }) } : x }));  setChatId(id); setShowHistory(false) }
   }
   const [usage, setUsage] = useState({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false })
+  const [timelineOf, setTimelineOf] = useState("") // the task whose timeline is open
   const runningRef = useRef(false)
   runningRef.current = running
   const msgsRef = useRef(msgs)
@@ -121,8 +123,15 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
         try { const s = JSON.parse(e.text) as { state: string }; const live = !["done", "not_done", "stopped", "idle"].includes(s.state); setRunning(live); if (!live) setPaused(false) } catch { /* ignore */ }
         return
       }
+      if (e.kind === "plan-step") { // a step of the approved plan is done: tick it on the newest plan card
+        try {
+          const p = JSON.parse(e.text) as { step: number }
+          setMsgs((m) => { const i = m.findLastIndex((x) => x.kind === "approval" && parseApproval(x.text)?.card === "plan"); if (i < 0) return m; const a = parseApproval(m[i].text)!; return m.map((x, j) => (j === i ? { ...x, text: JSON.stringify({ ...a, progress: Math.max(a.progress ?? 0, p.step) }) } : x)) })
+        } catch { /* ignore */ }
+        return
+      }
       if (e.kind === "msg") { // a message's tick: queued, seen, answered, or dropped by Stop
-        try { const d = JSON.parse(e.text) as { id: string; state: MsgState; how?: string }; setMsgs((m) => m.map((x) => x.id === d.id && x.state !== "answered" ? { ...x, state: d.state, how: d.how } : x)) } catch { /* ignore */ }
+        try { const d = JSON.parse(e.text) as { id: string; state: MsgState; how?: string; task?: string }; setMsgs((m) => m.map((x) => x.id === d.id ? { ...x, ...(x.state !== "answered" ? { state: d.state, how: d.how } : {}), ...(d.task ? { task: d.task } : {}) } : x)) } catch { /* ignore */ }
         return
       }
       if (e.kind === "file") { // a file the Copilot made or changed: a card in the chat that opens in the viewer
@@ -200,7 +209,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     const id = crypto.randomUUID()
     setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m.map((x) => (x === l ? { ...x, id, state: "received" as const } : x)) : [...m, { kind: "user", text: shown, id, state: "received", ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
     setGoal(""); setRunning(true)
-    window.sqiril.run(task, history, as ?? agent, { ...(noMem ? { noMemory: true } : {}), msgId: id })
+    window.sqiril.run(task, history, as ?? agent, { ...(noMem ? { noMemory: true } : {}), msgId: id, chatId })
   }
 
   // "Ask Sqiril Copilot about..." from the page's right-click menu.
@@ -487,7 +496,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
                 <>
                   {it.kind === "user" && it.files?.length ? <MessageFiles files={it.files} previews={previews.current} onOpen={setViewing} /> : null}
                   {it.text}
-                  {it.kind === "user" && it.state ? <MsgTick state={it.state} how={it.how} /> : null}
+                  {it.kind === "user" && it.state ? <MsgTick state={it.state} how={it.how} onTimeline={it.task ? () => setTimelineOf(it.task!) : undefined} /> : null}
                 </>)}
             </div>
           ))}
@@ -522,6 +531,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
           </div>
         )}
         <ControlBar running={running} paused={paused} />
+        {timelineOf && <TimelineDialog task={timelineOf} onClose={() => setTimelineOf("")} />}
         {!running && !goal && !isFresh && !showHistory && quick.length > 0 && (
           <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
             {quick.map((c) => { const Icon = CMD_ICON[c.name] ?? Zap; const isFlow = c.name.startsWith("op:"); return (
@@ -600,8 +610,13 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
 
 /** Under the user's bubble: where the message is. Queued while the Copilot works, seen once it reached the model, answered, or
  *  dropped because Stop was pressed before the Copilot read it. */
-function MsgTick({ state, how }: { state: MsgState; how?: string }) {
+function MsgTick({ state, how, onTimeline }: { state: MsgState; how?: string; onTimeline?: () => void }) {
   const label = state === "received" ? "Queued: I'll read it at my next step" : state === "seen" ? "Seen" : state === "answered" ? (how ? `Answered ${how}` : "Answered") : `Not read: ${how || "the task was stopped"}`
   const Icon = state === "received" ? Clock : state === "seen" ? Check : state === "answered" ? CheckCheck : X
-  return <span title={label} className="mt-0.5 flex items-center justify-end gap-1 text-[10px] opacity-75"><Icon className="size-3" />{state === "received" ? "Queued" : state === "dropped" ? "Not read" : how ? "Answered the question" : ""}</span>
+  return (
+    <span className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] opacity-75">
+      {onTimeline && <button type="button" onClick={onTimeline} className="underline-offset-2 hover:underline" title="What the Copilot did for this message, step by step">Timeline</button>}
+      <span title={label} className="flex items-center gap-1"><Icon className="size-3" />{state === "received" ? "Queued" : state === "dropped" ? "Not read" : how ? "Answered the question" : ""}</span>
+    </span>
+  )
 }

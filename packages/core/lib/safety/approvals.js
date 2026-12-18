@@ -50,7 +50,7 @@ export async function ask(send, action, opts = {}) {
     pending.set(id, entry);
     // A question that stops mattering (a wait that ended on its own) is closed with a note instead of being left open in the chat.
     if (opts.signal) { if (opts.signal.aborted) return finish(false, opts.closedText || 'No longer needed', null); opts.signal.addEventListener('abort', () => pending.has(id) && finish(false, opts.closedText || 'No longer needed', null), { once: true }); }
-    if (opts.question) { entry.question = true; entry.secret = !!opts.secret; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, secret: !!opts.secret, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
+    if (opts.question) { entry.question = true; entry.secret = !!opts.secret; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, secret: !!opts.secret, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), card: String(opts.card || ''), steps: (opts.steps || []).slice(0, 12).map((x) => String(x).slice(0, 200)), doneWhen: String(opts.doneWhen || '').slice(0, 200), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
     send({ kind: 'approval', text: JSON.stringify({ id, action, command, key, risky, canRemember: !!key && !risky, canAll: !risky, perm: entry.perm ? { ...entry.perm, label: permissions.KINDS[perm.kind].label } : undefined, preview: opts.preview ? String(opts.preview).slice(0, 3000) : '' }) });
   });
 }

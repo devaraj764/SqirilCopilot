@@ -1,6 +1,6 @@
 export interface TabInfo { id: number; title: string; url: string; active: boolean; private?: boolean; pinned?: boolean; muted?: boolean; audible?: boolean; group?: string; asleep?: boolean; split?: boolean; working?: boolean; loading?: boolean }
 export interface NavInfo { url: string; loading: boolean; canBack?: boolean; canForward?: boolean; starred?: boolean; zoom?: number; store?: { id: string; name: string; installed: boolean } | null; pack?: { name: string; operations: number; list?: { name: string; id: string; description: string; inputs: string[] }[]; commands?: { command: string; flow: string; description: string; asks: string[] }[] } | null }
-export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'paused' | 'file' | 'msg' | 'state'; text: string }
+export interface AgentEvent { kind: 'action' | 'thinking' | 'final' | 'error' | 'status' | 'done' | 'usage' | 'approval' | 'approval-done' | 'paused' | 'file' | 'msg' | 'state' | 'plan-step'; text: string }
 export interface UsageTotals { input: number; output: number; cached: number; total: number; cost: number; partial: boolean }
 export interface UsageSummary { today: UsageTotals; week: UsageTotals; month: UsageTotals; models: { provider: string; model: string; tokens: number; cost: number }[] }
 export interface ChromeProfile { dir: string; name: string; email: string; hasData: boolean }
@@ -84,7 +84,7 @@ export interface SqirilApi {
   newTab(priv?: boolean): void
   switchTab(id: number): void
   closeTab(id: number): void
-  run(goal: string, history?: { role: "user" | "assistant"; text: string }[], agent?: string, opts?: { noMemory?: boolean; msgId?: string }): void
+  run(goal: string, history?: { role: "user" | "assistant"; text: string }[], agent?: string, opts?: { noMemory?: boolean; msgId?: string; chatId?: string }): void
   brainRev(): Promise<number>
   brainCounts(): Promise<BrainCounts>
   kbPage(a: { tab: "tasks" | "docs"; sort?: string; q?: string; offset?: number; limit?: number }): Promise<Paged<KbEntry>>

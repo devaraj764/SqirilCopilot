@@ -17,6 +17,7 @@ import * as mcpServers from "./lib/sites/mcp-servers.js";
 import * as apps from "./lib/sites/apps.js";
 import * as catalog from "./lib/sites/catalog.js";
 import * as cloud from "./lib/sites/cloud.js";
+import * as timeline from "./lib/base/timeline.js";
 import * as mcpImport from "./lib/sites/mcp-import.js";
 import * as activity from "./lib/base/activity.js";
 import * as schedule from "./lib/sites/schedule.js";
@@ -482,6 +483,9 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:remove": (id) => apps.remove(String(id || "")),
+    "tasks:timeline": (id) => timeline.get(String(id || "")),
+    "tasks:recent": (n) => timeline.recent(n),
+    "tasks:summary": (days) => timeline.summary(Number(days) || 7),
     "cloud:status": (fresh) => cloud.status({ fresh: !!fresh }),
     "catalog:list": async (kind, fresh) => { try { return { ok: true, items: await catalog.list(String(kind || ""), { fresh: !!fresh }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "catalog:preview": async (kind, id) => { try { return { ok: true, preview: await catalog.preview(String(kind || ""), String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
