@@ -1,0 +1,16 @@
+{
+  "name": "A model that says it could not finish is recorded as not done",
+  "goal": "book the flight",
+  "model": [
+    {
+      "final": "[not done] The site asked for a captcha I cannot solve."
+    }
+  ],
+  "expect": {
+    "state": "not_done",
+    "finals": [
+      "The site asked for a captcha I cannot solve."
+    ],
+    "modelCalls": 1
+  }
+}

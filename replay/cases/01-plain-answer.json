@@ -1,0 +1,20 @@
+{
+  "name": "A plain question is answered at once, with no check",
+  "goal": "what is 2+2",
+  "model": [
+    {
+      "final": "4"
+    }
+  ],
+  "expect": {
+    "state": "done",
+    "finals": [
+      "4"
+    ],
+    "states": [
+      "preparing",
+      "done"
+    ],
+    "modelCalls": 1
+  }
+}

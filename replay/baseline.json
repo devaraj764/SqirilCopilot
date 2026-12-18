@@ -1,0 +1,30 @@
+{
+  "A plain question is answered at once, with no check": {
+    "ok": true,
+    "ms": 45
+  },
+  "A plan is approved, followed and finished": {
+    "ok": true,
+    "ms": 29
+  },
+  "Cancelling the plan stops the task": {
+    "ok": true,
+    "ms": 24
+  },
+  "A sign-in is handed to the user, then the task carries on": {
+    "ok": true,
+    "ms": 299
+  },
+  "A done answer after acting is checked against the page and confirmed": {
+    "ok": true,
+    "ms": 58
+  },
+  "A done answer the page does not support becomes not done": {
+    "ok": true,
+    "ms": 27
+  },
+  "A model that says it could not finish is recorded as not done": {
+    "ok": true,
+    "ms": 12
+  }
+}

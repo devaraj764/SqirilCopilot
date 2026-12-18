@@ -1,0 +1,28 @@
+{
+  "name": "Cancelling the plan stops the task",
+  "goal": "delete all drafts",
+  "model": [
+    {
+      "tool": "plan",
+      "args": {
+        "steps": [
+          "Open drafts",
+          "Delete each"
+        ],
+        "done_when": "no drafts"
+      }
+    },
+    {
+      "final": "Cancelled."
+    }
+  ],
+  "answers": {
+    "plan": "Cancel"
+  },
+  "expect": {
+    "state": "stopped",
+    "cards": [
+      "plan"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "A done answer after acting is checked against the page and confirmed",
+  "goal": "send the report",
+  "facts": {
+    "acted": true,
+    "doneWhen": "the message shows in the thread",
+    "lastOutcome": "ok"
+  },
+  "model": [
+    {
+      "final": "Sent."
+    },
+    {
+      "final": "Sent."
+    }
+  ],
+  "expect": {
+    "state": "done",
+    "finals": [
+      "Sent."
+    ],
+    "states": [
+      "preparing",
+      "verifying",
+      "done"
+    ],
+    "modelCalls": 2
+  }
+}

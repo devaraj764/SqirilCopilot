@@ -21,6 +21,7 @@
     "dev:window": "vite build --watch",
     "dev:panel": "vite build --config vite.panel.config.ts --watch",
     "typecheck": "tsc --noEmit",
+    "replay": "node scripts/replay.mjs",
     "test": "node --test --test-reporter=spec \"test/*.test.mjs\"",
     "app:stage": "node apps/desktop/scripts/stage.mjs",
     "app:dev": "node scripts/dev-check.mjs && (npm run dev:window & npm run dev:panel & node --env-file-if-exists=.env --watch-path=packages/core --watch-path=packages/cli packages/cli/bin/sqiril-copilot.js --no-open & (sleep 4; cd apps/desktop && tauri dev); kill 0)",

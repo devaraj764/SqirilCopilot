@@ -1,0 +1,40 @@
+{
+  "name": "A plan is approved, followed and finished",
+  "goal": "reply to Andrea",
+  "model": [
+    {
+      "tool": "plan",
+      "args": {
+        "steps": [
+          "Open the inbox",
+          "Find Andrea's mail",
+          "Reply"
+        ],
+        "done_when": "the reply shows in the thread"
+      }
+    },
+    {
+      "tool": "flow_progress",
+      "args": {
+        "step": 1,
+        "total": 3
+      }
+    },
+    {
+      "final": "Replied."
+    }
+  ],
+  "answers": {
+    "plan": "Go"
+  },
+  "expect": {
+    "state": "done",
+    "finals": [
+      "Replied."
+    ],
+    "cards": [
+      "plan"
+    ],
+    "modelCalls": 3
+  }
+}

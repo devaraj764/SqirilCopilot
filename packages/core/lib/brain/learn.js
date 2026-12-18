@@ -10,6 +10,7 @@ import { askJson } from '../agent/llm.js';
 import { getDb } from '../base/db.js';
 import * as kb from './knowledge.js';
 import * as mem from './memory.js';
+import { learnLessons } from '../sites/site-learn.js';
 import { addTip, hostKey, learnShortcuts, proposeOperation, operationInput } from '../sites/site-packs.js';
 import { defang } from '../safety/action-guard.js';
 import { mapFromRun, repairMapFromRun } from '../sites/map-from-run.js';
@@ -330,6 +331,10 @@ export async function afterRun({ goal, history, ok, page, settings, emit, stoppe
     if (settings.learnFromChats !== false) {
       const { facts } = noMemory ? { facts: [] } : await learnMemory({ history, goal, ok, page, settings }).catch(() => ({ facts: [] }));
       if (facts.length) note(`Remembered: ${facts.join('; ')}`);
+      if (!page.sawPrivate) { // how a long wait ended, and where it got stuck: tips for the next task on that site (no model needed)
+        const got = learnLessons({ waits: page.waits, trouble: page.trouble, ok }, addTip);
+        if (got.length) note(`Saved ${got.length === 1 ? 'a tip' : `${got.length} tips`} about ${[...new Set(got.map((g) => g.host))].join(', ')} for next time (Site packs → Tips)`);
+      }
       if (ok && !page.sawPrivate) {
         const sites = await learnSites({ goal, trace: page.trace, settings }).catch(() => []);
         if (sites.length) note(`Learned how ${sites.join(', ')} works`);

@@ -1,0 +1,24 @@
+{
+  "name": "A done answer the page does not support becomes not done",
+  "goal": "send the report",
+  "facts": {
+    "acted": true,
+    "doneWhen": "the message shows in the thread",
+    "lastOutcome": "bad"
+  },
+  "model": [
+    {
+      "final": "Sent."
+    },
+    {
+      "final": "[not done] The message is not in the thread."
+    }
+  ],
+  "expect": {
+    "state": "not_done",
+    "finals": [
+      "The message is not in the thread."
+    ],
+    "modelCalls": 2
+  }
+}

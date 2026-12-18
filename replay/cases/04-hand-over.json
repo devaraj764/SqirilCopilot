@@ -1,0 +1,28 @@
+{
+  "name": "A sign-in is handed to the user, then the task carries on",
+  "goal": "ask cubeai a question",
+  "model": [
+    {
+      "tool": "hand_over",
+      "args": {
+        "what": "Sign in to cubeai.youdi.ai, then press Continue"
+      }
+    },
+    {
+      "final": "Signed in and asked."
+    }
+  ],
+  "answers": {
+    "turn": "Continue"
+  },
+  "expect": {
+    "state": "done",
+    "cards": [
+      "turn"
+    ],
+    "finals": [
+      "Signed in and asked."
+    ],
+    "modelCalls": 2
+  }
+}

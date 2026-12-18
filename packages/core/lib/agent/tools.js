@@ -277,6 +277,7 @@ const stuckAsked = new Set();
 /** Your turn: the tab comes forward, and the task waits for Continue; then the model gets the page as it is now. */
 async function handOver(ctx, what) {
   try { await ctx.page?.browser?.focusTab?.(); } catch { /* no tab */ }
+  try { if (!ctx?.page?.isPrivate) (ctx.page.trouble ||= []).push({ host: ctx.page.hostOf(ctx.page.wc.getURL()), what: `needed the user: ${String(what).slice(0, 140)}` }); } catch { /* no page */ }
   const a = await ctx.confirm(String(what).slice(0, 300), { question: true, card: 'turn', options: ['Continue', 'Cancel'] });
   if (a === 'Cancel') return 'The user cancelled this. Do not do it; say in one line what is left undone.';
   if (!a) return 'Nobody answered. Stop here and say what the user needs to do, beginning the reply with [not done].';
@@ -288,6 +289,7 @@ async function handOver(ctx, what) {
 async function stuckCard(ctx, key, what) {
   if (!ctx?.confirm || stuckAsked.has(key)) return STUCK_ASK;
   stuckAsked.add(key);
+  try { if (!ctx?.page?.isPrivate) (ctx.page.trouble ||= []).push({ host: ctx.page.hostOf(ctx.page.wc.getURL()), what: String(what).slice(0, 160) }); } catch { /* no page */ }
   const a = await ctx.confirm(`I'm stuck: ${what}. What should I do?`, { question: true, card: 'stuck', options: ['Try another way', "I'll do it", 'Stop'] });
   if (a === 'Try another way') return 'The user says: try another way. Do not repeat this action. Look at the page again (snapshot, or screenshot) and use a different element or route.';
   if (a === "I'll do it") return handOver(ctx, 'Do this step yourself in the tab, then press Continue.');

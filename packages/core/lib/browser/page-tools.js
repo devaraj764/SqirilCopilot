@@ -259,7 +259,7 @@ export class PageTools {
     this.siteSeen = new Map(); // site knowledge block -> when it was last shown to the AI (sent again after 10 minutes, for agents that connect without a new task)
   }
 
-  startRun() { this.learn = []; this.mapRuns = []; this.learnOk = true; this.learnWhy = ''; this.flowFailed = false; this.trace = []; this.urls = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
+  startRun() { this.learn = []; this.mapRuns = []; this.learnOk = true; this.learnWhy = ''; this.flowFailed = false; this.trace = []; this.urls = []; this.waits = []; this.trouble = []; this.commands = []; this.visited.clear(); this.siteSeen.clear(); this.sawPrivate = false; }
   get isPrivate() { return !!this.browser.isPrivate?.(); }
 
   hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
@@ -920,6 +920,7 @@ export class PageTools {
         // settled alone: quiet for 3 s; with a condition: the condition, then quiet for 2 s (a reply that is still being written)
         const quiet = Date.now() - stableSince >= (want || lose || id != null ? 2000 : 3000);
         if (ok && (!settled || quiet)) {
+          try { if (!this.isPrivate && Date.now() - t0 >= 4000) (this.waits ||= []).push({ host: this.hostOf(this.wc.getURL()), text: want ? text : '', gone: lose ? gone : '', settled: !!settled, secs: Math.round((Date.now() - t0) / 1000) }); } catch { /* no page */ }
           met = [want && `"${text}" appeared`, lose && `"${gone}" is gone`, id != null && `element ${id} ${id_gone ? 'is gone' : 'is shown'}`, settled && 'the page stopped changing'].filter(Boolean).join(', ');
           break;
         }
