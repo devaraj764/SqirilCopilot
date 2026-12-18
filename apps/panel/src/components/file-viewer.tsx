@@ -1,10 +1,11 @@
 // One viewer for every file the control panel shows: My files, and documents in the Brain. It picks a view from the file's type:
 // pictures, PDFs (Chrome's own PDF viewer), CSV/TSV as a sortable table, Markdown, JSON, and plain text or code with line numbers.
 // Anything else (Excel, Word, PowerPoint...) gets a clear "no preview yet" card with a Download button, never a broken page.
-import { ArrowDown, ArrowUp, Braces, Check, Copy, Download, Eye, FileImage, FileOutput, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Redo2, Search, Undo2, WrapText, ZoomIn, ZoomOut } from "lucide-react"
+import { ArrowDown, ArrowUp, Braces, Globe, Check, Copy, Download, Eye, FileImage, FileOutput, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Redo2, Search, Undo2, WrapText, ZoomIn, ZoomOut } from "lucide-react"
 import { createPortal } from "react-dom"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Rich } from "@/components/chat/rich"
+import { HtmlFrame, ScriptsToggle } from "@/components/html-preview"
 import { OfficeView, type OfficeDoc, type OfficeEditing } from "@/components/office-view"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -14,9 +15,9 @@ import { isNumber, parse, sniffDelimiter, toNumber } from "@/lib/csv"
 import { cn } from "@/lib/utils"
 
 export type ViewFile = { name: string; size?: number; mime?: string; bytes?: Uint8Array; text?: string; preview?: string; doc?: OfficeDoc } // `preview`: the text taken out of a Word, Excel or PowerPoint file
-export type Kind = "image" | "pdf" | "csv" | "markdown" | "json" | "text" | "none"
+export type Kind = "image" | "pdf" | "csv" | "markdown" | "html" | "json" | "text" | "none"
 
-const TEXT_EXT = /^(txt|log|xml|html?|ya?ml|toml|ini|cfg|conf|env|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sh|bash|zsh|sql|css|scss|lua|swift|r|tex|srt|vtt|diff|patch)$/i
+const TEXT_EXT = /^(txt|log|xml|ya?ml|toml|ini|cfg|conf|env|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sh|bash|zsh|sql|css|scss|lua|swift|r|tex|srt|vtt|diff|patch)$/i
 const IMAGE_EXT = /^(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i
 const OFFICE: Record<string, string> = { xlsx: "Excel spreadsheet", xls: "Excel spreadsheet", docx: "Word document", doc: "Word document", pptx: "PowerPoint presentation", ppt: "PowerPoint presentation", odt: "OpenDocument text", ods: "OpenDocument spreadsheet", odp: "OpenDocument presentation", pages: "Pages document", numbers: "Numbers spreadsheet", key: "Keynote presentation", zip: "zip archive", rtf: "rich text document" }
 export const extOf = (name: string) => (/\.([^.\\/]+)$/.exec(name)?.[1] ?? "").toLowerCase()
@@ -27,6 +28,7 @@ export function kindOf(name: string, mime = "", fallback: Kind = "none"): Kind {
   if (e === "pdf" || mime === "application/pdf") return "pdf"
   if (e === "csv" || e === "tsv" || /csv|tab-separated/.test(mime)) return "csv"
   if (e === "md" || e === "markdown" || mime === "text/markdown") return "markdown"
+  if (e === "html" || e === "htm" || e === "xhtml" || mime === "text/html") return "html"
   if (e === "json" || e === "jsonl" || e === "geojson" || mime === "application/json") return "json"
   if (TEXT_EXT.test(e) || /^text\//.test(mime)) return "text"
   return OFFICE[e] ? "none" : fallback
@@ -37,6 +39,7 @@ const KIND_LOOK: Record<Kind, { icon: typeof FileText; tint: string; label: stri
   pdf: { icon: FileType2, tint: "bg-red-500/15 text-red-600 dark:text-red-400", label: "PDF" },
   csv: { icon: FileSpreadsheet, tint: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400", label: "Table" },
   markdown: { icon: FileText, tint: "bg-sky-500/15 text-sky-600 dark:text-sky-400", label: "Markdown" },
+  html: { icon: Globe, tint: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400", label: "Web page" },
   json: { icon: Braces, tint: "bg-amber-500/15 text-amber-600 dark:text-amber-400", label: "JSON" },
   text: { icon: FileText, tint: "bg-slate-500/15 text-slate-600 dark:text-slate-300", label: "Text" },
   none: { icon: FileQuestion, tint: "bg-muted text-muted-foreground", label: "File" },
@@ -352,17 +355,18 @@ function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: Of
 /** The file, with a header (type, size, copy, download) and the view that suits it. `fallback` is the view for names that say nothing about their type. */
 export function FileViewer({ file, fallback = "none", embedded, className, onSave, onSaveDoc, onConvert }: { file: ViewFile; fallback?: Kind; embedded?: boolean; className?: string; onSave?: (text: string) => Promise<string | void>; onSaveDoc?: (edits: OfficeEdits) => Promise<DocSaved>; onConvert?: (to: ConvertTo) => Promise<string | void> }) {
   const kind = kindOf(file.name, file.mime, fallback)
-  const asText = kind === "csv" || kind === "markdown" || kind === "json" || kind === "text"
+  const asText = kind === "csv" || kind === "markdown" || kind === "html" || kind === "json" || kind === "text"
   const text = useMemo(() => (asText ? file.text ?? (file.bytes ? decode(file.bytes) : "") : ""), [asText, file])
   const [wrap, setWrap] = useState(false)
   const [md, setMd] = useState(true)
+  const [scripts, setScripts] = useState(false) // an HTML page's scripts: off until asked for
   const [copied, setCopied] = useState(false)
   const [draft, setDraft] = useState<string | null>(null) // the text being edited, or null when just looking
   const [saving, setSaving] = useState(false)
   const [saveErr, setSaveErr] = useState("")
   const [converting, setConverting] = useState(false)
   const [slot, setSlot] = useState<HTMLElement | null>(null) // where an Office file puts its View | Edit switch, up beside the name
-  useEffect(() => { setDraft(null); setSaveErr("") }, [file.name]) // another file: leave edit mode
+  useEffect(() => { setDraft(null); setSaveErr(""); setScripts(false) }, [file.name]) // another file: leave edit mode
   const save = async () => {
     if (draft === null || !onSave) return
     setSaving(true); setSaveErr("")
@@ -387,12 +391,13 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
         <FileTile name={file.name} mime={file.mime} />
         <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-medium">{file.name}</span><span className="text-xs text-muted-foreground">{meta}</span></div>
         {kind === "none" && onSaveDoc && <div ref={setSlot} className="flex items-center gap-2" />}
-        {kind === "markdown" && (
+        {kind === "html" && md && draft === null && <ScriptsToggle on={scripts} set={setScripts} />}
+        {(kind === "markdown" || kind === "html") && (
           <div className="flex rounded-lg bg-muted p-0.5 text-xs" role="tablist" aria-label="View">
             {[["Preview", true], ["Source", false]].map(([l, v]) => <button key={String(l)} type="button" role="tab" aria-selected={md === v} onClick={() => setMd(v as boolean)} className={cn("rounded-md px-2.5 py-1 font-medium", md === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{String(l)}</button>)}
           </div>
         )}
-        {(kind === "text" || kind === "json" || (kind === "markdown" && !md)) && <Tip label={wrap ? "Don't wrap lines" : "Wrap long lines"}><Button variant={wrap ? "secondary" : "ghost"} size="icon-sm" aria-label="Wrap long lines" aria-pressed={wrap} onClick={() => setWrap((w) => !w)}><WrapText /></Button></Tip>}
+        {(kind === "text" || kind === "json" || ((kind === "markdown" || kind === "html") && !md)) && <Tip label={wrap ? "Don't wrap lines" : "Wrap long lines"}><Button variant={wrap ? "secondary" : "ghost"} size="icon-sm" aria-label="Wrap long lines" aria-pressed={wrap} onClick={() => setWrap((w) => !w)}><WrapText /></Button></Tip>}
         {onSave && asText && <Tip label="Switch to Edit to change this file. Your original is kept."><span><ModeSwitch editing={draft !== null} disabled={saving} onChange={(v) => { if (v) { setDraft(text); setSaveErr("") } else if (draft === text || window.confirm("Go back to viewing? Your changes so far will be discarded.")) { setDraft(null); setSaveErr("") } }} /></span></Tip>}
         {draft !== null && <Button size="xs" variant="outline" disabled={saving || draft === text} onClick={() => void save()}><Check />{saving ? "Saving…" : "Save"}</Button>}
         {asText && draft === null && <Tip label={copied ? "Copied" : "Copy the text"}><Button variant="ghost" size="icon-sm" aria-label="Copy the text" onClick={copy}>{copied ? <Check /> : <Copy />}</Button></Tip>}
@@ -416,6 +421,9 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
         {draft === null && kind === "text" && <Lines text={text} wrap={wrap} />}
         {draft === null && kind === "markdown" && (md
           ? <div className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm"><div className="mx-auto max-w-3xl"><Rich text={text} /></div></div>
+          : <Lines text={text} wrap={wrap} />)}
+        {draft === null && kind === "html" && (md
+          ? <HtmlFrame key={`${file.name}:${scripts}`} html={text} title={file.name} scripts={scripts} className="min-h-[60vh] flex-1" />
           : <Lines text={text} wrap={wrap} />)}
         {draft === null && kind === "none" && <NoPreview f={file} onSaveDoc={onSaveDoc} slot={slot} />}
       </div>

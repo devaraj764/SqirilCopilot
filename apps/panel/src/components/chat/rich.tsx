@@ -3,6 +3,8 @@ import { memo, useState } from "react"
 import Markdown, { defaultUrlTransform } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
+import { HtmlBlock, looksLikePage } from "@/components/html-preview"
+
 // Long URLs and unbroken text must wrap instead of widening the panel.
 export const md = "[&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_h1]:mt-3 [&_h1]:mb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1 [&_h2]:text-[15px] [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:font-semibold [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-3 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_pre]:my-2 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_td]:border [&_td]:px-2 [&_td]:py-1"
 
@@ -38,7 +40,22 @@ export function Pic({ src, alt }: { src: string; alt: string }) {
 }
 
 // Defined once: new component functions on every render would make React rebuild every link and image each time (the flicker).
+/** The text inside a code block's <code> element. */
+const codeText = (node: React.ReactNode): string => {
+  if (typeof node === "string") return node
+  if (Array.isArray(node)) return node.map(codeText).join("")
+  if (node && typeof node === "object" && "props" in node) return codeText((node as { props: { children?: React.ReactNode } }).props.children)
+  return ""
+}
 const parts = {
+  // A web page written as an html code block (or plain code that is clearly a page) shows as the page, with a switch to the code.
+  pre: ({ children }: { children?: React.ReactNode }) => {
+    const c = Array.isArray(children) ? children[0] : children
+    const cls = c && typeof c === "object" && "props" in c ? String((c as { props: { className?: string } }).props.className ?? "") : ""
+    const code = codeText(children).replace(/\n$/, "")
+    if (/language-(html|htm|xhtml)\b/.test(cls) || (!/language-/.test(cls) && looksLikePage(code)) || (/language-(xml|svg)\b/.test(cls) && /^\s*<svg[\s>]/i.test(code))) return <HtmlBlock code={code}><pre>{children}</pre></HtmlBlock>
+    return <pre>{children}</pre>
+  },
   img: ({ src, alt }: { src?: string; alt?: string }) => <Pic src={String(src ?? "")} alt={alt ?? ""} />,
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
     <a href={href} className="text-primary underline underline-offset-2 cursor-pointer" title={href}
