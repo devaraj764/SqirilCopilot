@@ -12,9 +12,10 @@ test('Word to Markdown keeps headings, bold and lists, and Markdown round-trips 
   assert.match(md, /- one\n- two/);
   const r = await convert('note.docx', buf, 'html');
   assert.equal(r.filename, 'note.html');
-  assert.match(r.content, /<h1>Title<\/h1>/);
-  assert.match(r.content, /<strong>bold<\/strong>/);
-  assert.match(r.content, /<ul>\n<li>one<\/li>/);
+  const page = r.content ?? r.buffer.toString('utf8'); // made by LibreOffice when it is installed, else from the text
+  assert.match(page, /<h1[^>]*>\s*(<[^>]+>\s*)*Title/);
+  assert.match(page, /bold/);
+  assert.match(page, /one[\s\S]*two/); // a list (LibreOffice draws it as indented bullets)
 });
 
 test('text and html output, and unsupported targets', async () => {
@@ -70,4 +71,29 @@ test("a web page converts to Markdown, Word and PDF: its text, headings, lists a
   const docx = await c.convertToBytes("bakery.html", Buffer.from(html), "docx"); assert.equal(docx.filename, "bakery.docx"); assert.equal(Buffer.from(docx.data, "base64").subarray(0, 2).toString(), "PK")
   const pdf = await c.convertToBytes("bakery.html", Buffer.from(html), "pdf"); assert.equal(Buffer.from(pdf.data, "base64").subarray(0, 4).toString(), "%PDF")
   await assert.rejects(c.convertToBytes("empty.html", Buffer.from("<script>x</script>"), "docx"), /no text/)
+})
+
+test("with Chrome and LibreOffice installed, conversions keep the look; without them, the text and a plain note", async (t) => {
+  const c = await import("../packages/core/lib/brain/convert.js")
+  const render = await import("../packages/core/lib/brain/render.js")
+  const html = '<!doctype html><html><head><style>h1{background:#1e3a8a;color:#fff} .g{display:grid;grid-template-columns:1fr 1fr}</style></head><body><h1>Trip</h1><div class="g"><p>Day 1</p><p>Day 2</p></div></body></html>'
+  const e = render.engines()
+  if (e.chrome) {
+    const r = await c.convert("trip.html", Buffer.from(html), "pdf")
+    assert.equal(r.how, "chrome"); assert.equal(r.buffer.subarray(0, 4).toString(), "%PDF"); assert.match(c.keptText(r), /exactly like the page/)
+  } else t.diagnostic("Chrome is not installed here: skipped the Chrome PDF")
+  if (e.office) {
+    const d = await c.convert("trip.html", Buffer.from(html), "docx")
+    assert.equal(d.how, "libreoffice"); assert.equal(d.buffer.subarray(0, 2).toString(), "PK")
+    const p = await c.convert("trip.docx", d.buffer, "pdf"); assert.equal(p.how, "libreoffice")
+    await assert.rejects(c.convert("sheet.xlsx", Buffer.from("x"), "docx"), /converts to PDF or Web page/)
+  } else t.diagnostic("LibreOffice is not installed here: skipped the LibreOffice conversions")
+  // Neither program: the words only, and it says so.
+  const keep = [process.env.PATH, process.env.SQIRIL_CHROME, process.env.SQIRIL_SOFFICE]
+  process.env.PATH = "/nonexistent"; delete process.env.SQIRIL_CHROME; delete process.env.SQIRIL_SOFFICE
+  try {
+    const r = await c.convert("trip.html", Buffer.from(html), "pdf")
+    assert.equal(r.how, "text"); assert.match(c.keptText(r), /Only the text/)
+    await assert.rejects(c.convert("sheet.xlsx", Buffer.from("x"), "pdf"), /needs LibreOffice/)
+  } finally { process.env.PATH = keep[0]; if (keep[1]) process.env.SQIRIL_CHROME = keep[1]; if (keep[2]) process.env.SQIRIL_SOFFICE = keep[2] }
 })

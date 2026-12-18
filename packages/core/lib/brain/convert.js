@@ -3,9 +3,13 @@
 // A PDF is not a source: rebuilding a layout from a PDF needs a large PDF library, which the app does not ship.
 import { docx as readDocx } from './office-view.js';
 import { markdownToPdf } from './pdf-out.js';
+import * as render from './render.js';
 
 export const TARGETS = { docx: 'Word', pdf: 'PDF', md: 'Markdown', txt: 'Plain text', html: 'Web page' };
-export const SOURCES = /\.(docx|md|markdown|txt|html?)$/i;
+export const SOURCES = /\.(docx|md|markdown|txt|html?)$/i; // what can be converted with nothing else installed
+// With LibreOffice installed, these too: older Word, Excel, PowerPoint and OpenDocument files, to PDF or a web page (and to each other).
+export const OFFICE_ONLY = /\.(doc|odt|rtf|xlsx|xlsm|xls|ods|pptx|ppt|odp)$/i;
+export const canConvert = (name) => SOURCES.test(name) || (OFFICE_ONLY.test(name) && render.engines().office);
 const mdRuns = (runs) => runs.map((r) => {
   const t = r.text.replace(/\n/g, ' ');
   if (!t.trim()) return t;
@@ -96,18 +100,41 @@ export async function toMarkdown(name, buf) {
 }
 
 /** { filename, content } for the new file, in the wanted format ("docx", "md", "txt" or "html"). docx content is Markdown (the file maker builds the Word file from it). */
-export async function convert(name, buf, to) {
-  if (!TARGETS[to]) throw new Error(`Cannot convert to ${to}. Choose one of: ${Object.keys(TARGETS).join(', ')}.`);
-  const md = await toMarkdown(name, buf);
+export async function convert(name, buf, to, { baseDir = '' } = {}) {
   const stem = name.replace(/\.[^.]+$/, '') || 'document';
-  if (to === 'pdf') return { filename: `${stem}.pdf`, buffer: markdownToPdf(md, stem) };
-  const content = to === 'html' ? markdownToHtml(md, stem) : to === 'txt' ? markdownToText(md) : md;
-  return { filename: `${stem}.${to}`, content };
+  const ext = (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase();
+  const html = ext === 'html' || ext === 'htm', text = /^(md|markdown|txt)$/.test(ext), officeOnly = OFFICE_ONLY.test(name);
+  const sheetOrSlides = /^(xlsx|xlsm|xls|ods|pptx|ppt|odp)$/.test(ext);
+  if (!TARGETS[to]) throw new Error(`Cannot convert to ${to}. Choose one of: ${Object.keys(TARGETS).join(', ')}.`);
+  if (html && !htmlToMarkdown(buf.toString('utf8')) && !/<(img|svg|canvas|picture|video)\b/i.test(buf.toString('utf8'))) throw new Error('This web page has no text to convert.');
+  const OK = sheetOrSlides ? ['pdf', 'html'] : Object.keys(TARGETS);
+  if (!OK.includes(to)) throw new Error(`A .${ext} file converts to ${OK.map((t) => TARGETS[t]).join(' or ')}, not ${TARGETS[to] || to}.`);
+  const out = (buffer, how) => ({ filename: `${stem}.${to}`, buffer, how });
+  const tried = [];
+  // 1. Keep the look: Chrome for a web page (or Markdown drawn as one) to PDF; LibreOffice for Office files, and for a web page to Word.
+  if (to === 'pdf' && (html || text)) {
+    try { return out(await render.htmlToPdf(html ? buf.toString('utf8') : markdownToHtml(await toMarkdown(name, buf), stem), { baseDir }), 'chrome'); } catch (e) { tried.push(`Chrome: ${e.message}`); }
+  }
+  if ((html && (to === 'pdf' || to === 'docx')) || (!html && !text && to !== 'md' && to !== 'txt')) {
+    try { return out(await render.officeConvert(name, buf, to), 'libreoffice'); } catch (e) { tried.push(`LibreOffice: ${e.message}`); }
+  }
+  if (officeOnly) throw new Error(`Converting a .${ext} file needs LibreOffice on this computer (${tried.join('; ') || 'not installed'}). Install it from libreoffice.org, then try again.`);
+  // 2. The words only: through Markdown. Headings, lists, tables, bold and italic stay; colours, fonts and layout do not.
+  const md = await toMarkdown(name, buf);
+  const plain = to === 'pdf' || (to === 'docx' && html) ? `text only: ${tried.length ? tried.join('; ') : 'nothing to draw it with'}` : '';
+  if (to === 'pdf') return { filename: `${stem}.pdf`, buffer: markdownToPdf(md, stem), how: 'text', note: plain };
+  const content = to === 'html' ? (html ? buf.toString('utf8') : markdownToHtml(md, stem)) : to === 'txt' ? markdownToText(md) : md;
+  return { filename: `${stem}.${to}`, content, how: 'text', note: plain };
 }
 
+/** One sentence for the Copilot or the person: what the conversion kept. */
+export const keptText = (r) => (r.how === 'chrome' ? 'Drawn by Chrome, so it looks exactly like the page: styles, colours, fonts and layout.'
+  : r.how === 'libreoffice' ? 'Converted by LibreOffice with its formatting (a web page\'s side-by-side layouts become stacked in Word).'
+  : r.note ? `Only the text, headings, lists and tables were kept, not the styling (${r.note}). Installing Chrome or LibreOffice keeps the look.` : '');
+
 /** The same, as the bytes of the new file: { filename, data } with data in base64. Word files are built here from the Markdown. */
-export async function convertToBytes(name, buf, to) {
-  const r = await convert(name, buf, to);
+export async function convertToBytes(name, buf, to, opts = {}) {
+  const r = await convert(name, buf, to, opts);
   const bytes = r.buffer ? Buffer.from(r.buffer) : to === 'docx' ? (await import('./office.js')).makeDocx(r.content) : Buffer.from(r.content, 'utf8');
-  return { filename: r.filename, data: Buffer.from(bytes).toString('base64') };
+  return { filename: r.filename, data: Buffer.from(bytes).toString('base64'), kept: keptText(r) };
 }

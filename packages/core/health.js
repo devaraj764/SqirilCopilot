@@ -1,6 +1,7 @@
 // Health checks for the Setup page: what works, what does not, and what to do about it.
 // Each check is { id, group, label, status: 'ok' | 'warn' | 'fail', detail, fix? }.
 import fs from "node:fs";
+import { status as cloudStatus } from "./lib/sites/cloud.js";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,6 +58,13 @@ export async function runHealth({ extConnected, callExt, detect, port }) {
     : fail("agent", "AI agent", `${names[cfg.provider] || cfg.provider} is not installed`, any ? "The selected agent was not found, but another one was." : "No agent was found on this computer.", any ? "Open Settings and pick an installed agent, or install this one." : "Install Claude Code, Codex, Antigravity or OpenCode and sign in once in a terminal, then check again."));
   for (const [id, v] of Object.entries(found)) if (id !== cfg.provider) out.push(v ? ok("agent-" + id, "AI agent", `${names[id] || id} is installed`, `Available · ${v}`) : { id: "agent-" + id, group: "AI agent", label: `${names[id] || id} is not installed`, status: "ok", detail: "Optional", muted: true });
   out.push(cfg.learnFromChats !== false ? ok("learn", "AI agent", "Learning from tasks is on", "Flows, shortcuts and memory are saved after a task") : warn("learn", "AI agent", "Learning from tasks is off", "Site knowledge will not grow", "Turn it on in Settings."));
+
+  // ---- the Sqiril site: the lists of apps, guides and plugins ----
+  try {
+    const c = await cloudStatus();
+    out.push(c.live ? ok("cloud", "Sqiril site", "Sqiril site is live", `${c.url} · ${c.ms} ms`)
+      : warn("cloud", "Sqiril site", "Sqiril site is offline", `${c.url} · ${c.error} ${c.affects.join(" ")}`, "Check your internet connection, or the address in SQIRIL_CLOUD_API, then check again."));
+  } catch { /* shown as nothing rather than a false alarm */ }
 
   // ---- Chrome and the extension ----
   if (!extConnected()) {

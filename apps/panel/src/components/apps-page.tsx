@@ -2,6 +2,7 @@ import { ArrowLeft, FolderPlus, LayoutGrid, Search, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { CatalogSection } from "@/components/catalog-section"
+import { CloudOfflineNote, CloudPill, useCloudStatus } from "@/components/cloud-status"
 import { FolderChooser } from "@/components/folder-chooser"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
@@ -224,12 +225,14 @@ export function AppsPage() {
   const [msg, setMsg] = useState("")
   const [q, setQ] = useState("")
   const [open, setOpen] = useState<{ key: string; get: boolean; folder?: Item } | null>(null)
+  const cloud = useCloudStatus()
   const load = useCallback(() => rpc<AppRow[]>("apps:list").then(setRows).catch(() => {}), [])
   const loadList = useCallback((fresh = false) => {
     setListErr("")
     return rpc<{ ok: boolean; error?: string; apps?: ListApp[] }>("apps:registry", fresh).then((r) => { if (r.ok) setListed(r.apps ?? []); else { setListed([]); setListErr(r.error ?? "Could not read the apps list.") } }).catch(() => { setListed([]); setListErr("Could not read the apps list.") })
   }, [])
   useEffect(() => { void load(); void loadList() }, [load, loadList])
+  useEffect(() => { if (cloud.s?.live && listErr) void loadList(true) }, [cloud.s?.live]) // eslint-disable-line react-hooks/exhaustive-deps
   const changed = useCallback(() => { void load(); void loadList() }, [load, loadList])
 
   const { installed, available } = useMemo(() => {
@@ -255,8 +258,9 @@ export function AppsPage() {
   const show = (it: Item, get: boolean) => { setMsg(""); setOpen({ key: it.key, get }) }
   return (
     <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files, plus site guides and plugins. You choose which folders an app may use, and anything that changes a file asks you first."
-      actions={<div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search apps, guides and plugins" className="h-8 w-48 pl-8 text-xs" /></div>}>
+      actions={<div className="flex items-center gap-2"><CloudPill {...cloud} /><div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search apps, guides and plugins" className="h-8 w-48 pl-8 text-xs" /></div></div>}>
       {msg && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{msg}</p>}
+      <CloudOfflineNote {...cloud} />
 
       {installed.length > 0 && (
         <Section title="Installed">

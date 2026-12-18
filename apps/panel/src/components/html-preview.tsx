@@ -47,49 +47,38 @@ function saveBlob(blob: Blob, name: string) {
 }
 const save = (text: string, name: string, type: string) => saveBlob(new Blob([text], { type: `${type};charset=utf-8` }), name)
 
-/** Print the page as it looks, so the system's print dialog can save it as a PDF. Its own scripts are left out; it stays in a sandbox. */
-function printPage(html: string) {
-  const clean = new DOMParser().parseFromString(html, "text/html")
-  clean.querySelectorAll("script, iframe, object, embed").forEach((n) => n.remove())
-  const doc = `<!doctype html>${clean.documentElement.outerHTML.replace(/<\/body>/i, "")}<script>addEventListener("load",()=>setTimeout(()=>print(),150))<\/script></body>`
-  const f = document.createElement("iframe")
-  f.setAttribute("sandbox", "allow-modals allow-scripts")
-  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden"
-  f.srcdoc = doc
-  document.body.appendChild(f)
-  setTimeout(() => f.remove(), 120000)
-}
-
 type Option = { ext: string; label: string; note?: string; run: () => Promise<string | void> | string | void }
 
 /** "Download as": the code as a file of its own type; a web page or Markdown also as Word or PDF; anything as plain text. */
 export function DownloadAs({ code, lang, className }: { code: string; lang: string; className?: string }) {
   const [busy, setBusy] = useState("")
   const [err, setErr] = useState("")
+  const [info, setInfo] = useState("") // said when a conversion could keep only the text
   const own = EXT[lang] ?? (looksLikePage(code) ? EXT.html : undefined)
   const html = own?.[0] === "html", mdown = own?.[0] === "md"
   const base = html ? (/<title>([^<]{1,60})<\/title>/i.exec(code)?.[1].trim().replace(/[^\w.\- ]+/g, "").replace(/\s+/g, "-").toLowerCase() || "page") : mdown ? "document" : "code"
   // Word and PDF are made by the core from the page's content (headings, text, lists, tables), so they can be edited.
   const convert = (to: "docx" | "pdf") => async () => {
-    const r = await core.rpc("files:convertText", [`${base}.${html ? "html" : "md"}`, code, to], true) as { ok: boolean; error?: string; filename?: string; data?: string }
+    const r = await core.rpc("files:convertText", [`${base}.${html ? "html" : "md"}`, code, to], true) as { ok: boolean; error?: string; filename?: string; data?: string; kept?: string }
     if (!r.ok || !r.data) return r.error || "Could not convert it."
+    setInfo(/^Only the text/.test(r.kept || "") ? r.kept || "" : "")
     saveBlob(new Blob([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], { type: to === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), r.filename || `${base}.${to}`)
   }
   const opts: Option[] = []
   if (own) opts.push({ ext: own[0], label: own[1], run: () => save(code, `${base}.${own[0]}`, html ? "text/html" : own[0] === "svg" ? "image/svg+xml" : own[0] === "json" ? "application/json" : "text/plain") })
   if (html || mdown) {
-    opts.push({ ext: "docx", label: "Word document", note: "the text, headings, lists and tables, ready to edit", run: convert("docx") })
-    opts.push({ ext: "pdf", label: "PDF", note: "the text, headings, lists and tables", run: convert("pdf") })
+    opts.push({ ext: "pdf", label: "PDF", note: html ? "exactly as the page looks" : "laid out with headings, lists and tables", run: convert("pdf") })
+    opts.push({ ext: "docx", label: "Word document", note: html ? "with its colours, fonts and tables, ready to edit" : "ready to edit", run: convert("docx") })
   }
-  if (html) opts.push({ ext: "pdf", label: "PDF, as it looks", note: "opens Print: choose Save as PDF", run: () => printPage(code) })
   if (own?.[0] === "svg") opts.push({ ext: "html", label: "Web page", run: () => save(`<!doctype html>\n<meta charset="utf-8">\n${code}\n`, `${base}.html`, "text/html") })
   opts.push({ ext: "txt", label: "Plain text", run: () => save(code, `${base}.txt`, "text/plain") })
   const pick = async (o: Option) => {
-    setErr(""); setBusy(o.label)
+    setErr(""); setInfo(""); setBusy(o.label)
     try { const e = await o.run(); if (e) setErr(e) } catch { setErr("Could not make the file.") } finally { setBusy("") }
   }
   return (
     <span className={cn("inline-flex items-center gap-1", className)}>
+      {info && !err && <span role="status" className="max-w-48 truncate text-[11px] text-muted-foreground" title={info}>Text only</span>}
       {err && <span role="alert" className="max-w-48 truncate text-[11px] text-destructive" title={err}>{err}</span>}
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" aria-label="Download as" title="Download as a file" disabled={!!busy} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-60" />}>

@@ -88,3 +88,20 @@ test("a download that does not match the list's fingerprint is not added", async
   assert.ok(!mcp.list().some((s) => s.id === "evil"))
   await assert.rejects(catalog.list("theme"), /no such kind/)
 })
+
+test("the Sqiril site status: live when its apps list answers, offline with what that affects when it does not", async () => {
+  const http = await import("node:http")
+  const srv = http.createServer((q, r) => (q.url === "/apps-index.json" ? r.writeHead(200, { "content-type": "application/json" }).end('{"apps":[]}') : r.writeHead(404).end()))
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok))
+  const keep = process.env.SQIRIL_CLOUD_API
+  try {
+    const cloud = await import("../packages/core/lib/sites/cloud.js")
+    process.env.SQIRIL_CLOUD_API = `http://127.0.0.1:${srv.address().port}`
+    const up = await cloud.status({ fresh: true })
+    assert.equal(up.live, true); assert.deepEqual(up.affects, [])
+    srv.close()
+    const down = await cloud.status({ fresh: true })
+    assert.equal(down.live, false); assert.match(down.error, /could not be reached/)
+    assert.match(down.affects.join(" "), /Apps page cannot show/); assert.match(down.affects.join(" "), /keeps working/)
+  } finally { if (keep === undefined) delete process.env.SQIRIL_CLOUD_API; else process.env.SQIRIL_CLOUD_API = keep; srv.close() }
+})

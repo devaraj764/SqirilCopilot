@@ -66,7 +66,8 @@ const decode = (b: Uint8Array) => new TextDecoder("utf-8").decode(b)
 const blobOf = (f: ViewFile, type?: string) => new Blob([(f.bytes ?? new TextEncoder().encode(f.text ?? "")) as BlobPart], { type: type || f.mime || "application/octet-stream" })
 export type ConvertTo = "docx" | "pdf" | "md" | "txt" | "html"
 const CONVERT_TO: [ConvertTo, string][] = [["docx", "Word document"], ["pdf", "PDF"], ["md", "Markdown"], ["txt", "Plain text"], ["html", "Web page"]]
-const CONVERTIBLE = /\.(docx|md|markdown|txt|html?)$/i // what the core can read and turn into the formats above
+const CONVERTIBLE = /\.(docx|md|markdown|txt|html?|doc|odt|rtf|xlsx|xlsm|xls|ods|pptx|ppt|odp)$/i // what the core can turn into the formats above (Office files need LibreOffice)
+const SHEETS_SLIDES = /\.(xlsx|xlsm|xls|ods|pptx|ppt|odp)$/i // these become a PDF or a web page only
 function download(f: ViewFile) {
   const url = URL.createObjectURL(blobOf(f)); const a = document.createElement("a")
   a.href = url; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000)
@@ -411,7 +412,7 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
           <DropdownMenu>
             <Tip label="Make an editable copy in another format. The original stays as it is."><DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={converting} />}><FileOutput />{converting ? "Converting…" : "Convert"}</DropdownMenuTrigger></Tip>
             <DropdownMenuContent>
-              {CONVERT_TO.filter(([ext]) => !new RegExp(`\\.${ext === "md" ? "(md|markdown)" : ext}$`, "i").test(file.name)).map(([ext, label]) => <DropdownMenuItem key={ext} onClick={() => void convertTo(ext)}>{label}<span className="ml-auto pl-4 text-xs text-muted-foreground">.{ext}</span></DropdownMenuItem>)}
+              {CONVERT_TO.filter(([ext]) => !SHEETS_SLIDES.test(file.name) || ext === "pdf" || ext === "html").filter(([ext]) => !new RegExp(`\\.${ext === "md" ? "(md|markdown)" : ext}$`, "i").test(file.name)).map(([ext, label]) => <DropdownMenuItem key={ext} onClick={() => void convertTo(ext)}>{label}<span className="ml-auto pl-4 text-xs text-muted-foreground">.{ext}</span></DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
