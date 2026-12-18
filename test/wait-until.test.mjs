@@ -101,3 +101,13 @@ test("command_status asks too, and a question card closed by the wait says so in
   assert.match(skip, /chose to skip waiting for job/); assert.match(skip, /status="running/)
   await runTool("command_status", { job: n2, stop: true }, ctx)
 })
+
+test("a script that only polls (a loop of wait and reads, no actions) is refused with advice to use wait", async () => {
+  const { pollingLoop } = await import("../packages/core/lib/agent/script-tool.js")
+  // the loop from the report: read progress elements 14 times, waiting in between
+  assert.match(pollingLoop("const out=[];let last='';for(let i=0;i<14;i++){const r=await tools.read_elements({selector:'[class*=progress]'});await tools.wait({ms:2000});out.push(r)} return out"), /Use the wait tool instead/)
+  assert.match(pollingLoop("while (true) { const s = await tools.snapshot(); if (s.includes('Risultato')) break; await tools.wait({ms:1000}) }"), /polling/)
+  // a real repeated task with actions is fine, and so is a script without a loop
+  assert.equal(pollingLoop("for (const u of urls) { await tools.navigate({url:u}); out.push(await tools.read_elements({selector:'h1'})) }"), "")
+  assert.equal(pollingLoop("return await tools.read_elements({selector:'h1'})"), "")
+})

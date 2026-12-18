@@ -15,6 +15,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const show = (v) => { try { return typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); } catch { return String(v); } };
 
 /** Run `code` (the body of an async function; use await and return) and report what it logged and returned. Never throws. */
+/**
+ * A script that only waits and looks, over and over (a for/while loop of wait, snapshot or read_elements with no action), is polling for
+ * a result. It cannot tell when the result has arrived unless it guesses the page right, and it runs out its count or its time either
+ * way. The wait tool does this properly, so such a script is refused with that advice. '' when the script is fine.
+ */
+export function pollingLoop(code) {
+  const c = String(code || '');
+  const loop = /\b(for|while)\s*\(|\bdo\s*\{/.test(c);
+  const looks = /tools\.(wait|snapshot|read_elements|read_network)\s*\(/.test(c);
+  const acts = /tools\.(navigate|click|type|press_key|select_option|fill_form|back|scroll)\s*\(/.test(c);
+  return loop && looks && !acts ? 'Not run: this script only waits and reads in a loop, which is polling for a result. Use the wait tool instead (not in a script): wait with text (what the result says when it is there), gone (a "Generating", "In corso" or "Loading" label), and settled: true for a reply still being written. It returns the moment the result is there, and asks the user on a long wait.' : '';
+}
+
 export async function runScript(code, { callTool, isStopped = () => false, limits = {}, clock = { waited: 0, since: 0 } }) {
   // clock.waited: milliseconds the host spent waiting for the user (an approval card), clock.since: when a wait that is still going on began.
   // That time does not count against the limit.
