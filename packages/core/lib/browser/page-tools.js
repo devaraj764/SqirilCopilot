@@ -882,5 +882,54 @@ export class PageTools {
     const took = Date.now() - t0;
     return `Waited ${took} ms${settled && took < max ? ' (the page had finished loading and stopped changing, so it did not wait the full time)' : ''}`;
   }
+
+  /**
+   * Wait until something happens on the page, and no longer: `text` appears, `gone` disappears, element `id` appears or goes, or
+   * (`settled`) the page stops changing, for a streamed reply. Checked every half second for up to `timeout_s` (max 600). `shouldStop`
+   * ends it early (the user pressed Stop). Returns what happened, in words.
+   */
+  async waitUntil({ text = '', gone = '', id = null, id_gone = false, settled = false, timeout_s = 900, ask_after_s = 90 } = {}, shouldStop = () => false, checkIn = null) {
+    const max = Math.max(1, Math.min(Number(timeout_s) || 900, 3600)) * 1000, t0 = Date.now();
+    const low = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const want = low(text), lose = low(gone);
+    if (!want && !lose && id == null && !settled) throw new Error('Say what to wait for: text (appears), gone (disappears), id (an element), or settled: true (the page stops changing).');
+    const probe = `(() => { const t = document.body ? document.body.innerText.toLowerCase().replace(/\\s+/g, ' ') : '';
+      const el = ${id == null ? 'null' : `document.querySelector('[data-sqiril-id="${Number(id)}"]')`};
+      const shown = !!(el && el.isConnected && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+      return { has: ${JSON.stringify(want)} ? t.includes(${JSON.stringify(want)}) : null, lost: ${JSON.stringify(lose)} ? !t.includes(${JSON.stringify(lose)}) : null, shown, size: t.length, sig: t.length + ':' + t.slice(-400) }; })()`;
+    let lastSig = '', stableSince = Date.now(), met = '', checks = 0;
+    // After 90 s, and every 5 minutes after "Keep waiting", the user is asked whether it is done; the question closes if the wait ends first.
+    const what = [want && `"${text}" to show`, lose && `"${gone}" to go away`, id != null && `element ${id} to ${id_gone ? 'go away' : 'show'}`, settled && 'the page to stop changing'].filter(Boolean).join(' and ');
+    let asking = null, said = '', nextAsk = max >= 600_000 || ask_after_s < 90 ? Math.max(1, Number(ask_after_s) || 90) * 1000 : Infinity, quiet = false;
+    try {
+    while (Date.now() - t0 < max) {
+      if (shouldStop()) return `Stopped waiting after ${Math.round((Date.now() - t0) / 1000)} s: the user pressed Stop.`;
+      const el = Date.now() - t0;
+      if (checkIn && !asking && !quiet && el >= nextAsk) { asking = checkIn(what, el / 1000); asking.answer.then((a) => { said = a; }); }
+      if (said) {
+        if (said === 'wait') { asking = null; said = ''; nextAsk = el + 300_000; }
+        else if (said === 'none' || said === 'closed') { asking = null; said = ''; quiet = true; }
+        else { const a = said; asking = null; return checkIn.result(a, what, el / 1000); }
+      }
+      let r = null;
+      try { r = await withTimeout(this.wc.executeJavaScript(probe), 4000); } catch { /* the page is navigating: try again */ }
+      checks++;
+      if (r) {
+        if (r.sig !== lastSig) { lastSig = r.sig; stableSince = Date.now(); }
+        const ok = (!want || r.has) && (!lose || r.lost) && (id == null || r.shown !== !!id_gone);
+        // settled alone: quiet for 3 s; with a condition: the condition, then quiet for 2 s (a reply that is still being written)
+        const quiet = Date.now() - stableSince >= (want || lose || id != null ? 2000 : 3000);
+        if (ok && (!settled || quiet)) {
+          met = [want && `"${text}" appeared`, lose && `"${gone}" is gone`, id != null && `element ${id} ${id_gone ? 'is gone' : 'is shown'}`, settled && 'the page stopped changing'].filter(Boolean).join(', ');
+          break;
+        }
+      }
+      await sleep(500);
+    }
+    } finally { asking?.close(); }
+    const secs = Math.round((Date.now() - t0) / 1000);
+    return met ? `Done waiting after ${secs} s: ${met}.` : `Waited the full ${secs} s and it did not happen (${[want && `"${text}" has not appeared`, lose && `"${gone}" is still there`, id != null && `element ${id} ${id_gone ? 'is still shown' : 'is not shown'}`, settled && 'the page kept changing'].filter(Boolean).join(', ')}). Look at the page below and decide: wait again, or tell the user.`;
+  }
+
 }
 

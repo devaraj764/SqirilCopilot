@@ -48,6 +48,8 @@ export async function ask(send, action, opts = {}) {
     const finish = (allow, why, value = allow) => { clearTimeout(entry.timer); pending.delete(id); send({ kind: 'approval-done', text: JSON.stringify({ id, decision: why }) }); resolve(value); };
     const entry = { finish, key, command, perm: perm?.scope ? perm : null, timer: setTimeout(() => finish(false, 'expired'), TIMEOUT_MS) };
     pending.set(id, entry);
+    // A question that stops mattering (a wait that ended on its own) is closed with a note instead of being left open in the chat.
+    if (opts.signal) { if (opts.signal.aborted) return finish(false, opts.closedText || 'No longer needed', null); opts.signal.addEventListener('abort', () => pending.has(id) && finish(false, opts.closedText || 'No longer needed', null), { once: true }); }
     if (opts.question) { entry.question = true; entry.secret = !!opts.secret; send({ kind: 'approval', text: JSON.stringify({ id, action, question: true, secret: !!opts.secret, multiple: !!opts.multiple, options: (opts.options || []).slice(0, 6).map((o) => String(o).slice(0, 120)), command: '', key: '', risky: false, canRemember: false, canAll: false }) }); return; }
     send({ kind: 'approval', text: JSON.stringify({ id, action, command, key, risky, canRemember: !!key && !risky, canAll: !risky, perm: entry.perm ? { ...entry.perm, label: permissions.KINDS[perm.kind].label } : undefined, preview: opts.preview ? String(opts.preview).slice(0, 3000) : '' }) });
   });
