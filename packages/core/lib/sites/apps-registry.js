@@ -19,6 +19,13 @@ import { iconFromDataUrl } from './apps-icon.js';
 export const DEFAULT_CLOUD_API = 'https://sqiril-copilot-site.akshara-sms.workers.dev';
 export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000, cacheMs: 10 * 60 * 1000 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
+/** The kinds of item the Sqiril site lists: each has its own list (<plural>-index.json) and a file its zip must hold at the top. */
+export const KINDS = {
+  app: { plural: 'apps', label: 'app', idRe: ID_RE, top: 'app.json' },
+  guide: { plural: 'guides', label: 'site guide', idRe: /^[a-z0-9][a-z0-9.-]{0,63}$/, top: 'site.json' },
+  plugin: { plural: 'plugins', label: 'plugin', idRe: ID_RE, top: 'plugin.json' },
+};
+const kindOf = (k) => { const x = KINDS[k || 'app']; if (!x) throw new Error('There is no such kind of item.'); return x; };
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
@@ -32,8 +39,8 @@ export function cloudApi() {
   return u.toString();
 }
 
-/** The address of the apps list on the Sqiril site. */
-export function indexUrl() { return new URL('apps-index.json', cloudApi()).toString(); }
+/** The address of a list on the Sqiril site: apps-index.json, guides-index.json or plugins-index.json. */
+export function indexUrl(kind = 'app') { return new URL(`${kindOf(kind).plural}-index.json`, cloudApi()).toString(); }
 
 /** The bytes at a web address, up to `max`; throws a plain sentence on a failure or a larger file. */
 async function getBytes(url, max, what) {
@@ -50,12 +57,12 @@ async function getBytes(url, max, what) {
 }
 
 /** The list's entries, cleaned: anything malformed is left out. A returned `url` always lies on the same site as the list. */
-export function cleanIndex(raw, base) {
-  const out = [], seen = new Set();
-  for (const e of (Array.isArray(raw?.apps) ? raw.apps : []).slice(0, LIMITS.apps)) {
+export function cleanIndex(raw, base, kind = 'app') {
+  const K = kindOf(kind), out = [], seen = new Set();
+  for (const e of (Array.isArray(raw?.[K.plural]) ? raw[K.plural] : []).slice(0, LIMITS.apps)) {
     try {
       const id = String(e?.id ?? ''), version = String(e?.version ?? '');
-      if (!ID_RE.test(id) || !VERSION_RE.test(version) || seen.has(id)) continue;
+      if (!K.idRe.test(id) || !VERSION_RE.test(version) || seen.has(id)) continue;
       const sha256 = String(e?.sha256 ?? '').toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(sha256)) continue;
       const url = new URL(String(e?.url ?? ''), base);
@@ -71,24 +78,26 @@ export function cleanIndex(raw, base) {
   return out;
 }
 
-let cache = { at: 0, url: '', apps: [] };
-/** Every app on the list. Cached for ten minutes; `fresh` asks again. */
-export async function list({ fresh = false } = {}) {
-  const url = indexUrl();
-  if (!fresh && cache.url === url && Date.now() - cache.at < LIMITS.cacheMs) return cache.apps;
-  const buf = await getBytes(url, LIMITS.index, 'the apps list');
-  let json; try { json = JSON.parse(buf.toString('utf8')); } catch { throw new Error('The apps list is not readable.'); }
-  cache = { at: Date.now(), url, apps: cleanIndex(json, url) };
-  return cache.apps;
+const cache = {};
+/** Every item of one kind (apps by default) on its list. Cached for ten minutes; `fresh` asks again. */
+export async function list({ fresh = false, kind = 'app' } = {}) {
+  const K = kindOf(kind), url = indexUrl(kind), c = cache[kind];
+  if (!fresh && c?.url === url && Date.now() - c.at < LIMITS.cacheMs) return c.items;
+  const what = `the ${K.plural === 'apps' ? 'apps' : K.label + 's'} list`;
+  const buf = await getBytes(url, LIMITS.index, what);
+  let json; try { json = JSON.parse(buf.toString('utf8')); } catch { throw new Error(`The ${what.slice(4)} is not readable.`); }
+  cache[kind] = { at: Date.now(), url, items: cleanIndex(json, url, kind) };
+  return cache[kind].items;
 }
 
 /** A name inside a zip that is safe to write: plain, relative, no "..", no backslash, no hidden control characters. */
 const safeName = (n) => n.length > 0 && n.length <= 200 && !n.endsWith('/') && !/[\\\0-\x1f]/.test(n) && !n.startsWith('/') && !/^[A-Za-z]:/.test(n) && !n.split('/').some((p) => p === '' || p === '.' || p === '..');
 
-/** Download one app into a new folder in the temp area. Returns { dir, entry, cleanup }. Throws a plain sentence if any check fails. */
-export async function download(id) {
-  const entry = (await list()).find((a) => a.id === id);
-  if (!entry) throw new Error('That app is not on the apps list.');
+/** Download one item (an app by default) into a new folder in the temp area. Returns { dir, entry, cleanup }. Throws a plain sentence if any check fails. */
+export async function download(id, { kind = 'app' } = {}) {
+  const K = kindOf(kind);
+  const entry = (await list({ kind })).find((a) => a.id === id);
+  if (!entry) throw new Error(`That ${K.label} is not on the ${K.label}s list.`);
   const zip = await getBytes(entry.url, LIMITS.zip, `${entry.name} ${entry.version}`);
   const sha = crypto.createHash('sha256').update(zip).digest('hex');
   if (sha !== entry.sha256) throw new Error(`${entry.name} did not match the fingerprint on the apps list, so it was not installed. Try again later; if it keeps happening the list or the file has been changed.`);
@@ -102,8 +111,8 @@ export async function download(id) {
     total += files[n].length;
   }
   if (total > LIMITS.unpacked) throw new Error(`${entry.name} is larger than ${LIMITS.unpacked / 1024 / 1024} MB once unpacked.`);
-  if (!files['app.json']) throw new Error(`${entry.name} has no app.json at the top of the zip.`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-app-'));
+  if (!files[K.top]) throw new Error(`${entry.name} has no ${K.top} at the top of the zip.`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), kind === 'app' ? 'sqiril-app-' : 'sqiril-item-'));
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
   try {
     for (const n of names) { const f = path.join(dir, ...n.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, files[n]); }

@@ -1,6 +1,7 @@
 import { ArrowLeft, FolderPlus, LayoutGrid, Search, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
+import { CatalogSection } from "@/components/catalog-section"
 import { FolderChooser } from "@/components/folder-chooser"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
@@ -253,8 +254,8 @@ export function AppsPage() {
   const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)
   const show = (it: Item, get: boolean) => { setMsg(""); setOpen({ key: it.key, get }) }
   return (
-    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files. You choose which folders an app may use, and anything that changes a file asks you first."
-      actions={<div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search apps" aria-label="Search apps" className="h-8 w-48 pl-8 text-xs" /></div>}>
+    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files, plus site guides and plugins. You choose which folders an app may use, and anything that changes a file asks you first."
+      actions={<div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search apps, guides and plugins" className="h-8 w-48 pl-8 text-xs" /></div>}>
       {msg && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{msg}</p>}
 
       {installed.length > 0 && (
@@ -271,6 +272,9 @@ export function AppsPage() {
         {listed !== null && !listErr && !shownAvailable.length && <p className="text-xs text-muted-foreground">{q.trim() ? "No app on the list matches." : "You have every app on the list."}</p>}
         <p className="text-[11px] text-muted-foreground">Each app is built in its own public repository. Sqiril downloads it, checks it against its fingerprint, and shows you what it can do before anything is installed. <button type="button" className="underline" onClick={() => void loadList(true)}>Refresh the list</button></p>
       </Section>
+
+      <CatalogSection kind="guide" q={q} grid={GRID} say={setMsg} />
+      <CatalogSection kind="plugin" q={q} grid={GRID} say={setMsg} />
 
       <FromFolder open={(folder) => { setMsg(""); setOpen({ key: `folder:${folder}`, get: true, folder: { key: `folder:${folder}`, id: "", name: folder.split(/[\\/]/).filter(Boolean).pop() || "App", version: "", description: "An app from a folder on this computer.", about: "", author: "", homepage: "", license: "", icon: "", src: { folder } } }) }} />
     </PageShell>

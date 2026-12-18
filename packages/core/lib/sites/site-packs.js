@@ -318,6 +318,22 @@ export function importProject(dir, { quiet = false } = {}) {
   return { dir: out, name: l.pack.name, operations: parseGuide(l.pack.guide || '').operations.length };
 }
 
+/**
+ * Add a site guide downloaded from the Sqiril site (a folder with site.json and GUIDE.md) to this profile's knowledge of `host`. Its
+ * patterns must all be for that site, so a guide listed for one site cannot add itself to another. Returns { dir, name, operations }.
+ */
+export function importGuide(dir, host) {
+  const want = hostKey(String(host || ''));
+  const l = loadFolder(path.resolve(String(dir || '')));
+  const bad = l.errors.filter((e) => !e.startsWith('[SP01]'));
+  if (bad.length) throw new Error(bad.join(' '));
+  const hosts = [...new Set(l.pack.matches.map(hostOfGlob))];
+  if (!want || hosts.some((h) => h !== want)) throw new Error(`This guide is listed for ${host}, but its patterns are for ${hosts.filter(Boolean).join(', ') || 'every site'}, so it was not added.`);
+  const out = absorb({ ...l.pack, id: want }, dir, { overwrite: true, source: 'catalog' });
+  changed?.();
+  return { dir: out, name: l.pack.name, operations: parseGuide(l.pack.guide || '').operations.length };
+}
+
 /** The newest change time of a project's .sqiril folder (site.json, GUIDE.md, tests), or 0 when it is gone. */
 function projectChanged(root) {
   const d = path.join(root, '.sqiril');
