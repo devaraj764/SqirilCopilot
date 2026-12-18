@@ -229,6 +229,13 @@ const methods = {
     await allow(t.id);
     return { tabId: t.id, url: t.url, title: t.title };
   },
+  // A tab already open on the site the Copilot was asked to go to: it works there instead of opening the site again. Web pages only.
+  async "tabs.adopt"({ tabId }) {
+    const t = await chrome.tabs.get(tabId);
+    if (!/^https?:\/\//i.test(t.url || "")) throw new Error("only a web page can be used");
+    await allow(tabId);
+    return { tabId, url: t.url, title: t.title };
+  },
   async "tabs.open"({ url }) {
     // Open blank, attach the debugger, then go to the address, so the first load is logged too.
     const tab = await chrome.tabs.create({ url: "about:blank", active: false });

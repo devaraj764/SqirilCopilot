@@ -469,31 +469,32 @@ export class PageTools {
     this.note(`go to ${this.hostOf(url)}`, url);
     if (this.learnOn && this.learnOk) this.learn.push({ do: 'goto', url: bareUrl(url) });
     this.record({ do: 'goto', url });
-    if (this.browser.isBlank?.() || this.browser.isInternal?.()) { await this.browser.newTab(url); return `Navigated to ${url}`; } // from the blank new tab or a Sqiril page (onboarding, settings): open the address in a real tab
-    // Where the site goes, in order: 1) the tab the user is on, if it is already on this site; 2) a tab that already has the site open;
-    // 3) a new tab. The user's page in another site is never replaced, so nothing they were doing is lost.
+    // Where the site goes, in order: 1) the tab the Copilot is on, if it is already on this site; 2) one of its tabs that has the site open;
+    // 3) a tab the person already has open on the site; 4) a new tab. A page on another site is never replaced, so nothing is lost.
     if (forceNewTab) { await this.browser.newTab(url); return `Opened ${url} in a new tab, as asked`; } // the user said to use a new tab
     const host = this.hostOf(url).replace(/^www\./, '');
     const same = (u) => { try { return new URL(u).hostname.replace(/^www\./, '') === host; } catch { return false; } };
+    const atRoot = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
     try { await this.browser.sync?.(); } catch { /* the tab list may be a little stale */ }
-    const tabs = this.browser.listTabs?.() || [];
-    if (tabs.length && !same(this.wc.getURL())) {
-      const at = tabs.findIndex((t) => same(t.url));
-      if (at >= 0 && (await this.browser.switchTab(at))) {
-        const t = tabs[at];
-        const atRoot = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
-        const reload = !atRoot && t.url.split('#')[0] !== url.split('#')[0];
+    const nowhere = this.browser.isBlank?.() || this.browser.isInternal?.(); // no tab yet, or a Sqiril page (onboarding, settings) that is never navigated
+    if (nowhere || !same(this.wc.getURL())) {
+      const tabs = this.browser.listTabs?.() || [];
+      let at = tabs.findIndex((t) => same(t.url)), mine = true;
+      if (at >= 0 && !(await this.browser.switchTab(at))) at = -1;
+      if (at < 0 && this.browser.adoptOpen) { at = await this.browser.adoptOpen(same); mine = false; }
+      if (at >= 0) {
+        const t = (this.browser.listTabs?.() || [])[at] || tabs[at];
+        const reload = !atRoot && String(t?.url || '').split('#')[0] !== url.split('#')[0];
         if (reload) await this.wc.loadURL(url).catch(() => {}); // a specific page was asked for; a plain "open the site" keeps the page as it is
         // Nothing was loaded when the page is kept, so there is nothing to wait for: a live page (X, a feed) never goes quiet and used to cost the full wait for no reason.
-        return `${host} was already open in tab ${at}; switched to it${atRoot ? '' : ` and opened ${url}`} (${await this.untilReady(reload ? 10000 : KEPT_PAGE_WAIT)})`;
+        return `${host} was already open in ${mine ? `tab ${at}` : `one of your tabs (now tab ${at})`}; switched to it${reload ? ` and opened ${url}` : ''} (${await this.untilReady(reload ? 10000 : KEPT_PAGE_WAIT)})`;
       }
       await this.browser.newTab(url);
-      return `Opened ${url} in a new tab (${host} was not open yet); your other tabs are untouched`;
+      return nowhere ? `Navigated to ${url}` : `Opened ${url} in a new tab (${host} was not open yet); your other tabs are untouched`;
     }
     // The active tab is already on this site. A plain "open the site" keeps the page as it is: reloading a web app such as WhatsApp costs 2-6 s
     // for nothing, and drops what the user had open. A specific page is still loaded.
-    const rootOnly = (() => { try { const u = new URL(url); return (u.pathname === '/' || u.pathname === '') && !u.search; } catch { return false; } })();
-    if (same(this.wc.getURL()) && rootOnly) return `${host} is already open in this tab; kept the page as it is, no reload (${await this.untilReady(KEPT_PAGE_WAIT)})`;
+    if (atRoot) return `${host} is already open in this tab; kept the page as it is, no reload (${await this.untilReady(KEPT_PAGE_WAIT)})`;
     await this.wc.loadURL(url).catch(() => {}); // did-fail-load is reported via snapshot state
     return `Navigated to ${url} (${await this.untilReady()})`;
   }

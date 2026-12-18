@@ -175,6 +175,7 @@ export class ChromeBrowser {
   constructor(ext) {
     this.ext = ext;
     this.tabs = []; // allowed tabs: { id, title, url }
+    this.others = []; // every other web tab in Chrome: { id, title, url, active }, to find a site that is already open
     this.current = null; // tab id
     this.wcs = new Map();
   }
@@ -193,11 +194,25 @@ export class ChromeBrowser {
   async sync() {
     const all = await this.ext.call('tabs.list');
     this.tabs = all.filter((t) => t.allowed);
+    this.others = all.filter((t) => !t.allowed && /^https?:\/\//i.test(t.url || ''));
     if (this.current != null && !this.tabs.some((t) => t.id === this.current)) this.current = this.tabs[0]?.id ?? null;
     if (this.current == null && this.tabs.length) this.current = (this.tabs.find((t) => t.active) || this.tabs[0]).id;
     if (this.current != null) await this.wc().refresh().catch(() => {});
   }
   listTabs() { return this.tabs.map((t) => ({ title: t.title, url: t.url, active: t.id === this.current })); }
+  /**
+   * Use a tab the person already has open (not yet the Copilot's) whose address passes `match`: the one they look at first, else the
+   * most recent. It joins the Copilot's tabs and becomes the current one. Returns its index in listTabs(), or -1 when none matches.
+   */
+  async adoptOpen(match) {
+    const t = [...this.others].sort((a, b) => Number(!!b.active) - Number(!!a.active)).find((x) => match(x.url));
+    if (!t) return -1;
+    try { await this.ext.call('tabs.adopt', { tabId: t.id }); } catch { return -1; } // an older extension, or the tab just closed
+    await this.sync();
+    const at = this.tabs.findIndex((x) => x.id === t.id);
+    if (at >= 0 && (await this.switchTab(at))) return at;
+    return -1;
+  }
   async newTab(url) {
     const r = await this.ext.call('tabs.open', { url: url || 'about:blank' });
     this.current = r.tabId;
