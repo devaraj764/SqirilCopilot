@@ -215,3 +215,35 @@ test('the file tools read a saved file back, so the Copilot can see what really 
   assert.match(edited, /Read back from the saved file/);
   assert.match(edited, /Built quick things/);
 });
+
+test('write_file with replaces rewrites a file the Copilot made in place, with no -v2 copy; a new file is still new', async () => {
+  const { runFileTool, resetFiles } = await import('../packages/core/lib/agent/file-tools.js');
+  resetFiles();
+  const cards = [], ask = { n: 0 };
+  const ctx = { confirm: async () => { ask.n++; return 'Edit the original'; }, emit: (k, t) => { if (k === 'file') cards.push(JSON.parse(t)); } };
+  const first = await runFileTool('write_file', { filename: 'trip-plan.html', content: '<h1>Plan</h1>' }, ctx);
+  assert.match(first, /replaces = /);
+  const p = cards[0].path, before = fs.readdirSync(path.dirname(p)).length;
+  const r = await runFileTool('write_file', { filename: 'trip-plan-v2.html', content: '<h1>Plan, day 2 added</h1>', replaces: p }, ctx);
+  assert.match(r, /Rewrote "trip-plan\.html" in place/);
+  assert.equal(fs.readFileSync(p, 'utf8'), '<h1>Plan, day 2 added</h1>');
+  assert.equal(fs.readdirSync(path.dirname(p)).length, before, 'no new file next to it');
+  assert.equal(cards[1].path, p); assert.equal(ask.n, 0, 'its own file: no question');
+  await assert.rejects(runFileTool('write_file', { filename: 'trip-plan.docx', content: '# x', replaces: p }, ctx), /\.html file/);
+});
+
+test('write_file with replaces on a file the user added asks once, and with "copy" keeps updating the same copy', async () => {
+  const { runFileTool, resetFiles } = await import('../packages/core/lib/agent/file-tools.js');
+  const myfiles = await import('../packages/core/lib/brain/myfiles.js');
+  resetFiles();
+  const src = path.join(dataDir, 'notes.md'); fs.writeFileSync(src, '# Notes');
+  const mine = myfiles.add(src);
+  const p = myfiles.find(mine.id).path;
+  const cards = [], ask = { n: 0 };
+  const ctx = { confirm: async () => { ask.n++; return 'Make a new copy'; }, emit: (k, t) => { if (k === 'file') cards.push(JSON.parse(t)); } };
+  await runFileTool('write_file', { filename: 'notes.md', content: '# Notes 2', replaces: p }, ctx);
+  await runFileTool('write_file', { filename: 'notes.md', content: '# Notes 3', replaces: p }, ctx);
+  assert.equal(ask.n, 1); assert.equal(fs.readFileSync(p, 'utf8'), '# Notes', 'the original is unchanged');
+  assert.equal(cards[0].path, cards[1].path, 'the second change updated the first copy');
+  assert.equal(fs.readFileSync(cards[1].path, 'utf8'), '# Notes 3');
+});

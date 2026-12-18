@@ -88,3 +88,14 @@ test("a failure while setting up closes the tool server and removes the run's fo
   await assert.rejects(runCli({ provider: "nope", model: "", goal: "x", history: [], page, emit: () => {}, confirm: async () => true, signal: new AbortController().signal, noMemory: true }), /Unknown provider/)
   assert.deepEqual(mine().filter((n) => !before.has(n)), [], "no run folder left behind")
 })
+
+test("history keeps every file a turn names, even in old turns cut to their gist, and gives the newest turns more room", () => {
+  const long = "word ".repeat(1200)
+  const h = [{ role: "user", text: "make a trip plan page" }, { role: "assistant", text: `Here it is. ${long}\n[The Copilot made: plan.html at /data/made-files/1-plan.html]` }]
+  for (let i = 0; i < 8; i++) h.push({ role: "user", text: `question ${i} ${long}` }, { role: "assistant", text: `answer ${i}` })
+  h.push({ role: "user", text: `latest ${long}` })
+  const c = cleanHistory(h)
+  assert.match(c[1].text, /\[The Copilot made: plan\.html at \/data\/made-files\/1-plan\.html\]$/)
+  assert.ok(c[1].text.length < 600, "an old turn is still short")
+  assert.ok(c[c.length - 1].text.length > 4000, "the newest turn keeps most of its text")
+})

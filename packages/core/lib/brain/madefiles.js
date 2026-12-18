@@ -30,14 +30,19 @@ export function make({ filename, content, buffer }) {
   const name = cleanName(filename);
   if (buffer) { if (!/\.pdf$/i.test(name ?? '')) throw new Error('Only a PDF can be saved from bytes.'); return save(name, Buffer.from(buffer)); }
   if (!name) throw new Error('Give a file name with its extension, for example report.docx or list.csv.');
+  return save(name, bytesFor(name, content));
+}
+
+/** The bytes of a file made from text: .docx built from markdown, .xlsx from CSV, any text type as it is. Throws a sentence otherwise. */
+export function bytesFor(name, content) {
   const text = String(content ?? '');
   if (!text.trim()) throw new Error('The content is empty.');
   if (text.length > MAX_TEXT) throw new Error('The content is too long (5 MB at most).');
-  if (/\.docx$/i.test(name)) return save(name, office.makeDocx(text));
-  if (/\.xlsx$/i.test(name)) return save(name, office.makeXlsx(text));
+  if (/\.docx$/i.test(name)) return office.makeDocx(text);
+  if (/\.xlsx$/i.test(name)) return office.makeXlsx(text);
   if (/\.(pptx|pdf|doc|xls|ppt)$/i.test(name)) throw new Error(`A ${name.split('.').pop()} file cannot be made from text here. Make a .docx (Word) or .md file instead, and tell the user the format is different.`);
   if (!TEXT.test(name)) throw new Error('Use a text file type (.txt, .md, .csv, .json, .html...) or .docx / .xlsx.');
-  return save(name, Buffer.from(text, 'utf8'));
+  return Buffer.from(text, 'utf8');
 }
 
 /**
@@ -110,6 +115,9 @@ export function replaceOriginal(madePath, originalPath) {
 // The copy made of each source file, so editing it again changes that copy instead of making another one (kept until Sqiril is closed).
 const copies = new Map();
 /** The copy already made of this file, if it still exists. */
+/** Remember that `made` is the copy of `src` for this task, so later changes update it instead of copying again. */
+export function rememberCopy(src, made) { copies.set(src, made); }
+
 export function copyOf(p) {
   const c = copies.get(p);
   if (c && fs.existsSync(c)) return c;

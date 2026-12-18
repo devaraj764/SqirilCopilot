@@ -8,7 +8,7 @@ import * as converter from '../brain/convert.js';
 import fs from 'node:fs';
 
 export const FILE_TOOLS = [
-  { name: 'write_file', description: "Make a new file for the user from text, saved in Sqiril's own folder and shown in the chat as a card they can open. Use it for anything you write for them: a rewritten resume or report (.docx, from markdown: # headings, - bullets, **bold**), a spreadsheet (.xlsx, from CSV; several sheets with a '--- Sheet: Name ---' line before each), or a text file (.md, .txt, .csv, .json, .html). It never changes an existing file. For a changed copy of an attached document use edit_file instead. PDF and PowerPoint files cannot be made: write a .docx.", input_schema: { type: 'object', properties: { filename: { type: 'string', description: 'With its extension, e.g. resume-updated.docx' }, content: { type: 'string', description: 'The full text of the file' } }, required: ['filename', 'content'] } },
+  { name: 'write_file', description: "Write a whole file from text and show it in the chat as a card: a report or resume (.docx, from markdown: # headings, - bullets, **bold**), a spreadsheet (.xlsx, from CSV; several sheets with a '--- Sheet: Name ---' line before each), or a text file (.md, .txt, .csv, .json, .html). To CHANGE a file that already exists in this chat (one you made earlier, or one the user attached or keeps in My files), pass its path as replaces: the file is rewritten in place with the same name, never as a -v2 copy. Make a separate new file only when the user asks for one. For small text swaps in a document use edit_file. PDF and PowerPoint files cannot be made: write a .docx.", input_schema: { type: 'object', properties: { filename: { type: 'string', description: 'With its extension, e.g. resume-updated.docx. With replaces, the same type as that file.' }, content: { type: 'string', description: 'The full text of the file' }, replaces: { type: 'string', description: 'Full path of the existing file to rewrite (from the conversation or list_my_files). Leave out only for a brand-new file.' } }, required: ['filename', 'content'] } },
   { name: 'edit_file', description: "Change text inside an existing file (an attached or My files document: .docx, .xlsx, .pptx or a text file) and save the result. For a file the user added (attached or in My files) it asks the user ONCE per task whether to edit the original or make a new copy, and does what they chose; a file you made yourself is changed in place. The result is shown in the chat as a card. Give the path of the file (from the message or list_my_files) and changes: a list of { find, replace }, where find is text exactly as it appears in the file (read the file first). It only swaps text: it cannot center, bold or restyle anything (use document_tools for that). Formatting, pictures and formulas stay as they are. A PDF cannot be edited: read it, then write_file a .docx.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file' }, changes: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' } }, required: ['find', 'replace'] } } }, required: ['path', 'changes'] } },
   { name: 'edit_mode', description: "Call this before a script changes a file the user added (an attached or My files document): it asks the user ONCE per task whether to edit the original or make a new copy, then tells you where to write the result. edit_file does this by itself; use edit_mode only with document_tools scripts.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file you will change' } }, required: ['path'] } },
   { name: 'document_tools', description: "Get the tools for real edits of PDF, Word, Excel and PowerPoint files: a private Python with python-docx, openpyxl, python-pptx and PyMuPDF, kept in Sqiril's own folder. Call it when edit_file and write_file are not enough: editing text inside a PDF itself, changes that need formatting, tables, formulas, charts or new slides. If the tools are not set up it ASKS THE USER first (and says plainly what it will download) and sets them up only if they agree; if Python is missing or too old it tells you what the user must install. It returns the Python program to run scripts with (use run_command with it, and write every result into the folder named in <made_files_folder>), and you finish with show_file.", input_schema: { type: 'object', properties: {} } },
@@ -85,9 +85,30 @@ export async function runFileTool(name, i, { confirm, emit }) {
     return `Showed "${f.name}" in the chat as a card the user can open.${checkOf(f)}`;
   }
   case 'write_file': {
+    if (i.replaces) {
+      const src = myfiles.findPath(i.replaces);
+      if (src.error) throw new Error(src.error);
+      const ext = (n) => (/\.([^.]+)$/.exec(String(n || ''))?.[1] || '').toLowerCase();
+      if (ext(i.filename) && ext(i.filename) !== ext(src.name)) throw new Error(`replaces is a .${ext(src.name)} file; write it as .${ext(src.name)} too, or leave replaces out to make a new ${ext(i.filename)} file.`);
+      const o = madefiles.origin(src.path);
+      const mode = await editMode(confirm, o, src.name);
+      if (mode === 'original') {
+        const f = madefiles.overwrite(o, madefiles.bytesFor(src.name, i.content));
+        emit?.('file', JSON.stringify(f));
+        return `Rewrote "${f.name}" in place${o.kind === 'made' ? '' : ' as the user chose (the first version is kept and can be restored from the viewer)'} and showed it in the chat as a card. No new file was made.${checkOf(f)}`;
+      }
+      const prior = madefiles.copyOf(src.path); // the copy made for this file earlier in the task is updated, not copied again
+      if (prior) {
+        const f = madefiles.overwrite(madefiles.origin(prior), madefiles.bytesFor(src.name, i.content));
+        emit?.('file', JSON.stringify(f));
+        return `Updated your copy "${f.name}" (the user's original is unchanged) and showed it in the chat as a card.${checkOf(f)}`;
+      }
+    }
     const f = madefiles.make({ filename: i.filename, content: i.content });
+    if (i.replaces) { try { madefiles.rememberCopy(myfiles.findPath(i.replaces).path, f.path); } catch { /* the copy is still made */ } }
     emit?.('file', JSON.stringify(f));
-    return `Saved "${f.name}" in Sqiril's folder and showed it in the chat as a card the user can open. Tell the user it is a new file; nothing else was changed.`;
+    if (i.replaces) return `Made a copy "${f.name}" with the changes (the user's original "${i.replaces}" is unchanged, as they chose) and showed it in the chat as a card. Later changes to it update this copy.${checkOf(f)}`;
+    return `Saved "${f.name}" in Sqiril's folder and showed it in the chat as a card the user can open. Tell the user it is a new file; nothing else was changed. To change it later, write_file with replaces = ${JSON.stringify(f.path)}.`;
   }
   case 'edit_file': {
     const src = myfiles.findPath(i.path);
