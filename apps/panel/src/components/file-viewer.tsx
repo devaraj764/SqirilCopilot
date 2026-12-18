@@ -366,13 +366,13 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
   const [saveErr, setSaveErr] = useState("")
   const [converting, setConverting] = useState(false)
   const [slot, setSlot] = useState<HTMLElement | null>(null) // where an Office file puts its View | Edit switch, up beside the name
-  useEffect(() => { setDraft(null); setSaveErr(""); setScripts(false) }, [file.name]) // another file: leave edit mode
+  useEffect(() => { setDraft(null); setSaveErr(""); setScripts(false); setMd(true) }, [file.name]) // another file: leave edit mode
   const save = async () => {
     if (draft === null || !onSave) return
     setSaving(true); setSaveErr("")
     const err = await onSave(draft).catch(() => "Could not save.")
     setSaving(false)
-    if (err) setSaveErr(err); else setDraft(null)
+    if (err) setSaveErr(err); else { setDraft(null); if (kind === "html") setMd(true) }
   }
   const convertTo = async (to: ConvertTo) => {
     if (!onConvert) return
@@ -391,14 +391,20 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
         <FileTile name={file.name} mime={file.mime} />
         <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-medium">{file.name}</span><span className="text-xs text-muted-foreground">{meta}</span></div>
         {kind === "none" && onSaveDoc && <div ref={setSlot} className="flex items-center gap-2" />}
-        {kind === "html" && md && draft === null && <ScriptsToggle on={scripts} set={setScripts} />}
-        {(kind === "markdown" || kind === "html") && (
+        {kind === "html" && md && <ScriptsToggle on={scripts} set={setScripts} />}
+        {kind === "html" && (
+          <div className="flex rounded-lg bg-muted p-0.5 text-xs" role="tablist" aria-label="Show">
+            {[["Preview", true], ["Edit", false]].map(([l, v]) => <button key={String(l)} type="button" role="tab" aria-selected={md === v} disabled={saving} onClick={() => { setMd(v as boolean); if (!v && onSave && draft === null) { setDraft(text); setSaveErr("") } }} className={cn("rounded-md px-2.5 py-1 font-medium", md === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{String(l)}</button>)}
+          </div>
+        )}
+        {kind === "markdown" && (
           <div className="flex rounded-lg bg-muted p-0.5 text-xs" role="tablist" aria-label="View">
             {[["Preview", true], ["Source", false]].map(([l, v]) => <button key={String(l)} type="button" role="tab" aria-selected={md === v} onClick={() => setMd(v as boolean)} className={cn("rounded-md px-2.5 py-1 font-medium", md === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{String(l)}</button>)}
           </div>
         )}
-        {(kind === "text" || kind === "json" || ((kind === "markdown" || kind === "html") && !md)) && <Tip label={wrap ? "Don't wrap lines" : "Wrap long lines"}><Button variant={wrap ? "secondary" : "ghost"} size="icon-sm" aria-label="Wrap long lines" aria-pressed={wrap} onClick={() => setWrap((w) => !w)}><WrapText /></Button></Tip>}
-        {onSave && asText && <Tip label="Switch to Edit to change this file. Your original is kept."><span><ModeSwitch editing={draft !== null} disabled={saving} onChange={(v) => { if (v) { setDraft(text); setSaveErr("") } else if (draft === text || window.confirm("Go back to viewing? Your changes so far will be discarded.")) { setDraft(null); setSaveErr("") } }} /></span></Tip>}
+        {(kind === "text" || kind === "json" || (kind === "markdown" && !md) || (kind === "html" && !md && !onSave)) && <Tip label={wrap ? "Don't wrap lines" : "Wrap long lines"}><Button variant={wrap ? "secondary" : "ghost"} size="icon-sm" aria-label="Wrap long lines" aria-pressed={wrap} onClick={() => setWrap((w) => !w)}><WrapText /></Button></Tip>}
+        {onSave && asText && kind !== "html" && <Tip label="Switch to Edit to change this file. Your original is kept."><span><ModeSwitch editing={draft !== null} disabled={saving} onChange={(v) => { if (v) { setDraft(text); setSaveErr("") } else if (draft === text || window.confirm("Go back to viewing? Your changes so far will be discarded.")) { setDraft(null); setSaveErr("") } }} /></span></Tip>}
+        {draft !== null && kind === "html" && draft !== text && <Button size="xs" variant="ghost" disabled={saving} onClick={() => { if (window.confirm("Discard your changes?")) { setDraft(null); setSaveErr("") } }}>Discard</Button>}
         {draft !== null && <Button size="xs" variant="outline" disabled={saving || draft === text} onClick={() => void save()}><Check />{saving ? "Saving…" : "Save"}</Button>}
         {asText && draft === null && <Tip label={copied ? "Copied" : "Copy the text"}><Button variant="ghost" size="icon-sm" aria-label="Copy the text" onClick={copy}>{copied ? <Check /> : <Copy />}</Button></Tip>}
         {onConvert && CONVERTIBLE.test(file.name) && draft === null && (
@@ -413,7 +419,7 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
       </div>
       <div className={cn("flex min-h-0 flex-1 flex-col", embedded && "max-h-[32rem]")}>
         {saveErr && <p role="alert" className="border-b bg-destructive/10 px-4 py-1.5 text-xs text-destructive">{saveErr}</p>}
-        {draft !== null && <textarea value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} autoFocus aria-label={`Edit ${file.name}`} className="min-h-0 flex-1 resize-none bg-muted/30 p-4 font-mono text-xs leading-5 outline-none" />}
+        {draft !== null && !(kind === "html" && md) && <textarea value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} autoFocus aria-label={`Edit ${file.name}`} className="min-h-0 flex-1 resize-none bg-muted/30 p-4 font-mono text-xs leading-5 outline-none" />}
         {draft === null && kind === "image" && <ImageView f={file} />}
         {draft === null && kind === "pdf" && <PdfView f={file} />}
         {draft === null && kind === "csv" && <CsvView text={text} name={file.name} />}
@@ -422,9 +428,8 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
         {draft === null && kind === "markdown" && (md
           ? <div className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm"><div className="mx-auto max-w-3xl"><Rich text={text} /></div></div>
           : <Lines text={text} wrap={wrap} />)}
-        {draft === null && kind === "html" && (md
-          ? <HtmlFrame key={`${file.name}:${scripts}`} html={text} title={file.name} scripts={scripts} className="min-h-[60vh] flex-1" />
-          : <Lines text={text} wrap={wrap} />)}
+        {kind === "html" && md && <HtmlFrame key={`${file.name}:${scripts}`} html={draft ?? text} title={file.name} scripts={scripts} className="min-h-[60vh] flex-1" />}
+        {kind === "html" && !md && draft === null && <Lines text={text} wrap={wrap} />}
         {draft === null && kind === "none" && <NoPreview f={file} onSaveDoc={onSaveDoc} slot={slot} />}
       </div>
     </div>
