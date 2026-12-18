@@ -115,22 +115,37 @@ function snapshotInPage(start, sub, maxItems, textMax) {
       }
       return x.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     } });
-    const range = document.createRange(), lines = [];
-    let line = '', last, lastCell, size = 0, cut = false;
+    // Lines are gathered with how far each is from the view, then the ones on screen are kept first and the rest fill in by nearness, so
+    // the end of a chat or a feed at the bottom of the view is never cut off by older text above it.
+    const range = document.createRange(), found = [];
+    let line = '', lineDist = 0, last, lastCell, size = 0, more = false;
+    const push = () => { if (line) found.push({ t: line, d: lineDist }); line = ''; };
     for (let x; (x = walk.nextNode());) {
       range.selectNodeContents(x);
       const r = range.getBoundingClientRect();
       if ((!r.width && !r.height) || r.bottom < top || r.top > bottom) continue;
       const b = blockOf(x);
-      if (b !== last) { if (line) lines.push(line); line = ''; last = b; lastCell = null; }
+      if (b !== last) { push(); last = b; lastCell = null; lineDist = Infinity; }
       const cell = x.parentElement && x.parentElement.closest('td,th');
       const t = clean(x.nodeValue);
       line += (line ? (cell && lastCell && cell !== lastCell ? ' | ' : ' ') : '') + t;
       lastCell = cell;
+      lineDist = Math.min(lineDist, r.bottom < 0 ? -r.bottom : r.top > innerHeight ? r.top - innerHeight : 0);
       size += t.length + 1;
-      if (size > textMax * 1.2) { cut = true; break; }
+      if (size > textMax * 6) { more = true; break; }
     }
-    if (line) lines.push(line);
+    push();
+    const order = found.map((l, i) => i).sort((a, b) => found[a].d - found[b].d || a - b);
+    const keep = new Set();
+    let used = 0;
+    for (const i of order) {
+      const n = found[i].t.length + 1;
+      if (used + n > (found[i].d === 0 ? textMax * 2 : textMax)) { if (found[i].d) continue; else break; } // what is on screen may use twice the room
+      keep.add(i); used += n;
+    }
+    const lines = [];
+    let gap = false, cut = more;
+    found.forEach((l, i) => { if (keep.has(i)) { if (gap && lines.length) lines.push('…'); lines.push(l.t); gap = false; } else { gap = true; if (lines.length) cut = true; } });
     const near = lines.join('\n');
     if (near.length >= 200) {
       const pos = Math.round((scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)) * 100);
@@ -180,7 +195,7 @@ function snapshotInPage(start, sub, maxItems, textMax) {
   return { url: location.href, title: document.title, items, text, head, outline, last: n, panel, canvas,
     scrollY: Math.round(scrollY), scrollMax: Math.max(0, winMax) };
 }
-const snapshotScript = (start = 1, sub = false, maxItems = 150, textMax = 5000) => `(${snapshotInPage.toString()})(${start}, ${sub}, ${maxItems}, ${textMax})`;
+const snapshotScript = (start = 1, sub = false, maxItems = 150, textMax = 8000) => `(${snapshotInPage.toString()})(${start}, ${sub}, ${maxItems}, ${textMax})`;
 export const SNAPSHOT_SCRIPT = snapshotScript();
 
 // Page-side helpers that the action scripts below start with.
@@ -398,6 +413,16 @@ export class PageTools {
     const f = id == null ? null : this.frames.get(Number(id));
     try { return await (f || this.wc).executeJavaScript(code); }
     catch (e) { if (f) throw new Error(`Element ${id} was in a frame that has changed. Take a new snapshot.`); throw e; }
+  }
+
+  /** The whole text of the page, not only the part around the view: every message of a chat or row of a list that is loaded, and the
+   *  text inside panels that scroll on their own. No element numbers; for reading, not acting. */
+  async readAll(max = 100_000) {
+    if (this.browser.isInternal?.()) return this.snapshot();
+    await this.waitForLoad();
+    const r = await this.wc.executeJavaScript(`(() => { const t = document.body.innerText.replace(/\\n{3,}/g, '\\n\\n'); return { url: location.href, title: document.title, n: t.length, text: t.slice(0, ${max}) }; })()`);
+    this.seeUrl(r.url);
+    return `<page_text url="${r.url}" title="${String(r.title).replace(/"/g, "'")}" characters="${r.n}">\n${r.text}${r.n > max ? `\n(${r.n - max} more characters not shown: scroll toward them and read again)` : ''}\n</page_text>\nThis is the page's whole text, without element numbers. Take a snapshot before clicking or typing. A chat or feed may load older items only when scrolled up.`;
   }
 
   async snapshot() {
