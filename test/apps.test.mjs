@@ -206,3 +206,15 @@ test("an app's program is not started without its sandbox, and stops after a sho
   assert.equal(mcp.LIMITS.appIdleMs, 60000)
   assert.deepEqual(mcp.sandboxArgs({ read: ["/a"], write: ["/b"] }), ["--permission", "--allow-fs-read=/a", "--allow-fs-read=/b", "--allow-fs-write=/b"])
 })
+
+test("the folder chooser lists folders only, hides hidden ones, and says which cannot be given to an app", () => {
+  fs.writeFileSync(path.join(docs, "note.txt"), "x"); fs.mkdirSync(path.join(docs, "Projects"), { recursive: true })
+  const top = apps.browse()
+  assert.equal(top.path, fs.realpathSync(home)); assert.match(top.refused, /whole home folder/)
+  assert.ok(top.places.some((p) => p.name === "Documents"))
+  assert.ok(!top.folders.some((f) => f.name.startsWith(".")), "hidden folders are not listed")
+  const inDocs = apps.browse(docs)
+  assert.equal(inDocs.refused, null); assert.ok(inDocs.folders.some((f) => f.name === "Projects")); assert.ok(!inDocs.folders.some((f) => f.name === "note.txt"), "files are not listed")
+  assert.equal(apps.browse("relative/path").path, fs.realpathSync(home), "anything that is not a full path starts at home")
+  assert.equal(apps.browse(path.join(docs, "note.txt")).path, fs.realpathSync(home))
+})

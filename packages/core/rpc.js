@@ -470,6 +470,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:remove": (id) => apps.remove(String(id || "")),
+    "apps:browse": (dir) => { try { return { ok: true, ...apps.browse(typeof dir === "string" ? dir : "") }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:signin": async (id) => { try { return { ok: true, ...(await mcpServers.beginSignIn(String(id || ""), `http://127.0.0.1:${port}/oauth/callback`)) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:signout": (id) => { try { return { ok: true, server: mcpServers.signOut(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:scan": () => { try { return { ok: true, found: mcpImport.scan({ ports: [port, port + 1] }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },

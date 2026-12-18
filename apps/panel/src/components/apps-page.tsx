@@ -1,43 +1,48 @@
-import { LayoutGrid, Trash2 } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { ArrowLeft, FolderPlus, LayoutGrid, Search, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
+import { FolderChooser } from "@/components/folder-chooser"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
+import { cn } from "@/lib/utils"
+
+// The Apps page, laid out like an app store: a grid of apps (installed first, then what can be installed), and a page for each app with
+// what it does, what it may touch, and the button to get, update, switch off or remove it.
 
 type AppTool = { name: string; does: string; changes: boolean; enabled?: boolean }
 type Details = { about: string; author: string; homepage: string; license: string; icon: string }
 type AppRow = Details & { id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
 type Preview = Details & { id: string; name: string; version: string; description: string; source: string; needsFolders: boolean; defaultFolders: string[]; tools: AppTool[]; warning: string }
 type Src = { id: string } | { folder: string } | { registry: string }
-type ListApp = Details & { id: string; name: string; version: string; description: string; installed: boolean; installedVersion: string; installedFrom: string; updateAvailable: boolean; tooOld: boolean; minSqirilVersion: string }
+type ListApp = Details & { id: string; name: string; version: string; description: string; size?: number; installed: boolean; installedVersion: string; installedFrom: string; updateAvailable: boolean; tooOld: boolean; minSqirilVersion: string }
 type Reply = { ok: boolean; error?: string; app?: AppRow; notes?: string[] }
 
+/** One tile in the grid: an installed app, or one that can be installed from where `src` says. */
+type Item = Details & { key: string; id: string; name: string; version: string; description: string; size?: number; src: Src; row?: AppRow; update?: string; tooOld?: boolean; minSqirilVersion?: string }
+
 const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
-const lines = (t: string) => t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+const sizeText = (n?: number) => (!n ? "" : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+const sourceText = (src: Src, row?: AppRow) => {
+  const s = row?.source ?? ("registry" in src ? "registry" : "folder" in src ? "folder" : "catalog")
+  return s === "registry" ? "Sqiril apps list" : s === "folder" ? "A folder on this computer" : "Comes with Sqiril"
+}
 
 /** The app's picture, or a plain tile when it has none. The picture is a data address checked by the core, shown as an image, so it cannot run anything. */
-function AppIcon({ src, className = "size-9" }: { src: string; className?: string }) {
+function AppIcon({ src, className = "size-12" }: { src: string; className?: string }) {
   return src
-    ? <img src={src} alt="" className={`${className} shrink-0 rounded-lg`} />
-    : <span className={`grid ${className} shrink-0 place-items-center rounded-lg bg-muted`}><LayoutGrid className="size-4" /></span>
-}
-/** "Sqiril · MIT license · homepage": what is known about who made the app. */
-function Meta({ d }: { d: Details }) {
-  const bits = [d.author, d.license && `${d.license} license`].filter(Boolean)
-  if (!bits.length && !d.homepage) return null
-  return <span className="text-[11px] text-muted-foreground">{bits.join(" · ")}{d.homepage && <>{bits.length ? " · " : ""}<a href={d.homepage} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">homepage</a></>}</span>
+    ? <img src={src} alt="" className={cn("shrink-0 rounded-[22%] shadow-sm ring-1 ring-black/5", className)} />
+    : <span className={cn("grid shrink-0 place-items-center rounded-[22%] bg-muted", className)}><LayoutGrid className="size-1/2 text-muted-foreground" /></span>
 }
 
 /** What an app can do, in plain words: each tool, and whether it changes anything. */
 function ToolList({ tools }: { tools: AppTool[] }) {
   return (
-    <ul className="grid divide-y rounded-lg border" aria-label="What this app can do">
+    <ul className="grid divide-y rounded-xl border" aria-label="What this app can do">
       {tools.map((t) => (
-        <li key={t.name} className="flex items-center gap-3 p-2.5 text-xs">
+        <li key={t.name} className="flex items-center gap-3 px-3 py-2.5 text-xs">
           <span className="min-w-0 flex-1">{t.does}</span>
           {t.changes
             ? <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-400">changes files: asks you first</span>
@@ -48,136 +53,226 @@ function ToolList({ tools }: { tools: AppTool[] }) {
   )
 }
 
-/** The screen before anything is installed: what the app does, which folders it may use, and a warning for an app from a folder. */
-function InstallCard({ src, onDone, onCancel, say }: { src: Src; onDone: () => void; onCancel: () => void; say: (m: string) => void }) {
-  const [p, setP] = useState<Preview | null>(null)
-  const [folders, setFolders] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState("")
-  useEffect(() => {
-    rpc<{ ok: boolean; error?: string; preview?: Preview }>("apps:preview", src).then((r) => {
-      if (r.ok && r.preview) { setP(r.preview); setFolders(r.preview.defaultFolders.join("\n")) } else setErr(r.error ?? "Could not read this app.")
-    }).catch(() => setErr("Could not read this app."))
-  }, [src])
-  const install = async () => {
-    setBusy(true); setErr("")
-    try {
-      const r = await rpc<Reply>("apps:install", src, lines(folders))
-      if (!r.ok) { setErr(r.error ?? "Could not install."); return }
-      say(`${r.app?.name ?? "The app"} is installed and switched on.${r.notes?.length ? ` ${r.notes.join(" ")}` : ""}`); onDone()
-    } finally { setBusy(false) }
-  }
+/** The round button on a tile. It sits inside the tile's own button, so it is a span that acts as a button. */
+function Pill({ children, onClick, disabled, quiet }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; quiet?: boolean }) {
   return (
-    <Card><CardContent className="grid gap-3">
-      {!p && !err && <p className="text-sm text-muted-foreground">Reading the app…</p>}
-      {err && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
-      {p && (
-        <>
-          <div className="flex items-start gap-3">
-            <AppIcon src={p.icon} className="size-12" />
-            <div className="grid gap-0.5"><span className="text-sm font-semibold">Install {p.name} <span className="font-normal text-muted-foreground">{p.version}</span></span><Meta d={p} /><span className="text-xs text-muted-foreground">{p.about || p.description}</span></div>
-          </div>
-          <ToolList tools={p.tools} />
-          {p.needsFolders && (
-            <label className="grid gap-1 text-xs">
-              <span className="font-medium">Folders it may use (one full path per line)</span>
-              <textarea value={folders} onChange={(e) => setFolders(e.target.value)} rows={3} aria-label="Folders it may use" className="rounded-md border bg-background p-2 font-mono text-xs" />
-              <span className="text-muted-foreground">It can only open files inside these folders. Not your whole home folder, and not where Sqiril keeps its own settings.</span>
-            </label>
-          )}
-          <p className="text-[11px] text-muted-foreground">{p.warning || "This app runs a small program on your computer, started when the Copilot uses it. Anything that changes a file asks you first."}</p>
-          <div className="flex gap-2"><Button size="sm" disabled={busy || (p.needsFolders && !lines(folders).length)} onClick={install}>{busy ? "Installing…" : "Install"}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button></div>
-        </>
-      )}
-    </CardContent></Card>
+    <span role="button" tabIndex={disabled ? -1 : 0} aria-disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); if (!disabled) onClick?.() }}
+      onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !disabled) { e.preventDefault(); e.stopPropagation(); onClick?.() } }}
+      className={cn("inline-flex h-7 min-w-16 shrink-0 cursor-pointer items-center justify-center rounded-full px-3.5 text-xs font-semibold transition-colors",
+        quiet ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary hover:bg-primary/20",
+        disabled && "cursor-not-allowed opacity-50")}>{children}</span>
   )
 }
 
-function InstalledCard({ a, update, onChange, say }: { a: AppRow; update?: string; onChange: () => void; say: (m: string) => void }) {
-  const [busy, setBusy] = useState(false)
-  const [edit, setEdit] = useState(false)
-  const [folders, setFolders] = useState(a.folders.join("\n"))
-  const run = async (f: () => Promise<Reply>, ok?: string) => {
-    setBusy(true)
-    try { const r = await f(); if (!r.ok) say(r.error ?? "That did not work."); else { if (ok) say(ok); onChange() } } finally { setBusy(false) }
-  }
+function Tile({ it, onOpen }: { it: Item; onOpen: (get: boolean) => void }) {
+  const r = it.row
+  const status = r?.error ? <span className="text-destructive">Needs attention</span> : r ? (r.on ? "Installed" : "Installed · off") : it.tooOld ? `Needs Sqiril ${it.minSqirilVersion}` : it.author || sourceText(it.src)
   return (
-    <Card size="sm"><CardContent className="grid gap-3">
-      <div className="flex items-start gap-3">
-        <AppIcon src={a.icon} />
-        <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{a.name} <span className="font-normal text-muted-foreground">{a.installedVersion}</span></span><Meta d={a} /><span className="truncate text-xs text-muted-foreground">{a.description}</span></div>
-        {a.updateAvailable && <Button size="sm" disabled={busy} onClick={() => run(() => rpc<Reply>("apps:install", { id: a.id }, a.folders), `${a.name} is up to date.`)}>Update to {a.version}</Button>}
-        {update && <Button size="sm" disabled={busy} onClick={() => run(() => rpc<Reply>("apps:install", { registry: a.id }, a.folders), `${a.name} is up to date.`)}>Update to {update}</Button>}
-        <label className="flex items-center gap-2 text-xs">{a.on ? "On" : "Off"}<Switch checked={a.on} disabled={busy} aria-label={`${a.name} on or off`} onCheckedChange={(v) => run(() => rpc<Reply>("apps:on", a.id, v))} /></label>
-        <Button size="icon-sm" variant="ghost" aria-label={`Remove ${a.name}`} disabled={busy} onClick={() => run(async () => { await rpc("apps:remove", a.id); return { ok: true } }, `${a.name} was removed. Files it made are still in your folders.`)}><Trash2 className="size-3.5" /></Button>
-      </div>
-      {a.error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{a.error}</p>}
-      <ToolList tools={a.tools} />
-      {a.needsFolders && (edit ? (
-        <div className="grid gap-2">
-          <textarea value={folders} onChange={(e) => setFolders(e.target.value)} rows={3} aria-label="Folders it may use" className="rounded-md border bg-background p-2 font-mono text-xs" />
-          <div className="flex gap-2"><Button size="sm" disabled={busy || !lines(folders).length} onClick={() => run(() => rpc<Reply>("apps:folders", a.id, lines(folders)).then((r) => { if (r.ok) setEdit(false); return r }), "Folders saved.")}>Save folders</Button><Button size="sm" variant="ghost" onClick={() => { setEdit(false); setFolders(a.folders.join("\n")) }}>Cancel</Button></div>
+    <button type="button" onClick={() => onOpen(false)} className="group flex items-center gap-3 rounded-2xl border bg-card p-3 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <AppIcon src={it.icon} className="size-14" />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate text-sm font-semibold">{it.name}</span>
+        <span className="line-clamp-2 text-xs text-muted-foreground">{it.description}</span>
+        <span className="truncate text-[11px] text-muted-foreground">{status}</span>
+      </span>
+      {r ? (it.update ? <Pill onClick={() => onOpen(true)}>Update</Pill> : <Pill quiet onClick={() => onOpen(false)}>Open</Pill>) : <Pill disabled={it.tooOld} onClick={() => onOpen(true)}>Get</Pill>}
+    </button>
+  )
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="grid gap-3"><h2 className="text-base font-semibold tracking-tight">{title}</h2>{children}</section>
+}
+const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+
+/** The strip under an app's name: a few facts, each with a small label, like a store's info bar. */
+function InfoStrip({ facts }: { facts: [string, string][] }) {
+  return (
+    <dl className="grid grid-cols-2 divide-x overflow-hidden rounded-xl border sm:grid-cols-4">
+      {facts.map(([k, v]) => <div key={k} className="grid gap-0.5 px-3 py-2 text-center"><dt className="text-[10px] tracking-wide text-muted-foreground uppercase">{k}</dt><dd className="truncate text-sm font-semibold" title={v}>{v}</dd></div>)}
+    </dl>
+  )
+}
+
+/** An app's own page. Actions first (get, update, on or off, remove, and its folders), then what it does, then the details. */
+function AppPage({ it, getNow, back, say, changed, installedAs }: { it: Item; getNow: boolean; back: () => void; say: (m: string) => void; changed: () => void; installedAs: (id: string) => void }) {
+  const r = it.row
+  const [p, setP] = useState<Preview | null>(null)
+  const [err, setErr] = useState("")
+  const [getting, setGetting] = useState(getNow && !r)
+  const [folders, setFolders] = useState<string[]>(r ? r.folders : [])
+  const [busy, setBusy] = useState(false)
+  const installed = !!r
+
+  useEffect(() => { // an app that is not installed yet is read first (downloaded and checked, for one from the list) to show its tools
+    if (installed) return
+    rpc<{ ok: boolean; error?: string; preview?: Preview }>("apps:preview", it.src).then((x) => {
+      if (x.ok && x.preview) { setP(x.preview); setFolders(x.preview.defaultFolders) } else setErr(x.error ?? "Could not read this app.")
+    }).catch(() => setErr("Could not read this app."))
+  }, [installed, it.src])
+
+  const run = async (f: () => Promise<Reply>, ok?: string, after?: () => void) => {
+    setBusy(true); setErr("")
+    try { const x = await f(); if (!x.ok) { setErr(x.error ?? "That did not work."); return false } if (ok) say(ok + (x.notes?.length ? ` ${x.notes.join(" ")}` : "")); after?.(); changed(); return true } finally { setBusy(false) }
+  }
+  const install = () => run(() => rpc<Reply>("apps:install", it.src, folders), `${p?.name ?? it.name} is installed and switched on.`, () => { setGetting(false); if (p?.id) installedAs(p.id) })
+  const update = () => run(() => rpc<Reply>("apps:install", r?.source === "catalog" ? { id: it.id } : { registry: it.id }, r?.folders ?? []), `${it.name} is up to date.`)
+  const remove = () => run(async () => { await rpc("apps:remove", it.id); return { ok: true } }, `${it.name} was removed. Files it made are still in your folders.`, back)
+  // An installed app's folders are saved as soon as one is added or taken off; if the core refuses, the list goes back.
+  const saveFolders = async (next: string[]) => {
+    const before = folders
+    setFolders(next)
+    if (!next.length) { setErr("Keep at least one folder, or remove the app."); setFolders(before); return }
+    if (!(await run(() => rpc<Reply>("apps:folders", it.id, next), "Folders saved."))) setFolders(before)
+  }
+
+  const name = p?.name ?? it.name, icon = p?.icon || it.icon, description = p?.description || it.description, author = p?.author || it.author
+  const tools = r?.tools ?? p?.tools ?? []
+  const needsFolders = r?.needsFolders ?? p?.needsFolders ?? false
+  const about = r?.about || p?.about || it.about
+  const changes = tools.filter((t) => t.changes).length
+  const version = r?.installedVersion || p?.version || it.version
+  const facts: [string, string][] = [["Version", version || "—"], ["Size", sizeText(it.size) || "—"], ["Tools", tools.length ? `${tools.length}` : "—"], ["Access", needsFolders ? "Folders you choose" : "No folders"]]
+  const info: [string, string][] = [["Provider", author || "Unknown"], ["Version", version], ["Size", sizeText(it.size)], ["Licence", p?.license || it.license], ["Comes from", sourceText(it.src, r)]]
+  const homepage = p?.homepage || it.homepage
+
+  return (
+    <div className="rise mx-auto flex w-full max-w-4xl flex-col gap-6 px-8 py-8">
+      <button type="button" onClick={back} className="flex w-fit items-center gap-1.5 text-sm text-primary hover:underline"><ArrowLeft className="size-4" />Apps</button>
+
+      <header className="flex items-start gap-5">
+        <AppIcon src={icon} className="size-24" />
+        <div className="grid min-w-0 flex-1 gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{name}</h1>
+          <p className="text-sm text-muted-foreground">{description}</p>
+          <p className="text-xs text-muted-foreground">{[author, sourceText(it.src, r)].filter(Boolean).join(" · ")}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {!r && !getting && <Button disabled={busy || it.tooOld || !p} onClick={() => setGetting(true)} className="rounded-full px-6">{p || err ? "Get" : "Reading…"}</Button>}
+            {r && it.update && <Button disabled={busy} onClick={update} className="rounded-full px-6">{busy ? "Updating…" : `Update to ${it.update}`}</Button>}
+            {r && !r.error && <label className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">{r.on ? "On" : "Off"}<Switch checked={r.on} disabled={busy} aria-label={`${name} on or off`} onCheckedChange={(v) => run(() => rpc<Reply>("apps:on", it.id, v))} /></label>}
+            {r && <Button variant="ghost" size="sm" disabled={busy} onClick={remove} className="rounded-full text-destructive"><Trash2 className="size-3.5" />Remove</Button>}
+            {it.tooOld && <span className="text-xs text-destructive">Needs Sqiril {it.minSqirilVersion} or newer.</span>}
+          </div>
         </div>
-      ) : (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground"><span className="min-w-0 flex-1 truncate" title={a.folders.join(", ")}>Works in: {a.folders.join(", ") || "no folder"}</span><Button size="sm" variant="outline" onClick={() => setEdit(true)}>Change</Button></p>
-      ))}
-    </CardContent></Card>
+      </header>
+
+      {err && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
+      {r?.error && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{r.error}</p>}
+
+      {getting && p && (
+        <section className="grid gap-4 rounded-2xl border bg-muted/30 p-4" aria-label={`Install ${name}`}>
+          <div className="grid gap-0.5"><h2 className="text-sm font-semibold">Install {name}</h2><p className="text-xs text-muted-foreground">{p.warning || "This app runs a small program on your computer, started when the Copilot uses it. Anything that changes a file asks you first."}</p></div>
+          {needsFolders && (
+            <div className="grid gap-2">
+              <div className="grid gap-0.5"><span className="text-xs font-medium">Folders it may use</span><span className="text-[11px] text-muted-foreground">It can only open files inside these folders. Not your whole home folder, and not where Sqiril keeps its own settings.</span></div>
+              <FolderChooser value={folders} onChange={setFolders} disabled={busy} />
+            </div>
+          )}
+          <div className="flex gap-2"><Button disabled={busy || (needsFolders && !folders.length)} onClick={install} className="rounded-full px-6">{busy ? "Installing…" : "Install"}</Button><Button variant="ghost" disabled={busy} onClick={() => setGetting(false)}>Cancel</Button></div>
+        </section>
+      )}
+
+      {r && needsFolders && (
+        <Section title="Folders it may use">
+          <p className="-mt-1 text-xs text-muted-foreground">Changes are saved straight away. Files the app made stay where they are.</p>
+          <FolderChooser value={folders} onChange={(next) => void saveFolders(next)} disabled={busy} />
+        </Section>
+      )}
+
+      <Section title="What it can do">
+        {!r && !p && !err && <div className="grid gap-2">{[0, 1, 2].map((i) => <div key={i} className="h-9 animate-pulse rounded-lg bg-muted" />)}</div>}
+        {tools.length > 0 && <>
+          <p className="-mt-1 text-xs text-muted-foreground">{tools.length} tools: {tools.length - changes} only read, {changes} change files and ask you first.</p>
+          <ToolList tools={tools} />
+        </>}
+      </Section>
+
+      {about && <Section title="About"><p className="text-sm leading-relaxed whitespace-pre-line">{about}</p></Section>}
+
+      <Section title="Details">
+        <InfoStrip facts={facts} />
+        <dl className="grid divide-y rounded-xl border text-sm">
+          {info.filter(([, v]) => v).map(([k, v]) => <div key={k} className="flex gap-3 px-3 py-2"><dt className="w-28 shrink-0 text-muted-foreground">{k}</dt><dd className="min-w-0 flex-1 truncate">{v}</dd></div>)}
+          {homepage && <div className="flex gap-3 px-3 py-2"><dt className="w-28 shrink-0 text-muted-foreground">Website</dt><dd className="min-w-0 flex-1 truncate"><a href={homepage} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">{homepage.replace(/^https:\/\//, "")}</a></dd></div>}
+        </dl>
+      </Section>
+    </div>
+  )
+}
+
+/** The form for an app someone built or was given: a folder with an app.json. Looking at it opens its page, like any other app. */
+function FromFolder({ open }: { open: (folder: string) => void }) {
+  const [folder, setFolder] = useState("")
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-dashed p-3">
+      <span className="grid size-14 shrink-0 place-items-center rounded-[22%] bg-muted"><FolderPlus className="size-6 text-muted-foreground" /></span>
+      <div className="grid min-w-0 flex-1 gap-1.5">
+        <span className="text-sm font-semibold">An app from a folder</span>
+        <div className="flex gap-2"><Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Full path of the app's folder" aria-label="Full path of the app's folder" className="h-8 font-mono text-xs" /><Button size="sm" variant="outline" disabled={!folder.trim()} onClick={() => open(folder.trim())}>Look</Button></div>
+        <span className="text-[11px] text-muted-foreground">Not checked by Sqiril. It can only use the folders you choose, but it can still use the internet, so only use apps you trust.</span>
+      </div>
+    </div>
   )
 }
 
 export function AppsPage() {
   const [rows, setRows] = useState<AppRow[]>([])
-  const [msg, setMsg] = useState("")
-  const [src, setSrc] = useState<Src | null>(null)
-  const [folder, setFolder] = useState("")
   const [listed, setListed] = useState<ListApp[] | null>(null)
   const [listErr, setListErr] = useState("")
+  const [msg, setMsg] = useState("")
+  const [q, setQ] = useState("")
+  const [open, setOpen] = useState<{ key: string; get: boolean; folder?: Item } | null>(null)
   const load = useCallback(() => rpc<AppRow[]>("apps:list").then(setRows).catch(() => {}), [])
   const loadList = useCallback((fresh = false) => {
     setListErr("")
     return rpc<{ ok: boolean; error?: string; apps?: ListApp[] }>("apps:registry", fresh).then((r) => { if (r.ok) setListed(r.apps ?? []); else { setListed([]); setListErr(r.error ?? "Could not read the apps list.") } }).catch(() => { setListed([]); setListErr("Could not read the apps list.") })
   }, [])
   useEffect(() => { void load(); void loadList() }, [load, loadList])
-  const updates = new Map((listed ?? []).filter((a) => a.updateAvailable).map((a) => [a.id, a.version]))
-  const builtIn = new Set(rows.filter((r) => r.source === "catalog").map((r) => r.id))
-  const more = (listed ?? []).filter((a) => !a.installed && !builtIn.has(a.id))
-  const installed = rows.filter((r) => r.installed), available = rows.filter((r) => !r.installed && r.source === "catalog")
+  const changed = useCallback(() => { void load(); void loadList() }, [load, loadList])
+
+  const { installed, available } = useMemo(() => {
+    const onList = new Map((listed ?? []).map((a) => [a.id, a]))
+    const builtIn = new Set(rows.filter((r) => r.source === "catalog").map((r) => r.id))
+    const installed: Item[] = rows.filter((r) => r.installed).map((r) => {
+      const l = onList.get(r.id)
+      return { ...r, key: r.id, size: l?.size, src: (r.source === "registry" ? { registry: r.id } : { id: r.id }) as Src, row: r, update: r.updateAvailable ? r.version : l?.updateAvailable ? l.version : undefined }
+    })
+    const available: Item[] = [
+      ...rows.filter((r) => !r.installed && r.source === "catalog").map((r) => ({ ...r, key: r.id, src: { id: r.id } as Src })),
+      ...(listed ?? []).filter((a) => !a.installed && !builtIn.has(a.id)).map((a) => ({ ...a, key: a.id, src: { registry: a.id } as Src })),
+    ]
+    return { installed, available }
+  }, [rows, listed])
+
+  // After an install the app moves from the list to "Installed", and its page follows it there by id.
+  const current = open && (open.folder ?? [...installed, ...available].find((i) => i.key === open.key))
+  if (open && current) return <AppPage key={`${current.key}:${!!current.row}`} it={current} getNow={open.get} back={() => setOpen(null)} say={setMsg} changed={changed} installedAs={(id) => setOpen({ key: id, get: false })} />
+
+  const match = (it: Item) => !q.trim() || `${it.name} ${it.description} ${it.author}`.toLowerCase().includes(q.trim().toLowerCase())
+  const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)
+  const show = (it: Item, get: boolean) => { setMsg(""); setOpen({ key: it.key, get }) }
   return (
-    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files. You choose which folders an app may use, and anything that changes a file asks you first.">
-      {msg && <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">{msg}</p>}
-      {src && <InstallCard src={src} say={setMsg} onCancel={() => setSrc(null)} onDone={() => { setSrc(null); void load(); void loadList() }} />}
-      <section className="grid gap-3" aria-label="Installed apps">
-        <h2 className="text-sm font-semibold">Installed</h2>
-        {installed.length ? installed.map((a) => <InstalledCard key={a.id} a={a} update={updates.get(a.id)} onChange={() => { void load(); void loadList() }} say={setMsg} />) : <p className="text-xs text-muted-foreground">Nothing installed yet.</p>}
-      </section>
-      <section className="grid gap-3" aria-label="Available apps">
-        <div className="flex items-center gap-2"><h2 className="flex-1 text-sm font-semibold">Available</h2><Button size="sm" variant="ghost" onClick={() => void loadList(true)}>Refresh</Button></div>
-        {available.map((a) => (
-          <Card key={a.id} size="sm"><CardContent className="grid gap-2">
-            <div className="flex items-start gap-3">
-              <AppIcon src={a.icon} />
-              <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{a.name} <span className="font-normal text-muted-foreground">{a.version}</span></span><Meta d={a} /><span className="text-xs text-muted-foreground">{a.description}</span></div>
-              <Button size="sm" onClick={() => { setMsg(""); setSrc({ id: a.id }) }}>Install</Button>
-            </div>
-          </CardContent></Card>
-        ))}
-        {more.map((a) => (
-          <Card key={a.id} size="sm"><CardContent className="flex items-start gap-3">
-            <AppIcon src={a.icon} />
-            <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{a.name} <span className="font-normal text-muted-foreground">{a.version}</span></span><Meta d={a} /><span className="text-xs text-muted-foreground">{a.description}</span>{a.tooOld && <span className="text-[11px] text-destructive">Needs Sqiril {a.minSqirilVersion} or newer.</span>}</div>
-            <Button size="sm" disabled={a.tooOld} onClick={() => { setMsg(""); setSrc({ registry: a.id }) }}>Install</Button>
-          </CardContent></Card>
-        ))}
-        {listed === null && <p className="text-xs text-muted-foreground">Looking at the apps list…</p>}
-        {listErr && <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">{listErr}</p>}
-        {listed !== null && !listErr && !available.length && !more.length && <p className="text-xs text-muted-foreground">You have installed every app on the list.</p>}
-        <p className="text-xs text-muted-foreground">Apps are downloaded, checked against their fingerprint, and shown to you before anything is installed.</p>
-      </section>
-      <section className="grid gap-2" aria-label="Install from a folder">
-        <h2 className="text-sm font-semibold">An app from a folder</h2>
-        <p className="text-xs text-muted-foreground">For an app you built, or one someone gave you: a folder with an app.json and its program. You see what it can do before it is installed. It is not checked by Sqiril. It can only use the folders you choose, but it can still use the internet, so only use apps you trust.</p>
-        <div className="flex gap-2"><Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Full path of the app's folder" aria-label="Full path of the app's folder" className="font-mono" /><Button size="sm" variant="outline" disabled={!folder.trim()} onClick={() => { setMsg(""); setSrc({ folder: folder.trim() }) }}>Look</Button></div>
-      </section>
+    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files. You choose which folders an app may use, and anything that changes a file asks you first."
+      actions={<div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search apps" aria-label="Search apps" className="h-8 w-48 pl-8 text-xs" /></div>}>
+      {msg && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{msg}</p>}
+
+      {installed.length > 0 && (
+        <Section title="Installed">
+          <div className={GRID}>{shownInstalled.map((it) => <Tile key={it.key} it={it} onOpen={(get) => show(it, get)} />)}</div>
+          {!shownInstalled.length && <p className="text-xs text-muted-foreground">No installed app matches.</p>}
+        </Section>
+      )}
+
+      <Section title={installed.length ? "Get more apps" : "Get apps"}>
+        {listed === null && <div className={GRID}>{[0, 1, 2].map((i) => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>}
+        {listErr && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{listErr} <button type="button" className="underline" onClick={() => void loadList(true)}>Try again</button></p>}
+        {shownAvailable.length > 0 && <div className={GRID}>{shownAvailable.map((it) => <Tile key={it.key} it={it} onOpen={(get) => show(it, get)} />)}</div>}
+        {listed !== null && !listErr && !shownAvailable.length && <p className="text-xs text-muted-foreground">{q.trim() ? "No app on the list matches." : "You have every app on the list."}</p>}
+        <p className="text-[11px] text-muted-foreground">Each app is built in its own public repository. Sqiril downloads it, checks it against its fingerprint, and shows you what it can do before anything is installed. <button type="button" className="underline" onClick={() => void loadList(true)}>Refresh the list</button></p>
+      </Section>
+
+      <FromFolder open={(folder) => { setMsg(""); setOpen({ key: `folder:${folder}`, get: true, folder: { key: `folder:${folder}`, id: "", name: folder.split(/[\\/]/).filter(Boolean).pop() || "App", version: "", description: "An app from a folder on this computer.", about: "", author: "", homepage: "", license: "", icon: "", src: { folder } } }) }} />
     </PageShell>
   )
 }

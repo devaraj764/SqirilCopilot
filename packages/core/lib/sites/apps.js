@@ -4,7 +4,7 @@
 //
 //   app.json  { id, name, version, description, run: { command: "node", args: ["server.js"] }, folders: true, tools: [{ name, does, changes }] }
 //
-// Three sources: the apps list (apps-index.json on Sqiril's latest release, listing apps built in their own repos, such as File tools in
+// Three sources: the apps list (apps-index.json on the Sqiril site, listing apps built in their own repos, such as File tools in
 // devaraj764/sqiril-file-tools: downloaded, checked against their SHA-256, copied into <userData>/apps/<id>), a folder on this computer
 // (copied the same way, so it must be self-contained), and a catalog shipped inside Sqiril (packages/core/apps, run in place). The catalog
 // is empty today: Sqiril's own apps live in their own repos. The tests point it at test/fixtures/apps with SQIRIL_APPS_CATALOG.
@@ -143,6 +143,30 @@ export function checkFolders(list) {
     if (!out.includes(f)) out.push(f);
   }
   return out;
+}
+
+/** Whether a folder may be given to an app: null when it may, or the sentence saying why not (the same rules as checkFolders). */
+const refusal = (f) => { try { checkFolders([f]); return null; } catch (e) { return String(e.message || e); } };
+
+/**
+ * The folder chooser on the Apps page: the folders inside `dir` (your home folder when not given), never files and never hidden folders,
+ * each with whether it may be given to an app. Also the usual places (Documents, Downloads, Desktop, Pictures…) that exist.
+ */
+export function browse(dir) {
+  const home = real(os.homedir());
+  let at = dir ? String(dir) : home;
+  if (/\0/.test(at) || !path.isAbsolute(at)) at = home;
+  try { at = fs.realpathSync(at); if (!fs.statSync(at).isDirectory()) at = home; } catch { at = home; }
+  let folders = [];
+  try {
+    folders = fs.readdirSync(at, { withFileTypes: true })
+      .filter((d) => !d.name.startsWith('.') && (d.isDirectory() || (d.isSymbolicLink() && (() => { try { return fs.statSync(path.join(at, d.name)).isDirectory(); } catch { return false; } })())))
+      .map((d) => d.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).slice(0, 500)
+      .map((name) => { const f = path.join(at, name); return { name, path: f, refused: refusal(f) }; });
+  } catch { /* not readable: shown empty */ }
+  const places = ['Documents', 'Downloads', 'Desktop', 'Pictures', 'Music', 'Videos'].map((n) => path.join(home, n)).filter((f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } }).map((f) => ({ name: path.basename(f), path: f }));
+  const parent = at === path.parse(at).root ? '' : path.dirname(at);
+  return { path: at, name: path.basename(at) || at, parent, home, places, folders, refused: refusal(at) };
 }
 
 const catalogDirs = () => { try { return fs.readdirSync(CATALOG_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_')).map((d) => path.join(CATALOG_DIR, d.name)); } catch { return []; } };
