@@ -1,0 +1,19 @@
+{
+  "about": "Apps built and released in their own repos. Each entry is the index-entry.json from that app's GitHub release, copied as it is; build-apps.mjs adds them to apps-index.json.",
+  "apps": [
+    {
+      "id": "file-tools",
+      "name": "File tools",
+      "version": "0.1.0",
+      "description": "Lets the Copilot preview, manage and edit files in the folders you choose: Word, Excel, PowerPoint, PDF pages, pictures, zip files, old Office files and any spreadsheet.",
+      "author": "Sqiril",
+      "license": "MIT",
+      "homepage": "https://github.com/devaraj764/sqiril-file-tools",
+      "minSqirilVersion": "0.1.0",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiNlODc3MmUiLz48cGF0aCBkPSJNMTIgMjBhMyAzIDAgMCAxIDMtM2gxMWw0IDVoMTlhMyAzIDAgMCAxIDMgM3YyMmEzIDMgMCAwIDEtMyAzSDE1YTMgMyAwIDAgMS0zLTN6IiBmaWxsPSIjZmZmIi8+PHBhdGggZD0iTTEyIDI3aDQwIiBzdHJva2U9IiNmNmM5YTYiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik0yMiAzNmgyME0yMiA0MmgxMyIgc3Ryb2tlPSIjZTg3NzJlIiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPgo=",
+      "url": "https://github.com/devaraj764/sqiril-file-tools/releases/download/v0.1.0/file-tools-0.1.0.zip",
+      "sha256": "bd1810cc9d4f71c0fb0da829b8ab00e3211f5a70152f8ff9014752f220a8afda",
+      "size": 783871
+    }
+  ]
+}

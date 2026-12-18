@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { serveApp } from '../_shared/serve.js';
 import { resolveInside } from '../_shared/folders.js';
-import { extract } from '../../lib/brain/extract.js';
-import { edit, makeDocx } from '../../lib/brain/office.js';
+import { extract } from '../../../../packages/core/lib/brain/extract.js';
+import { edit, makeDocx } from '../../../../packages/core/lib/brain/office.js';
 
 const isDocx = (p) => /\.docx$/i.test(p);
 const pathProp = { type: 'string', description: 'The full path of the .docx file.' };

@@ -208,7 +208,7 @@ export function makeXlsx(text) {
   const parts = String(text).replace(/\r\n?/g, '\n').split(/^--- Sheet: (.*?) ---\s*$/m);
   const sheets = [];
   if (parts.length === 1) sheets.push({ name: 'Sheet1', csv: parts[0] });
-  else { if (parts[0].trim()) sheets.push({ name: 'Sheet1', csv: parts[0] }); for (let i = 1; i < parts.length; i += 2) sheets.push({ name: parts[i], csv: parts[i + 1] ?? '' }); }
+  else { if (parts[0].trim()) sheets.push({ name: 'Sheet1', csv: parts[0] }); for (let i = 1; i < parts.length; i += 2) sheets.push({ name: parts[i], csv: (parts[i + 1] ?? '').replace(/^\n/, '') }); } // the line break after a sheet's heading is not a blank first row
   const used = new Set();
   const named = sheets.slice(0, 20).map((s, i) => { let n = (s.name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31)) || `Sheet${i + 1}`; while (used.has(n.toLowerCase())) n = `${n.slice(0, 28)}_${i}`; used.add(n.toLowerCase()); return { ...s, name: n }; });
   const sheetXml = (csv) => `${XML}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${csvRows(csv).map((r, y) => `<row r="${y + 1}">${r.map((v, x) => {

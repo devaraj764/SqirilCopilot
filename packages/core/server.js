@@ -211,6 +211,7 @@ export function start({ port = PORT, token = loadToken(), log = console.log, ipc
   };
   if (settings.load().allowExternal) connect.set(true).catch((e) => log("MCP endpoint: " + e.message));
   const rpc = createRpc({ runner, push, callExt, extConnected: () => !!ext, port, connect });
+  import("./lib/sites/apps.js").then((a) => a.retireGone()).catch(() => { /* the apps records could not be read; the Apps page says so */ });
 
   // Page watchers and reminders: checked every half minute while Chrome is connected. A change shows as a Chrome notification.
   watch.setReader(async (url, selector) => (await callExt("page.readBackground", { url, selector }, 60000)).text);

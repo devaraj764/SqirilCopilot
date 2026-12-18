@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { serveApp } from '../_shared/serve.js';
 import { resolveInside } from '../_shared/folders.js';
-import { workbook } from '../../lib/brain/xlsx-view.js';
-import { setCells, makeXlsx } from '../../lib/brain/office.js';
+import { workbook } from '../../../../packages/core/lib/brain/xlsx-view.js';
+import { setCells, makeXlsx } from '../../../../packages/core/lib/brain/office.js';
 
 const isXlsx = (p) => /\.xlsx$/i.test(p);
 const pathProp = { type: 'string', description: 'The full path of the .xlsx file.' };

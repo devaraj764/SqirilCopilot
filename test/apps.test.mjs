@@ -9,6 +9,8 @@ import path from "node:path"
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-home-"))
 process.env.HOME = home; process.env.USERPROFILE = home
 for (const d of ["Documents", "Downloads", ".ssh"]) fs.mkdirSync(path.join(home, d))
+// Sqiril ships no apps inside itself now (they live in their own repos); the old Word and Excel apps stay here as sample apps for the tests.
+process.env.SQIRIL_APPS_CATALOG = path.resolve("test/fixtures/apps")
 const apps = await import("../packages/core/lib/sites/apps.js")
 const mcp = await import("../packages/core/lib/sites/mcp-servers.js")
 const docs = path.join(home, "Documents")
@@ -17,7 +19,7 @@ after(async () => { await mcp.closeAll(); fs.rmSync(home, { recursive: true, for
 const call = (id, tool, args) => mcp.call(`mcp_app_${id.replace(/-/g, "_")}_${tool}`, args)
 const body = (r) => r.split("\n").slice(2, -2).join("\n") // the text between <mcp_result …> and </mcp_result>
 
-test("the catalog lists the two apps shipped with Sqiril, not installed", async () => {
+test("the catalog lists its apps, not installed", async () => {
   const rows = apps.list()
   for (const id of ["docx-manager", "sheets-manager"]) {
     const a = rows.find((r) => r.id === id)

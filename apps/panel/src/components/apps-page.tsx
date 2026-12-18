@@ -143,7 +143,7 @@ export function AppsPage() {
   const more = (listed ?? []).filter((a) => !a.installed && !builtIn.has(a.id))
   const installed = rows.filter((r) => r.installed), available = rows.filter((r) => !r.installed && r.source === "catalog")
   return (
-    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like working with your Word and Excel files. You choose which folders an app may use, and anything that changes a file asks you first.">
+    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files. You choose which folders an app may use, and anything that changes a file asks you first.">
       {msg && <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">{msg}</p>}
       {src && <InstallCard src={src} say={setMsg} onCancel={() => setSrc(null)} onDone={() => { setSrc(null); void load(); void loadList() }} />}
       <section className="grid gap-3" aria-label="Installed apps">
@@ -151,7 +151,7 @@ export function AppsPage() {
         {installed.length ? installed.map((a) => <InstalledCard key={a.id} a={a} update={updates.get(a.id)} onChange={() => { void load(); void loadList() }} say={setMsg} />) : <p className="text-xs text-muted-foreground">Nothing installed yet.</p>}
       </section>
       <section className="grid gap-3" aria-label="Available apps">
-        <h2 className="text-sm font-semibold">Available</h2>
+        <div className="flex items-center gap-2"><h2 className="flex-1 text-sm font-semibold">Available</h2><Button size="sm" variant="ghost" onClick={() => void loadList(true)}>Refresh</Button></div>
         {available.map((a) => (
           <Card key={a.id} size="sm"><CardContent className="grid gap-2">
             <div className="flex items-start gap-3">
@@ -161,12 +161,6 @@ export function AppsPage() {
             </div>
           </CardContent></Card>
         ))}
-        {!available.length && <p className="text-xs text-muted-foreground">You have installed every app that comes with Sqiril.</p>}
-      </section>
-      <section className="grid gap-3" aria-label="Apps from the Sqiril apps list">
-        <div className="flex items-center gap-2"><h2 className="flex-1 text-sm font-semibold">More apps from the Sqiril apps list</h2><Button size="sm" variant="ghost" onClick={() => void loadList(true)}>Refresh</Button></div>
-        {listed === null && <p className="text-xs text-muted-foreground">Looking at the list…</p>}
-        {listErr && <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">{listErr}</p>}
         {more.map((a) => (
           <Card key={a.id} size="sm"><CardContent className="flex items-start gap-3">
             <AppIcon src={a.icon} />
@@ -174,7 +168,10 @@ export function AppsPage() {
             <Button size="sm" disabled={a.tooOld} onClick={() => { setMsg(""); setSrc({ registry: a.id }) }}>Install</Button>
           </CardContent></Card>
         ))}
-        {listed !== null && !listErr && !more.length && <p className="text-xs text-muted-foreground">No other apps are published yet. Apps are downloaded, checked against their fingerprint, and shown to you before anything is installed.</p>}
+        {listed === null && <p className="text-xs text-muted-foreground">Looking at the apps list…</p>}
+        {listErr && <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">{listErr}</p>}
+        {listed !== null && !listErr && !available.length && !more.length && <p className="text-xs text-muted-foreground">You have installed every app on the list.</p>}
+        <p className="text-xs text-muted-foreground">Apps are downloaded, checked against their fingerprint, and shown to you before anything is installed.</p>
       </section>
       <section className="grid gap-2" aria-label="Install from a folder">
         <h2 className="text-sm font-semibold">An app from a folder</h2>

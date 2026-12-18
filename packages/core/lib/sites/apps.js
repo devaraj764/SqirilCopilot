@@ -4,8 +4,11 @@
 //
 //   app.json  { id, name, version, description, run: { command: "node", args: ["server.js"] }, folders: true, tools: [{ name, does, changes }] }
 //
-// Two sources: the catalog shipped with Sqiril (packages/core/apps, run in place so they update with the app) and a folder on this
-// computer (copied into <userData>/apps/<id>, so it must be self-contained). Only `node` (Sqiril's own Node) may be named as the program.
+// Three sources: the apps list (apps-index.json on Sqiril's latest release, listing apps built in their own repos, such as File tools in
+// devaraj764/sqiril-file-tools: downloaded, checked against their SHA-256, copied into <userData>/apps/<id>), a folder on this computer
+// (copied the same way, so it must be self-contained), and a catalog shipped inside Sqiril (packages/core/apps, run in place). The catalog
+// is empty today: Sqiril's own apps live in their own repos. The tests point it at test/fixtures/apps with SQIRIL_APPS_CATALOG.
+// Only `node` (Sqiril's own Node) may be named as the program.
 //
 // Sandbox: every app runs inside Node's permission model (sandboxOf below). It may read its own files and read and write the folders
 // chosen at install, nothing else: no other file, no child programs, no worker threads, no native add-ons. Node does not limit the network
@@ -20,7 +23,8 @@ import * as mcpServers from './mcp-servers.js';
 import { iconData } from './apps-icon.js';
 import * as registry from './apps-registry.js';
 
-export const CATALOG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'apps');
+const SHIPPED_CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'apps');
+export const CATALOG_DIR = process.env.SQIRIL_APPS_CATALOG ? path.resolve(process.env.SQIRIL_APPS_CATALOG) : SHIPPED_CATALOG;
 export const LIMITS = { tools: 40, files: 300, bytes: 5 * 1024 * 1024, folders: 8, name: 60, text: 300 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
 const TOOL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -35,11 +39,11 @@ export const older = (a, b) => { const x = triple(a), y = triple(b); for (let i 
 const recordsFile = () => path.join(dataDir(), 'apps.json');
 const installDir = (id) => path.join(dataDir(), 'apps', id);
 const serverId = (id) => `app-${id}`.slice(0, 30);
-const CODE_ROOT = path.resolve(CATALOG_DIR, '..', '..', '..'); // the repository, or the staged app: packages/core and node_modules sit below it
+const CODE_ROOT = path.resolve(SHIPPED_CATALOG, '..', '..', '..'); // the repository, or the staged app: packages/core and node_modules sit below it
 
 /** What an installed app's program may touch: { read, write } of full paths, or null when it is not installed. */
 const pending = new Map(); // server id -> sandbox, while an install or a folder change starts the app before its record is saved
-const codeOf = (id, source) => (source === 'catalog' ? [path.join(CODE_ROOT, 'packages', 'core'), path.join(CODE_ROOT, 'node_modules')] : [installDir(id)]);
+const codeOf = (id, source) => (source === 'catalog' ? [CATALOG_DIR, path.join(CODE_ROOT, 'packages', 'core'), path.join(CODE_ROOT, 'node_modules')] : [installDir(id)]);
 export function sandboxOf(sid) {
   if (pending.has(sid)) return pending.get(sid);
   const recs = readRecords();
@@ -49,6 +53,17 @@ export function sandboxOf(sid) {
   return { read: codeOf(id, rec.source), write: folders };
 }
 mcpServers.useAppSandbox(sandboxOf);
+
+// The tools of a catalog app that Sqiril no longer ships are switched off, so the Copilot never calls a program that is not there.
+// The app stays listed, with a note saying what replaced it, until the person removes it.
+/** Called once when the core starts. */
+export function retireGone() {
+  const shipped = new Set(catalogDirs().map((d) => path.basename(d)));
+  for (const [id, rec] of Object.entries(readRecords())) {
+    if (rec?.source !== 'catalog' || shipped.has(id)) continue;
+    try { if (mcpServers.list().find((s) => s.id === serverId(id))?.tools.some((t) => t.enabled)) mcpServers.setTools(serverId(id), []); } catch { /* its server is gone already */ }
+  }
+}
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 function readRecords() { try { const d = JSON.parse(fs.readFileSync(recordsFile(), 'utf8')); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; } catch { return {}; } }
@@ -145,13 +160,17 @@ const view = (m, rec, srv) => ({
   tools: m.tools.map((t) => ({ ...t, enabled: !!srv?.tools.find((x) => x.name === t.name)?.enabled })),
 });
 
+const REPLACED = Object.fromEntries(['docx-manager', 'sheets-manager'].map((id) => [id, 'This app is now part of File tools. Remove it, then install File tools from the apps list below.']));
+
 /** Every app: the catalog and what is installed, with whether it is on and which folders it may use. */
 export function list() {
   const recs = readRecords(), servers = new Map(mcpServers.list().map((s) => [s.id, s]));
   const rows = catalogApps().map((m) => view({ ...m, source: 'catalog' }, recs[m.id], servers.get(serverId(m.id))));
   for (const [id, rec] of Object.entries(recs)) {
     if (rows.some((r) => r.id === id)) continue;
-    try { rows.push(view({ ...readManifest(installDir(id)), source: rec.source }, rec, servers.get(serverId(id)))); } catch { rows.push({ id, name: rec.name || id, version: rec.version, description: '', about: '', author: '', homepage: '', license: '', icon: '', needsFolders: false, source: rec.source, installed: true, installedVersion: rec.version, updateAvailable: false, on: false, folders: rec.folders || [], error: 'This app\'s files are damaged. Remove it and install it again.', tools: [] }); }
+    // A catalog app that Sqiril no longer ships (the Word and Excel apps became part of File tools) has nothing left to run.
+    const gone = rec.source === 'catalog' ? (REPLACED[id] ?? 'Sqiril no longer comes with this app. Remove it.') : 'This app\'s files are damaged. Remove it and install it again.';
+    try { if (rec.source === 'catalog') throw new Error('gone'); rows.push(view({ ...readManifest(installDir(id)), source: rec.source }, rec, servers.get(serverId(id)))); } catch { rows.push({ id, name: rec.name || id, version: rec.version, description: '', about: '', author: '', homepage: '', license: '', icon: '', needsFolders: false, source: rec.source, installed: true, installedVersion: rec.version, updateAvailable: false, on: false, folders: rec.folders || [], error: gone, tools: [] }); }
   }
   return rows;
 }

@@ -12,7 +12,9 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-home-"))
 process.env.HOME = home; process.env.USERPROFILE = home
 const docs = path.join(home, "Documents"); fs.mkdirSync(docs)
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-appsout-"))
-execFileSync(process.execPath, ["scripts/build-apps.mjs", out], { stdio: "pipe" })
+const FIXTURES = path.resolve("test/fixtures/apps") // sample apps: Sqiril ships none inside itself now
+process.env.SQIRIL_APPS_CATALOG = FIXTURES
+execFileSync(process.execPath, ["scripts/build-apps.mjs", out], { stdio: "pipe", env: { ...process.env, SQIRIL_APPS_CATALOG: FIXTURES } })
 
 const apps = await import("../packages/core/lib/sites/apps.js")
 const mcp = await import("../packages/core/lib/sites/mcp-servers.js")
@@ -82,7 +84,7 @@ test("a file that is not what the list fingerprinted is refused and nothing is i
 // A zip the list vouches for (the fingerprint matches) can still be hostile: the file names and the manifest are checked too.
 const TEMPLATE = JSON.parse(fs.readFileSync(path.join(out, "index.json"), "utf8")).apps.find((a) => a.id === "docx-manager")
 const entryFor = (id, buf, extra = {}) => ({ ...TEMPLATE, id, url: `${id}.zip`, sha256: sha(buf), size: buf.length, ...extra })
-const goodApp = JSON.parse(fs.readFileSync("packages/core/apps/docx-manager/app.json", "utf8"))
+const goodApp = JSON.parse(fs.readFileSync("test/fixtures/apps/docx-manager/app.json", "utf8"))
 const appJson = (o = {}) => Buffer.from(JSON.stringify({ ...goodApp, run: { command: "node", args: ["server.mjs"] }, ...o }))
 const publish = async (id, entries, extra) => { const z = zip(entries); files.set(`/apps/${id}.zip`, z); setIndex([entryFor(id, z, extra)]); await registry.list({ fresh: true }); return z }
 
@@ -95,15 +97,15 @@ test("a zip with a file name that leaves the folder, a missing app.json, or a di
   await assert.rejects(apps.install({ registry: "evil-app" }, { folders: [docs] }), /not allowed/)
   await publish("evil-app", [{ name: "server.mjs", data: "" }])
   await assert.rejects(apps.install({ registry: "evil-app" }, { folders: [docs] }), /no app\.json/)
-  await publish("evil-app", [{ name: "app.json", data: appJson({ id: "other-app" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("packages/core/apps/docx-manager/icon.svg") }])
+  await publish("evil-app", [{ name: "app.json", data: appJson({ id: "other-app" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("test/fixtures/apps/docx-manager/icon.svg") }])
   await assert.rejects(apps.install({ registry: "evil-app" }, { folders: [docs] }), /says it is other-app/)
-  await publish("evil-app", [{ name: "app.json", data: appJson({ id: "evil-app", version: "9.9.9" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("packages/core/apps/docx-manager/icon.svg") }], { version: "1.0.0" })
+  await publish("evil-app", [{ name: "app.json", data: appJson({ id: "evil-app", version: "9.9.9" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("test/fixtures/apps/docx-manager/icon.svg") }], { version: "1.0.0" })
   await assert.rejects(apps.install({ registry: "evil-app" }, { folders: [docs] }), /says it is evil-app 9\.9\.9/)
   assert.equal(fs.existsSync(path.join(os.tmpdir(), "escape.txt")), false); assert.equal(leftovers(), before)
 })
 
 test("an app that needs a newer Sqiril is refused with a plain sentence", async () => {
-  const z = zip([{ name: "app.json", data: appJson({ id: "future-app", minSqirilVersion: "99.0.0" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("packages/core/apps/docx-manager/icon.svg") }])
+  const z = zip([{ name: "app.json", data: appJson({ id: "future-app", minSqirilVersion: "99.0.0" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("test/fixtures/apps/docx-manager/icon.svg") }])
   files.set("/apps/future-app.zip", z); setIndex([entryFor("future-app", z, { minSqirilVersion: "99.0.0" })])
   assert.equal((await apps.registryList({ fresh: true }))[0].tooOld, true)
   await assert.rejects(apps.install({ registry: "future-app" }, { folders: [docs] }), /needs Sqiril 99\.0\.0 or newer/)
@@ -133,7 +135,7 @@ test("an update: a newer version on the list is offered, and installing it repla
   load()
   const base1 = await apps.registryList({ fresh: true })
   assert.equal(base1.find((a) => a.id === "docx-manager").updateAvailable, false)
-  const files2 = [{ name: "app.json", data: appJson({ version: "1.0.1" }) }, { name: "server.mjs", data: fs.readFileSync(path.join(process.env.SQIRIL_DATA, "apps", "docx-manager", "server.mjs")) }, { name: "icon.svg", data: fs.readFileSync("packages/core/apps/docx-manager/icon.svg") }]
+  const files2 = [{ name: "app.json", data: appJson({ version: "1.0.1" }) }, { name: "server.mjs", data: fs.readFileSync(path.join(process.env.SQIRIL_DATA, "apps", "docx-manager", "server.mjs")) }, { name: "icon.svg", data: fs.readFileSync("test/fixtures/apps/docx-manager/icon.svg") }]
   const z = zip(files2); files.set("/apps/docx-manager/docx-manager-1.0.1.zip", z)
   setIndex([entryFor("docx-manager", z, { version: "1.0.1", url: "docx-manager/docx-manager-1.0.1.zip" })])
   const row = (await apps.registryList({ fresh: true }))[0]
@@ -146,7 +148,7 @@ test("an update: a newer version on the list is offered, and installing it repla
 
 test("an app from the list cannot be replaced by a folder app of the same id, and removing it deletes the copy", async () => {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-mini-"))
-  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ ...goodApp, run: { command: "node", args: ["m.cjs"] } })); fs.writeFileSync(path.join(src, "m.cjs", ), ""); fs.copyFileSync("packages/core/apps/docx-manager/icon.svg", path.join(src, "icon.svg"))
+  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ ...goodApp, run: { command: "node", args: ["m.cjs"] } })); fs.writeFileSync(path.join(src, "m.cjs", ), ""); fs.copyFileSync("test/fixtures/apps/docx-manager/icon.svg", path.join(src, "icon.svg"))
   await assert.rejects(apps.install({ folder: src }, { folders: [docs] }), /already installed from another source/)
   assert.equal(apps.remove("docx-manager"), true)
   assert.equal(fs.existsSync(path.join(process.env.SQIRIL_DATA, "apps", "docx-manager")), false); assert.ok(fs.existsSync(path.join(docs, "hello.docx")), "files it made stay")

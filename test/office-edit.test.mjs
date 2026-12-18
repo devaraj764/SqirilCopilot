@@ -85,3 +85,10 @@ test('a Word file attached in a chat can be edited and says which changes did no
   assert.equal(chatfiles.saveOffice(CHAT, id, { changes: [{ find: 'zzz', replace: 'x' }] }).ok, false, 'nothing matched, nothing saved');
   assert.equal(chatfiles.saveOffice(CHAT, '../etc', { changes: [] }).ok, false);
 });
+
+test('makeXlsx: a sheet that starts with its "--- Sheet:" heading has no blank first row, so B2 is the first data row', () => {
+  const sh = sheetOf(makeXlsx('--- Sheet: Q1 ---\nItem,Amount\nTea,10'));
+  assert.match(sh.csv, /^Item,Amount\nTea,10/);
+  const out = setCells(makeXlsx('--- Sheet: Q1 ---\nItem,Amount\nTea,10'), [{ file: sh.file, ref: 'B2', value: '12' }]);
+  assert.match(sheetOf(out.buf).csv, /Tea,12/);
+});
