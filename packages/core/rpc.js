@@ -311,6 +311,15 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
         return { ok: true, chat: f.chat, id: f.id, name: f.name };
       } catch (e) { return { ok: false, error: e.message }; }
     },
+    // Convert text the person has in front of them (a code block in the chat: a web page or Markdown) into a file to download: { ok, filename, data (base64) }.
+    "files:convertText": async (name, text, to) => {
+      try {
+        const n = String(name || "document.txt"), t = String(text ?? "");
+        if (!/\.(html?|md|markdown|txt)$/i.test(n)) return { ok: false, error: "Only a web page, Markdown or text can be converted here." };
+        if (!t.trim() || t.length > 5 * 1024 * 1024) return { ok: false, error: t.trim() ? "The text is too long to convert (5 MB at most)." : "There is no text to convert." };
+        return { ok: true, ...(await converter.convertToBytes(n, Buffer.from(t, "utf8"), String(to))) };
+      } catch (e) { return { ok: false, error: e.message }; }
+    },
     "files:show": async () => { const sv = await import("./lib/base/service.js"); return { ok: sv.showFolder(myfiles.folder()) }; },
     // Site knowledge
     "packs:list": () => { try { siteKnowledge.refreshProjects(); } catch { /* listed as they are */ } return siteKnowledge.list(); },

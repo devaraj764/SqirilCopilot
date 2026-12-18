@@ -1,6 +1,8 @@
 import { Code2, Download, Eye, Maximize2, Minimize2, Zap } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { core } from "@/lib/core"
+
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 
@@ -39,32 +41,70 @@ const EXT: Record<string, [string, string]> = {
 /** The language a code block names (```html → "html"), or "" when it names none. */
 export const langOf = (cls: string) => (/language-([\w+#-]+)/.exec(cls)?.[1] ?? "").toLowerCase()
 
-function save(text: string, name: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), a = document.createElement("a")
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a")
   a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
+const save = (text: string, name: string, type: string) => saveBlob(new Blob([text], { type: `${type};charset=utf-8` }), name)
 
-/** "Download as": the code saved as a file of its own type, as a web page when it is a picture, or as plain text. */
+/** Print the page as it looks, so the system's print dialog can save it as a PDF. Its own scripts are left out; it stays in a sandbox. */
+function printPage(html: string) {
+  const clean = new DOMParser().parseFromString(html, "text/html")
+  clean.querySelectorAll("script, iframe, object, embed").forEach((n) => n.remove())
+  const doc = `<!doctype html>${clean.documentElement.outerHTML.replace(/<\/body>/i, "")}<script>addEventListener("load",()=>setTimeout(()=>print(),150))<\/script></body>`
+  const f = document.createElement("iframe")
+  f.setAttribute("sandbox", "allow-modals allow-scripts")
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden"
+  f.srcdoc = doc
+  document.body.appendChild(f)
+  setTimeout(() => f.remove(), 120000)
+}
+
+type Option = { ext: string; label: string; note?: string; run: () => Promise<string | void> | string | void }
+
+/** "Download as": the code as a file of its own type; a web page or Markdown also as Word or PDF; anything as plain text. */
 export function DownloadAs({ code, lang, className }: { code: string; lang: string; className?: string }) {
+  const [busy, setBusy] = useState("")
+  const [err, setErr] = useState("")
   const own = EXT[lang] ?? (looksLikePage(code) ? EXT.html : undefined)
-  const opts: [string, string, string][] = [] // extension, label, type
-  if (own) opts.push([own[0], own[1], own[0] === "html" ? "text/html" : own[0] === "svg" ? "image/svg+xml" : own[0] === "json" ? "application/json" : "text/plain"])
-  if (own?.[0] === "svg") opts.push(["html", "Web page", "text/html"])
-  opts.push(["txt", "Plain text", "text/plain"])
-  const base = own?.[0] === "html" ? (/<title>([^<]{1,60})<\/title>/i.exec(code)?.[1].trim().replace(/[^\w.\- ]+/g, "").replace(/\s+/g, "-").toLowerCase() || "page") : "code"
+  const html = own?.[0] === "html", mdown = own?.[0] === "md"
+  const base = html ? (/<title>([^<]{1,60})<\/title>/i.exec(code)?.[1].trim().replace(/[^\w.\- ]+/g, "").replace(/\s+/g, "-").toLowerCase() || "page") : mdown ? "document" : "code"
+  // Word and PDF are made by the core from the page's content (headings, text, lists, tables), so they can be edited.
+  const convert = (to: "docx" | "pdf") => async () => {
+    const r = await core.rpc("files:convertText", [`${base}.${html ? "html" : "md"}`, code, to], true) as { ok: boolean; error?: string; filename?: string; data?: string }
+    if (!r.ok || !r.data) return r.error || "Could not convert it."
+    saveBlob(new Blob([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], { type: to === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), r.filename || `${base}.${to}`)
+  }
+  const opts: Option[] = []
+  if (own) opts.push({ ext: own[0], label: own[1], run: () => save(code, `${base}.${own[0]}`, html ? "text/html" : own[0] === "svg" ? "image/svg+xml" : own[0] === "json" ? "application/json" : "text/plain") })
+  if (html || mdown) {
+    opts.push({ ext: "docx", label: "Word document", note: "the text, headings, lists and tables, ready to edit", run: convert("docx") })
+    opts.push({ ext: "pdf", label: "PDF", note: "the text, headings, lists and tables", run: convert("pdf") })
+  }
+  if (html) opts.push({ ext: "pdf", label: "PDF, as it looks", note: "opens Print: choose Save as PDF", run: () => printPage(code) })
+  if (own?.[0] === "svg") opts.push({ ext: "html", label: "Web page", run: () => save(`<!doctype html>\n<meta charset="utf-8">\n${code}\n`, `${base}.html`, "text/html") })
+  opts.push({ ext: "txt", label: "Plain text", run: () => save(code, `${base}.txt`, "text/plain") })
+  const pick = async (o: Option) => {
+    setErr(""); setBusy(o.label)
+    try { const e = await o.run(); if (e) setErr(e) } catch { setErr("Could not make the file.") } finally { setBusy("") }
+  }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" aria-label="Download as" title="Download as a file" className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground", className)} />}>
-        <Download className="size-3" />Download as
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {opts.map(([ext, label, type]) => (
-          <DropdownMenuItem key={ext} onClick={() => save(ext === "html" && own?.[0] === "svg" ? `<!doctype html>\n<meta charset="utf-8">\n${code}\n` : code, `${base}.${ext}`, type)}>
-            {label}<span className="ml-auto pl-4 text-xs text-muted-foreground">.{ext}</span>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      {err && <span role="alert" className="max-w-48 truncate text-[11px] text-destructive" title={err}>{err}</span>}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button type="button" aria-label="Download as" title="Download as a file" disabled={!!busy} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-60" />}>
+          <Download className="size-3" />{busy ? "Making…" : "Download as"}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {opts.map((o) => (
+            <DropdownMenuItem key={o.label} onClick={() => void pick(o)} className="items-start">
+              <span className="grid"><span>{o.label}</span>{o.note && <span className="text-[11px] text-muted-foreground">{o.note}</span>}</span>
+              <span className="ml-auto pl-4 text-xs text-muted-foreground">.{o.ext}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
   )
 }
 

@@ -1,17 +1,49 @@
 // Turning a file into another format the user can edit or download. Everything goes through Markdown in the middle:
-//   Word / Markdown / text  ->  Markdown  ->  Word (.docx), PDF, Markdown (.md), plain text (.txt) or a web page (.html)
+//   Word / Markdown / text / web page  ->  Markdown  ->  Word (.docx), PDF, Markdown (.md), plain text (.txt) or a web page (.html)
 // A PDF is not a source: rebuilding a layout from a PDF needs a large PDF library, which the app does not ship.
 import { docx as readDocx } from './office-view.js';
 import { markdownToPdf } from './pdf-out.js';
 
 export const TARGETS = { docx: 'Word', pdf: 'PDF', md: 'Markdown', txt: 'Plain text', html: 'Web page' };
-export const SOURCES = /\.(docx|md|markdown|txt)$/i;
+export const SOURCES = /\.(docx|md|markdown|txt|html?)$/i;
 const mdRuns = (runs) => runs.map((r) => {
   const t = r.text.replace(/\n/g, ' ');
   if (!t.trim()) return t;
   const lead = /^\s*/.exec(t)[0], trail = /\s*$/.exec(t)[0], core = t.trim();
   return lead + (r.b && r.i ? `***${core}***` : r.b ? `**${core}**` : r.i ? `*${core}*` : core) + trail;
 }).join('');
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', copy: '©', reg: '®', trade: '™', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', bull: '•', middot: '·', euro: '€', pound: '£' };
+const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+  if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; }
+  return ENTITIES[e.toLowerCase()] ?? m;
+});
+/** Text inside a piece of HTML, on one line: tags dropped, entities decoded, spaces collapsed. Bold and italic kept as Markdown. */
+const inlineText = (h) => decode(h.replace(/<br\s*\/?>/gi, ' ').replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, x) => (x.replace(/<[^>]+>/g, '').trim() ? `**${x.trim()}**` : x))
+  .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, x) => (x.replace(/<[^>]+>/g, '').trim() ? `*${x.trim()}*` : x)).replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+
+/**
+ * A web page as Markdown: its headings, paragraphs, lists, tables, bold and italic, and links as "text (address)". Styles, scripts,
+ * pictures and layout are left out: this is for making an editable Word file or a plain PDF from the page's content.
+ */
+export function htmlToMarkdown(html) {
+  let h = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|template|svg|head|iframe|object|canvas)\b[\s\S]*?<\/\1>/gi, '');
+  const body = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(h); if (body) h = body[1];
+  const tables = [];
+  h = h.replace(/<table\b[\s\S]*?<\/table>/gi, (t) => {
+    const rows = [...t.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((r) => [...r[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) => inlineText(c[1]).replace(/\|/g, '/')));
+    tables.push(rows.filter((r) => r.length).map((r) => `| ${r.join(' | ')} |`).join('\n'));
+    return `\n\n@@TABLE${tables.length - 1}@@\n\n`;
+  });
+  h = h.replace(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, t) => { const x = inlineText(t); return /^https?:\/\//i.test(href) && x && x !== href ? `${x} (${href})` : x || ''; });
+  h = h.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, n, t) => `\n\n${'#'.repeat(Math.min(3, Number(n)))} ${inlineText(t).replace(/\*/g, '')}\n\n`);
+  h = h.replace(/<li\b[^>]*>([\s\S]*?)(?=<li\b|<\/[uo]l>)/gi, (_m, t) => `\n- ${inlineText(t.replace(/<\/li>/gi, ''))}`);
+  h = h.replace(/<\/?(ul|ol)\b[^>]*>/gi, '\n\n');
+  h = h.replace(/<(p|div|section|article|header|footer|main|nav|aside|blockquote|figure|figcaption|address|pre|form|fieldset|dl|dt|dd|tr)\b[^>]*>([\s\S]*?)(?=<\/?(?:p|div|section|article|header|footer|main|nav|aside|blockquote|figure|figcaption|address|pre|form|fieldset|dl|dt|dd|tr|h[1-6]|ul|ol)\b|@@TABLE|\n\n)/gi, (_m, _t, x) => `\n\n${inlineText(x)}\n\n`);
+  h = h.replace(/<br\s*\/?>/gi, '\n');
+  const lines = h.split('\n').map((l) => (/^(#{1,3} |- |@@TABLE)/.test(l.trim()) ? l.trim() : inlineText(l)));
+  return lines.join('\n').replace(/@@TABLE(\d+)@@/g, (_m, i) => tables[Number(i)]).replace(/\n{3,}/g, '\n\n').trim();
+}
 
 /** A Word file as Markdown (headings, lists, bold and italic, tables as rows of text). */
 export function docxToMarkdown(buf) {
@@ -59,7 +91,8 @@ export const markdownToText = (md) => String(md).replace(/^#{1,3}\s+/gm, '').rep
 export async function toMarkdown(name, buf) {
   if (/\.docx$/i.test(name)) return docxToMarkdown(buf);
   if (/\.(md|markdown|txt)$/i.test(name)) return buf.toString('utf8');
-  throw new Error('This kind of file cannot be converted. Word, Markdown and text files can.');
+  if (/\.html?$/i.test(name)) { const md = htmlToMarkdown(buf.toString('utf8')); if (!md) throw new Error('This web page has no text to convert.'); return md; }
+  throw new Error('This kind of file cannot be converted. Word, Markdown, text and web page files can.');
 }
 
 /** { filename, content } for the new file, in the wanted format ("docx", "md", "txt" or "html"). docx content is Markdown (the file maker builds the Word file from it). */
@@ -70,4 +103,11 @@ export async function convert(name, buf, to) {
   if (to === 'pdf') return { filename: `${stem}.pdf`, buffer: markdownToPdf(md, stem) };
   const content = to === 'html' ? markdownToHtml(md, stem) : to === 'txt' ? markdownToText(md) : md;
   return { filename: `${stem}.${to}`, content };
+}
+
+/** The same, as the bytes of the new file: { filename, data } with data in base64. Word files are built here from the Markdown. */
+export async function convertToBytes(name, buf, to) {
+  const r = await convert(name, buf, to);
+  const bytes = r.buffer ? Buffer.from(r.buffer) : to === 'docx' ? (await import('./office.js')).makeDocx(r.content) : Buffer.from(r.content, 'utf8');
+  return { filename: r.filename, data: Buffer.from(bytes).toString('base64') };
 }

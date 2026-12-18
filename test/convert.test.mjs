@@ -59,3 +59,15 @@ test('PDF output is a real PDF with the text in it, across several pages', async
   fs.rmSync(path.dirname(f), { recursive: true, force: true });
   assert.match(back, /Report/); assert.match(back, /Paragraph 59/); assert.match(back, /\(brackets\)/); assert.match(back, /one/); assert.match(back, /1\D{0,8}2/);
 });
+
+test("a web page converts to Markdown, Word and PDF: its text, headings, lists and tables; no scripts or styles", async () => {
+  const c = await import("../packages/core/lib/brain/convert.js")
+  const html = '<!doctype html><html><head><title>Bakery</title><style>body{color:red}</style><script>alert("x")</script></head><body><h1>Rosa&#39;s Bakery</h1><p>We bake <strong>sourdough</strong> &amp; more.</p><ul><li>Bread</li><li>Cakes</li></ul><table><tr><th>Item</th><th>Price</th></tr><tr><td>Loaf</td><td>&euro;4</td></tr></table><a href="https://x.example/menu">Menu</a></body></html>'
+  const md = c.htmlToMarkdown(html)
+  assert.match(md, /^# Rosa's Bakery/); assert.match(md, /We bake \*\*sourdough\*\* & more\./); assert.match(md, /- Bread\n- Cakes/)
+  assert.match(md, /\| Item \| Price \|\n\| Loaf \| €4 \|/); assert.match(md, /Menu \(https:\/\/x\.example\/menu\)/)
+  assert.doesNotMatch(md, /alert|color:red|Bakery<\/title>/)
+  const docx = await c.convertToBytes("bakery.html", Buffer.from(html), "docx"); assert.equal(docx.filename, "bakery.docx"); assert.equal(Buffer.from(docx.data, "base64").subarray(0, 2).toString(), "PK")
+  const pdf = await c.convertToBytes("bakery.html", Buffer.from(html), "pdf"); assert.equal(Buffer.from(pdf.data, "base64").subarray(0, 4).toString(), "%PDF")
+  await assert.rejects(c.convertToBytes("empty.html", Buffer.from("<script>x</script>"), "docx"), /no text/)
+})
