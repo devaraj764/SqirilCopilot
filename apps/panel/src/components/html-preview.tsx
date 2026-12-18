@@ -1,6 +1,7 @@
-import { Code2, Eye, Maximize2, Minimize2, Zap } from "lucide-react"
+import { Code2, Download, Eye, Maximize2, Minimize2, Zap } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 
 // A web page drawn from its HTML, in a sandboxed frame. The frame has an opaque origin (no allow-same-origin), so the page cannot
@@ -27,8 +28,58 @@ export function ScriptsToggle({ on, set }: { on: boolean; set: (v: boolean) => v
   )
 }
 
+// A code block's language → the file types it can be downloaded as: its own first, then plain text.
+const EXT: Record<string, [string, string]> = {
+  html: ["html", "Web page"], htm: ["html", "Web page"], xhtml: ["html", "Web page"], svg: ["svg", "SVG picture"], xml: ["xml", "XML"], css: ["css", "Stylesheet"],
+  js: ["js", "JavaScript"], javascript: ["js", "JavaScript"], jsx: ["jsx", "JavaScript (JSX)"], ts: ["ts", "TypeScript"], typescript: ["ts", "TypeScript"], tsx: ["tsx", "TypeScript (TSX)"],
+  py: ["py", "Python"], python: ["py", "Python"], json: ["json", "JSON"], yaml: ["yaml", "YAML"], yml: ["yaml", "YAML"], toml: ["toml", "TOML"], sql: ["sql", "SQL"],
+  sh: ["sh", "Shell script"], bash: ["sh", "Shell script"], zsh: ["sh", "Shell script"], md: ["md", "Markdown"], markdown: ["md", "Markdown"], csv: ["csv", "CSV table"],
+  go: ["go", "Go"], rust: ["rs", "Rust"], rs: ["rs", "Rust"], java: ["java", "Java"], c: ["c", "C"], cpp: ["cpp", "C++"], cs: ["cs", "C#"], php: ["php", "PHP"], rb: ["rb", "Ruby"], ruby: ["rb", "Ruby"],
+}
+/** The language a code block names (```html → "html"), or "" when it names none. */
+export const langOf = (cls: string) => (/language-([\w+#-]+)/.exec(cls)?.[1] ?? "").toLowerCase()
+
+function save(text: string, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), a = document.createElement("a")
+  a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+/** "Download as": the code saved as a file of its own type, as a web page when it is a picture, or as plain text. */
+export function DownloadAs({ code, lang, className }: { code: string; lang: string; className?: string }) {
+  const own = EXT[lang] ?? (looksLikePage(code) ? EXT.html : undefined)
+  const opts: [string, string, string][] = [] // extension, label, type
+  if (own) opts.push([own[0], own[1], own[0] === "html" ? "text/html" : own[0] === "svg" ? "image/svg+xml" : own[0] === "json" ? "application/json" : "text/plain"])
+  if (own?.[0] === "svg") opts.push(["html", "Web page", "text/html"])
+  opts.push(["txt", "Plain text", "text/plain"])
+  const base = own?.[0] === "html" ? (/<title>([^<]{1,60})<\/title>/i.exec(code)?.[1].trim().replace(/[^\w.\- ]+/g, "").replace(/\s+/g, "-").toLowerCase() || "page") : "code"
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<button type="button" aria-label="Download as" title="Download as a file" className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground", className)} />}>
+        <Download className="size-3" />Download as
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {opts.map(([ext, label, type]) => (
+          <DropdownMenuItem key={ext} onClick={() => save(ext === "html" && own?.[0] === "svg" ? `<!doctype html>\n<meta charset="utf-8">\n${code}\n` : code, `${base}.${ext}`, type)}>
+            {label}<span className="ml-auto pl-4 text-xs text-muted-foreground">.{ext}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Any other code block in the chat: the code, with "Download as" in its corner. */
+export function CodeBlock({ code, lang, children }: { code: string; lang: string; children: React.ReactNode }) {
+  return (
+    <div className="group/code relative">
+      {children}
+      <DownloadAs code={code} lang={lang} className="absolute top-1.5 right-1.5 bg-muted/90 opacity-0 transition-opacity group-hover/code:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100" />
+    </div>
+  )
+}
+
 /** An HTML code block in the chat: the page itself by default, with a switch to the code. */
-export function HtmlBlock({ code, children }: { code: string; children: React.ReactNode }) {
+export function HtmlBlock({ code, lang = "html", children }: { code: string; lang?: string; children: React.ReactNode }) {
   const [view, setView] = useState(true)
   const [tall, setTall] = useState(false)
   const [scripts, setScripts] = useState(false)
@@ -44,6 +95,7 @@ export function HtmlBlock({ code, children }: { code: string; children: React.Re
       <div className="flex items-center gap-1 border-b bg-muted/50 px-1.5 py-1 text-xs">
         <div className="flex rounded-lg bg-muted p-0.5" role="tablist" aria-label="Show">{tab(true, "Preview", Eye)}{tab(false, "Code", Code2)}</div>
         <span className="flex-1" />
+        <DownloadAs code={code} lang={lang} />
         {view && <ScriptsToggle on={scripts} set={setScripts} />}
         {view && <button type="button" onClick={() => setTall((t) => !t)} aria-label={tall ? "Make the preview smaller" : "Make the preview taller"} className="rounded-md p-1 text-muted-foreground hover:text-foreground">{tall ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}</button>}
       </div>
