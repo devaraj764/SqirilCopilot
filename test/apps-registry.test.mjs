@@ -24,14 +24,14 @@ const { zip } = await import("../packages/core/lib/brain/office.js")
 
 // The "site": serves index.json and the zips from memory, so a test can change what it says.
 const files = new Map()
-const load = () => { files.clear(); for (const f of ["index.json", "docx-manager/docx-manager-1.0.0.zip", "sheets-manager/sheets-manager-1.0.0.zip"]) files.set("/apps/" + f, fs.readFileSync(path.join(out, f))) }
+const load = () => { files.clear(); for (const f of ["index.json", "docx-manager/docx-manager-1.0.0.zip", "sheets-manager/sheets-manager-1.0.0.zip"]) files.set("/apps/" + (f === "index.json" ? "apps-index.json" : f), fs.readFileSync(path.join(out, f))) }
 let hits = 0
 const srv = http.createServer((req, res) => { hits++; if (req.url.startsWith("/latest/download/")) { res.writeHead(302, { location: "/apps/" + req.url.slice("/latest/download/".length) }).end(); return } const b = files.get(req.url); if (!b) { res.writeHead(404).end(); return } res.writeHead(200, { "content-type": "application/octet-stream" }).end(b) })
 await new Promise((r) => srv.listen(0, "127.0.0.1", r))
 const base = `http://127.0.0.1:${srv.address().port}/apps/`
-process.env.SQIRIL_APPS_INDEX = base + "index.json"
-const index = () => JSON.parse(files.get("/apps/index.json"))
-const setIndex = (apps) => files.set("/apps/index.json", Buffer.from(JSON.stringify({ apps })))
+process.env.SQIRIL_CLOUD_API = base
+const index = () => JSON.parse(files.get("/apps/apps-index.json"))
+const setIndex = (apps) => files.set("/apps/apps-index.json", Buffer.from(JSON.stringify({ apps })))
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex")
 const leftovers = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("sqiril-app-")).length
 const call = (id, tool, args) => mcp.call(`mcp_app_${id.replace(/-/g, "_")}_${tool}`, args)
@@ -156,24 +156,24 @@ test("an app from the list cannot be replaced by a folder app of the same id, an
 })
 
 test("the list address: https or this computer only; an unreachable site gives a plain sentence", async () => {
-  const keep = process.env.SQIRIL_APPS_INDEX
-  for (const bad of ["http://example.com/apps/index.json", "ftp://x/y", "not a url", "https://user:pw@example.com/x"]) { process.env.SQIRIL_APPS_INDEX = bad; assert.throws(() => registry.indexUrl(), /https|web address/) }
-  process.env.SQIRIL_APPS_INDEX = "http://127.0.0.1:1/apps/index.json"
+  const keep = process.env.SQIRIL_CLOUD_API
+  for (const bad of ["http://example.com/apps", "ftp://x/y", "not a url", "https://user:pw@example.com/x"]) { process.env.SQIRIL_CLOUD_API = bad; assert.throws(() => registry.indexUrl(), /https|web address/) }
+  process.env.SQIRIL_CLOUD_API = "http://127.0.0.1:1/apps"
   await assert.rejects(registry.list({ fresh: true }), /Could not reach the apps list/)
-  process.env.SQIRIL_APPS_INDEX = keep
+  process.env.SQIRIL_CLOUD_API = keep
 })
 
 test("a list that sits behind redirects, as a GitHub release does, works: the list, and its zips resolved against the list's own address", async () => {
-  const keep = process.env.SQIRIL_APPS_INDEX
+  const keep = process.env.SQIRIL_CLOUD_API
   load()
-  process.env.SQIRIL_APPS_INDEX = `http://127.0.0.1:${srv.address().port}/latest/download/index.json`
+  process.env.SQIRIL_CLOUD_API = `http://127.0.0.1:${srv.address().port}/latest/download`
   const rows = await registry.list({ fresh: true })
   assert.deepEqual(rows.map((r) => r.id).sort(), ["docx-manager", "sheets-manager"])
   assert.match(rows[0].url, /\/latest\/download\/(docx|sheets)-manager\//, "the zip is found next to the list, not at the redirect's target")
   const r = await apps.install({ registry: "sheets-manager" }, { folders: [docs] })
   assert.equal(r.app.source, "registry"); assert.equal(r.app.on, true)
   assert.equal(apps.remove("sheets-manager"), true)
-  process.env.SQIRIL_APPS_INDEX = `http://127.0.0.1:${srv.address().port}/latest/download/nothing.json`
+  process.env.SQIRIL_CLOUD_API = `http://127.0.0.1:${srv.address().port}/latest/nothing`
   await assert.rejects(registry.list({ fresh: true }), /The apps list is not published yet\./)
-  process.env.SQIRIL_APPS_INDEX = keep
+  process.env.SQIRIL_CLOUD_API = keep
 })

@@ -1,8 +1,8 @@
 // The apps list on the Sqiril site, and downloading an app from it.
 //
-//   <release>/apps-index.json   { "apps": [ { id, name, version, description, author, license, homepage, icon (data address), url, sha256, size, minSqirilVersion } ] }
-//   <release>/<id>-<version>.zip   the app: app.json and its files at the top of the zip, with a program that needs nothing installed
-// The release workflow builds both and attaches them to the GitHub release of each Sqiril version, so the list is the one that shipped with the newest release.
+//   <site>/apps-index.json   { "apps": [ { id, name, version, description, author, license, homepage, icon (data address), url, sha256, size, minSqirilVersion } ] }
+//   <site>/download/apps/<id>-<version>.zip   the app (forwarded to its GitHub release): app.json and its files at the top, needing nothing installed
+// <site> is SQIRIL_CLOUD_API, else the public Sqiril site. Each app's own repo publishes new versions there, so a new app needs no Sqiril release.
 //
 // Nothing is trusted because it came from the list: the zip must match the SHA-256 in the list (so it is what the list's publisher meant),
 // stay under the size limits, have only plain file names that stay inside the app folder, and carry an app.json that says the same id and
@@ -15,20 +15,25 @@ import path from 'node:path';
 import { unzip } from '../brain/extract.js';
 import { iconFromDataUrl } from './apps-icon.js';
 
-export const DEFAULT_INDEX = 'https://github.com/devaraj764/SqirilCopilot/releases/latest/download/apps-index.json';
+/** The Sqiril site (Cloudflare) that serves the apps, guides and plugins lists and their downloads. */
+export const DEFAULT_CLOUD_API = 'https://sqiril-copilot-site.akshara-sms.workers.dev';
 export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000, cacheMs: 10 * 60 * 1000 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-/** The address of the list: the newest Sqiril release on GitHub, unless SQIRIL_APPS_INDEX names another (https, or http on this computer, for tests and for people who run their own list). */
-export function indexUrl() {
-  const raw = String(process.env.SQIRIL_APPS_INDEX || '').trim() || DEFAULT_INDEX;
-  let u; try { u = new URL(raw); } catch { throw new Error('SQIRIL_APPS_INDEX is not a web address.'); }
+/** The Sqiril site's address: SQIRIL_CLOUD_API if set (https, or http on this computer, for tests and for people who run their own site), else the public one. */
+export function cloudApi() {
+  const raw = String(process.env.SQIRIL_CLOUD_API || '').trim() || DEFAULT_CLOUD_API;
+  let u; try { u = new URL(raw); } catch { throw new Error('SQIRIL_CLOUD_API is not a web address.'); }
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
-  if (u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))) throw new Error('The apps list must be on an https address (http only on this computer).');
+  if (u.username || u.password || u.search || u.hash || (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))) throw new Error('The Sqiril site must be on an https address (http only on this computer).');
+  if (!u.pathname.endsWith('/')) u.pathname += '/';
   return u.toString();
 }
+
+/** The address of the apps list on the Sqiril site. */
+export function indexUrl() { return new URL('apps-index.json', cloudApi()).toString(); }
 
 /** The bytes at a web address, up to `max`; throws a plain sentence on a failure or a larger file. */
 async function getBytes(url, max, what) {

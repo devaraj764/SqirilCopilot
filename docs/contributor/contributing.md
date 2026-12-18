@@ -34,7 +34,7 @@ All in `package.json`:
 | `npm run app:dev` | The desktop app without rebuilding it: the two watchers, the core from source (restarts when `packages/` changes) and `tauri dev`. The shell finds the running core and only opens its window. It first stops a Sqiril Copilot that is already running (the installed app, its core, or an earlier dev run; `scripts/dev-check.mjs`), because the same app id and port would make the new copy hand over and exit. On Windows it only reports the clash. After a panel change press Ctrl R in the window. Rust changes in `apps/desktop/src-tauri` recompile and restart the app on save |
 | `npm run app:build` | `tauri build` in `apps/desktop`: stages the app files and a Node.js runtime, then builds the installer for this system. Needs Rust and, on Linux, `libwebkit2gtk-4.1-dev` |
 
-`npm run dev` and `npm run app:dev` start the core with the settings in a `.env` file at the top of the repo, if there is one (it is not committed). For example `SQIRIL_APPS_INDEX=http://127.0.0.1:4777/apps-index.json` makes the Apps page read a test apps list instead of the one on GitHub.
+`npm run dev` and `npm run app:dev` start the core with the settings in a `.env` file at the top of the repo, if there is one (it is not committed). For example `SQIRIL_CLOUD_API=http://127.0.0.1:4788` makes Sqiril use the Sqiril site running on this computer (its apps list and downloads) instead of the public one.
 
 `npm run typecheck` checks `apps/panel/src` only (`tsconfig.json` has `"include": ["apps/panel/src"]`). The core and the extension are plain JavaScript with no type checking.
 
