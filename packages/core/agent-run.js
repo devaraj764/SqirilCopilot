@@ -14,7 +14,7 @@ import * as approvals from "./lib/safety/approvals.js";
 import * as settings from "./lib/base/settings.js";
 import { cleanHistory } from "./lib/agent/agent.js";
 import { record, clean } from "./lib/base/usage.js";
-import { pushNote, clearNotes, stopTools, resumeTools, setPaused, takeNotes, onNoteSeen, onToolDone, endedByUser } from "./lib/agent/tools.js";
+import { pushNote, clearNotes, stopTools, resumeTools, setPaused, takeNotes, onNoteSeen, onToolDone, endedByUser, taskFacts } from "./lib/agent/tools.js";
 import * as timeline from "./lib/base/timeline.js";
 import { dbg } from "./lib/base/debug.js";
 
@@ -39,7 +39,11 @@ class CopilotPage extends PageTools {
 export const providers = () => Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name }));
 export const agents = () => Object.entries(AGENTS).map(([id, a]) => ({ id, name: a.name, note: a.note }));
 
-export function createRunner({ callExt, broadcast }) {
+/** A task that acted on a page and says "done" is checked against the page first, but only where it pays: a plan said what "done" looks like, or the last action did not do what was expected. Cheap tasks stay fast. */
+export const wantsCheck = (f) => !!f && f.acted && (!!f.doneWhen || f.lastOutcome === 'bad');
+export const checkPrompt = (f) => `Before you finish, check the result on the page itself, not from memory. Read the page now (snapshot).${f.doneWhen ? ` You said the task is done when: ${f.doneWhen}.` : ''}${f.lastOutcome === 'bad' ? ' Your last action did not change the page the way you expected.' : ''} If the page shows the task is done, reply with your answer again, unchanged. If it does not, fix it if you can; if you cannot, begin the reply with [not done] and say in one line what is missing. Never say it is done on the strength of your own earlier text.`;
+
+export function createRunner({ callExt, broadcast, facts = taskFacts }) {
   const browser = new ChromeBrowser({ call: callExt });
   const page = new CopilotPage(browser);
   let current = null; // { ctrl }
@@ -150,13 +154,18 @@ export function createRunner({ callExt, broadcast }) {
         if (t?.tabId != null) { await browser.sync(); browser.current = t.tabId; }
       } catch { /* no usable tab, or Chrome is not connected: the tools say so */ }
       dbg(`[timing] before the agent: attach to the active tab ${Date.now() - tA} ms`);
-      let ok = false, finalText = "", failure = "";
+      let ok = false, finalText = "", failure = "", held = null, verified = false, shown = false;
       const emit = (kind, text) => {
         if (kind === "usage") {
           try { const u = JSON.parse(text); record(provider, provider, u); send({ kind, text: JSON.stringify(clean(u)) }); } catch { /* ignore */ }
           return;
         }
-        if (kind === "final") { const m = /^\s*\[not done\]\s*/i.exec(String(text)); ok = !m; if (m) text = String(text).slice(m[0].length); finalText = String(text); }
+        if (kind === "final") {
+          const m = /^\s*\[not done\]\s*/i.exec(String(text)); ok = !m; if (m) text = String(text).slice(m[0].length); finalText = String(text);
+          // An answer that says "done" after actions on a page is checked against the page before it is shown (see wantsCheck).
+          if (!verified && ok && !ctrl.signal.aborted && wantsCheck(facts())) { held = String(text); return; }
+          shown = true;
+        }
         else if (kind === "error") { ok = false; failure = String(text).slice(0, 200); }
         else if ((kind === "action" || kind === "thinking") && taskState === "preparing") setState("working");
         send({ kind, text });
@@ -166,6 +175,16 @@ export function createRunner({ callExt, broadcast }) {
           provider, model: cfg.models?.[provider], goal: goal + (() => { try { return siteKnowledge.shortcutsForGoal(goal); } catch { return ""; } })() + (() => { try { return page.isPrivate ? "" : mapsForGoal(goal); } catch { return ""; } })(), history: cleanHistory(rawHistory), page, emit, confirm,
           signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory,
         });
+        if (held !== null && !ctrl.signal.aborted) {
+          verified = true; const first = held; held = null;
+          setState("verifying", "checking the result on the page"); emit("status", "Checking the result on the page before I say it is done…");
+          try { timeline.add(taskId, "check", "checking the answer against the page"); } catch { /* timeline off */ }
+          const hist = [...cleanHistory(rawHistory), { role: "user", text: goal }, { role: "assistant", text: first }];
+          try {
+            await runCli({ provider, model: cfg.models?.[provider], goal: checkPrompt(facts()), history: hist, page, emit, confirm, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory });
+          } catch (e) { if (!ctrl.signal.aborted) dbg(`[check] ${e.message}`); }
+          if (!shown) emit("final", first); // the check gave no answer: show the one we had
+        }
       } catch (e) {
         emit("error", ctrl.signal.aborted ? "Stopped." : String(e.message || e));
       } finally {
