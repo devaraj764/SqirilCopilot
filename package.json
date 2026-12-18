@@ -13,7 +13,7 @@
     "ws": "^8.23.1"
   },
   "scripts": {
-    "dev": "npm run dev:window & npm run dev:panel & node packages/cli/bin/sqiril-copilot.js; kill 0",
+    "dev": "npm run dev:window & npm run dev:panel & node --env-file-if-exists=.env packages/cli/bin/sqiril-copilot.js; kill 0",
     "start": "node packages/cli/bin/sqiril-copilot.js",
     "build:window": "vite build",
     "build:panel": "vite build --config vite.panel.config.ts",
@@ -23,7 +23,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-reporter=spec \"test/*.test.mjs\"",
     "app:stage": "node apps/desktop/scripts/stage.mjs",
-    "app:dev": "node scripts/dev-check.mjs && (npm run dev:window & npm run dev:panel & node --watch-path=packages/core --watch-path=packages/cli packages/cli/bin/sqiril-copilot.js --no-open & (sleep 4; cd apps/desktop && tauri dev); kill 0)",
+    "app:dev": "node scripts/dev-check.mjs && (npm run dev:window & npm run dev:panel & node --env-file-if-exists=.env --watch-path=packages/core --watch-path=packages/cli packages/cli/bin/sqiril-copilot.js --no-open & (sleep 4; cd apps/desktop && tauri dev); kill 0)",
     "app:build": "npm run app:stage && cd apps/desktop && tauri build"
   },
   "devDependencies": {
