@@ -1,5 +1,5 @@
 import { ControlBar } from "@/components/chat/control-bar"
-import { LayoutDashboard, ArrowDown, ArrowUp, AtSign, Paperclip, Brain, Check, ChevronRight, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
+import { LayoutDashboard, CheckCheck, Clock, ArrowDown, ArrowUp, AtSign, Paperclip, Brain, Check, ChevronRight, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
 import { fmtCost, fmtTokens } from "@/lib/usage"
@@ -7,7 +7,7 @@ import type { AgentEvent, NavInfo, Provider } from "@/env"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { Tip } from "@/components/ui/tooltip"
-import type { Msg } from "./chat/types"
+import type { Msg, MsgState } from "./chat/types"
 import { parseApproval, wrap } from "./chat/types"
 import { group, Work } from "./chat/work"
 import { Reply } from "./chat/reply"
@@ -117,6 +117,14 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     const off = window.sqiril.onAgent((e: AgentEvent) => {
       if (e.kind === "paused") { setPaused(e.text === "1"); return }
       if (e.kind === "done") { setRunning(false); setPaused(false); return }
+      if (e.kind === "state") { // the core's task state: a follow-up task the core starts itself also shows as running
+        try { const s = JSON.parse(e.text) as { state: string }; const live = !["done", "not_done", "stopped", "idle"].includes(s.state); setRunning(live); if (!live) setPaused(false) } catch { /* ignore */ }
+        return
+      }
+      if (e.kind === "msg") { // a message's tick: queued, seen, answered, or dropped by Stop
+        try { const d = JSON.parse(e.text) as { id: string; state: MsgState; how?: string }; setMsgs((m) => m.map((x) => x.id === d.id && x.state !== "answered" ? { ...x, state: d.state, how: d.how } : x)) } catch { /* ignore */ }
+        return
+      }
       if (e.kind === "file") { // a file the Copilot made or changed: a card in the chat that opens in the viewer
         try { const f = JSON.parse(e.text) as ChatFile; setMsgs((m) => [...m, { kind: "assistant", text: "", files: [f] }]) } catch { /* not a file */ }
         return
@@ -189,9 +197,10 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
   }
   const dropPending = () => { for (const f of pending) void window.sqiril.chatFileRemove(chatId, f.id); setPending([]) } // not sent: do not leave them behind
   const start = (shown: string, task: string, history: { role: "user" | "assistant"; text: string }[], as?: string, files?: ChatFile[]) => {
-    setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m : [...m, { kind: "user", text: shown, ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
+    const id = crypto.randomUUID()
+    setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m.map((x) => (x === l ? { ...x, id, state: "received" as const } : x)) : [...m, { kind: "user", text: shown, id, state: "received", ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
     setGoal(""); setRunning(true)
-    window.sqiril.run(task, history, as ?? agent, noMem ? { noMemory: true } : undefined)
+    window.sqiril.run(task, history, as ?? agent, { ...(noMem ? { noMemory: true } : {}), msgId: id })
   }
 
   // "Ask Sqiril Copilot about..." from the page's right-click menu.
@@ -335,7 +344,8 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     const stored = (): ChatFile[] => pending.map(({ id, name, size, mime, path }) => ({ id, name, size, mime, path })) // the contents are for the Copilot, not kept in the chat
     if (running) {
       if (!g) return window.sqiril.stop()
-      window.sqiril.note(taskWith(g, pending)); setMsgs((m) => [...m, { kind: "user", text: g, ...(pending.length ? { files: stored() } : {}) }]); setPending([]); setGoal(""); return
+      const id = crypto.randomUUID()
+      window.sqiril.note(taskWith(g, pending), id); setMsgs((m) => [...m, { kind: "user", text: g, id, state: "received", ...(pending.length ? { files: stored() } : {}) }]); setPending([]); setGoal(""); return
     }
     if ((!g && !pending.length) || busyCmd) return
     const m = /^\/([\w-]+)\s*([\s\S]*)$/.exec(g)
@@ -477,6 +487,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
                 <>
                   {it.kind === "user" && it.files?.length ? <MessageFiles files={it.files} previews={previews.current} onOpen={setViewing} /> : null}
                   {it.text}
+                  {it.kind === "user" && it.state ? <MsgTick state={it.state} how={it.how} /> : null}
                 </>)}
             </div>
           ))}
@@ -585,4 +596,12 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
       </form>
     </div>
   )
+}
+
+/** Under the user's bubble: where the message is. Queued while the Copilot works, seen once it reached the model, answered, or
+ *  dropped because Stop was pressed before the Copilot read it. */
+function MsgTick({ state, how }: { state: MsgState; how?: string }) {
+  const label = state === "received" ? "Queued: I'll read it at my next step" : state === "seen" ? "Seen" : state === "answered" ? (how ? `Answered ${how}` : "Answered") : `Not read: ${how || "the task was stopped"}`
+  const Icon = state === "received" ? Clock : state === "seen" ? Check : state === "answered" ? CheckCheck : X
+  return <span title={label} className="mt-0.5 flex items-center justify-end gap-1 text-[10px] opacity-75"><Icon className="size-3" />{state === "received" ? "Queued" : state === "dropped" ? "Not read" : how ? "Answered the question" : ""}</span>
 }

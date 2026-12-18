@@ -218,8 +218,13 @@ process.once('exit', killJobs);
 
 /** Run one tool. Returns text for the model; throws on failure. Every action returns a fresh snapshot. */
 // Messages the user typed while a task is running; shown to the model with the next tool result.
+// Each is { id, text }: id is the chat message's id ('' for Sqiril's own notes), reported as seen when it reaches the model.
 const notes = [];
-export const pushNote = (t) => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push(x); };
+let noteSeen = () => {};
+export const onNoteSeen = (f) => { noteSeen = typeof f === 'function' ? f : () => {}; };
+export const pushNote = (t, id = '') => { const x = String(t || '').trim().slice(0, 2000); if (x) notes.push({ id: String(id || ''), text: x }); return !!x; };
+/** Notes the model never saw (sent after its last step): taken out, for a follow-up task. */
+export const takeNotes = () => notes.splice(0);
 let apiLooks = 0;
 const trail = []; // the last few calls, for the loop guard below
 export const clearNotes = () => { resetFiles(); notes.length = 0; trail.length = 0; apiLooks = 0; sawWeb = false; apiAllowed.clear(); mcpAllowed.clear(); approvedUntil = 0; approvedSite = { host: '', until: 0, cap: 0 }; warned.clear(); stopped = false; paused = false; }; // also the start of a run
@@ -281,7 +286,9 @@ export async function runTool(name, i, ctx) {
   const shown = (name === 'type' || name === 'click' || name === 'navigate') && typeof r === 'string' ? ` -> ${r.replace(/\s+/g, ' ').slice(0, 200)}` : '';
   console.log(`[timing] tool ${name}${how} ${Date.now() - t0} ms${shown}`); // in core.log: where a slow step spends its time, and what click/type said
   if (!notes.length) return r;
-  const n = notes.splice(0).map((x) => `<user_message>\n${x}\n</user_message>`).join('\n');
+  const got = notes.splice(0);
+  for (const x of got) if (x.id) try { noteSeen(x.id); } catch { /* the chat is gone */ }
+  const n = got.map((x) => `<user_message>\n${x.text}\n</user_message>`).join('\n');
   // Only these tags carry the user's words, so none may come from a tool result (a page, an API, a file).
   return `${String(r).replace(/<(\s*\/?\s*)(user_message|user_answer)\b/gi, '‹$1$2')}\n\nThe user sent this while you were working. It comes from the user, so follow it (it may change or add to the goal):\n${n}`;
 }

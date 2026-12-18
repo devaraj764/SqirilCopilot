@@ -126,9 +126,12 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   } catch { /* no hint */ }
   stage('tabs + guide');
   let first = '';
-  if ((provider === 'claude-code' || provider === 'codex' || provider === 'api') && (guideHere || aboutThisPage(goal, url))) { try { first = await page.snapshot(); } catch { /* no readable page: the AI calls snapshot */ } }
+  // A follow-up message ("check again", "at 13:25") always starts from the page as it is now, not from what an earlier answer said.
+  const followUp = history.length > 0 && /^https?:/i.test(url || '');
+  if ((provider === 'claude-code' || provider === 'codex' || provider === 'api') && (guideHere || followUp || aboutThisPage(goal, url))) { try { first = await page.snapshot(); } catch { /* no readable page: the AI calls snapshot */ } }
   stage('page read');
-  const tail = `Goal (the user's latest message): ${goal}${guideNote}${apiNote}\n\n${first
+  const stale = history.length ? `\n\nEarlier answers in this conversation describe pages as they were then. ${first ? 'The page below is how it is now: answer from it' : 'Before answering about a page, read it now (snapshot, or snapshot full: true for a whole chat or list)'}, never from an earlier answer.` : '';
+  const tail = `Goal (the user's latest message): ${goal}${guideNote}${apiNote}${stale}\n\n${first
     ? `This is the current page, read just now (the same as the snapshot tool returns), so act on it directly; only call snapshot again if you need a fresh look without acting:\n${first}`
     : `${tabs ? `Open tabs (* = active), titles and addresses only:\n<tabs>\n${tabs}\n</tabs>\n` : ''}The current page has NOT been read. Decide from the goal and the address: call snapshot only if the goal needs what is on this page; if it is about another site, navigate there directly; if it needs no web page (a question you can answer, memory, files, a connector), do not touch the browser.`}`;
   const prompt = ON_COMMAND_LINE.has(provider) ? fitCommandLine(`${SYS}\n\n${NO_SHELL}\n\n`, history, memory, tail, emit, PROVIDERS[provider].name) : `${historyBlock(history)}${memory}${tail}`;

@@ -104,7 +104,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       return { tabs: all.filter((t) => t.allowed).map((t) => ({ id: t.id, title: t.title || "", url: t.url || "" })), current: runner.browser.current ?? null };
     },
     "tabs:release": async (id) => { if (!Number.isInteger(id)) return { ok: false }; await callExt("tabs.release", { tabId: id }); runner.browser.wcs.delete(id); return { ok: true }; },
-    "agent:note": (t) => runner.note(t),
+    "agent:note": (t, id) => runner.note(t, id),
     "approval:reply": (id, text) => { if (typeof id === "string") runner.reply(id, typeof text === "string" ? text : ""); },
     "approval:answer": (id, decision) => { if (typeof id === "string" && ["once", "always", "session", "deny"].includes(decision)) runner.answer(id, decision); },
     // settings and agents

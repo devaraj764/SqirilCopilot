@@ -14,7 +14,7 @@ import * as approvals from "./lib/safety/approvals.js";
 import * as settings from "./lib/base/settings.js";
 import { cleanHistory } from "./lib/agent/agent.js";
 import { record, clean } from "./lib/base/usage.js";
-import { pushNote, clearNotes, stopTools, resumeTools, setPaused } from "./lib/agent/tools.js";
+import { pushNote, clearNotes, stopTools, resumeTools, setPaused, takeNotes, onNoteSeen } from "./lib/agent/tools.js";
 import { dbg } from "./lib/base/debug.js";
 
 /** The page tools, with the allowed-tabs list and tab address refreshed before each read (Chrome answers asynchronously). */
@@ -52,13 +52,21 @@ export function createRunner({ callExt, broadcast }) {
     // A card waiting for you is the hand-off: the page bar stops animating and says what it needs.
     if (m.kind === 'approval' || m.kind === 'approval-done') {
       try { const a = JSON.parse(m.text); if (m.kind === 'approval') waiting.set(a.id, String(a.action || '')); else waiting.delete(a.id); showState(); } catch { /* not a card */ }
+      if (current) queueMicrotask(() => setState(waiting.size ? 'waiting' : 'working'));
     }
     broadcast({ type: 'push', ch: 'agent:event', data: { kind: m.kind, text: m.text ?? '' } });
   };
   // Approvals and questions are shown in every UI; the first answer wins (see approvals.js).
   const confirm = (question, opts = {}) => approvals.ask(send, question, opts);
+  // A chat message's life: received (queued while a task works) -> seen (given to the model) -> answered (by the reply, or as the
+  // answer to an open question card); dropped when the task was stopped before the model saw it. The panel shows it on the bubble.
+  const msgState = (id, state, how = '') => { if (id) send({ kind: 'msg', text: JSON.stringify({ id, state, how }) }); };
+  onNoteSeen((id) => msgState(id, 'seen'));
+  // The task's state, one value every UI follows: preparing -> working <-> waiting -> done | not_done | stopped.
+  let taskState = 'idle';
+  const setState = (state, reason = '') => { if (state === taskState && !reason) return; taskState = state; send({ kind: 'state', text: JSON.stringify({ state, reason, at: Date.now() }) }); };
 
-  return {
+  const runner = {
     page,
     browser,
     /** What the MCP endpoint for outside agents needs: the page tools, the approval dialog, and the chat's activity line. */
@@ -70,6 +78,8 @@ export function createRunner({ callExt, broadcast }) {
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const ctrl = new AbortController();
       current = { ctrl };
+      setState("preparing", opts?.followUp ? "follow-up" : "");
+      msgState(msgId, "seen");
       callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun(); clearNotes(); siteKnowledge.resetReads();
       let answer = '', error = '';
@@ -96,16 +106,25 @@ export function createRunner({ callExt, broadcast }) {
     resume() { if (!paused) return; pushNote('The user paused you and may have used the page. Take a fresh snapshot before your next action.'); setPause(false); },
     isPaused: () => paused,
     stop() { if (current) stopTools(); current?.ctrl.abort(); approvals.cancelAll(); setPause(false); },
-    note: (t) => { if (typeof t === "string") pushNote(t); },
+    /** A message typed while a task works. If a question card is open, it is the answer to that card; otherwise it is queued. */
+    note: (t, id = "") => {
+      if (typeof t !== "string" || !t.trim()) return;
+      const q = approvals.openQuestion();
+      if (q) { approvals.reply(q, t); msgState(id, "answered", "the open question"); return; }
+      if (pushNote(t, id)) msgState(id, current ? "received" : "seen");
+    },
     async run(goal0, rawHistory, agentId = "general", opts = {}) {
       const noMemory = !!opts?.noMemory; // "memory off" for this chat: nothing is recalled, nothing is learned about the user
       if (current) throw new Error("A task is already running");
+      const msgId = String(opts?.msgId || "");
       const cfg = settings.load();
       const provider = cfg.provider;
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const goal = String(goal0 || "");
       const ctrl = new AbortController();
       current = { ctrl };
+      setState("preparing", opts?.followUp ? "follow-up" : "");
+      msgState(msgId, "seen");
       callExt('overlay.run', { on: true }).catch(() => {});
       page.startRun();
       page.learnOn = cfg.learnFromChats !== false; // a finished task may be offered as a map afterwards (page-tools.js, brain/learn.js)
@@ -118,14 +137,15 @@ export function createRunner({ callExt, broadcast }) {
         if (t?.tabId != null) { await browser.sync(); browser.current = t.tabId; }
       } catch { /* no usable tab, or Chrome is not connected: the tools say so */ }
       dbg(`[timing] before the agent: attach to the active tab ${Date.now() - tA} ms`);
-      let ok = false;
+      let ok = false, finalText = "", failure = "";
       const emit = (kind, text) => {
         if (kind === "usage") {
           try { const u = JSON.parse(text); record(provider, provider, u); send({ kind, text: JSON.stringify(clean(u)) }); } catch { /* ignore */ }
           return;
         }
-        if (kind === "final") { const m = /^\s*\[not done\]\s*/i.exec(String(text)); ok = !m; if (m) text = String(text).slice(m[0].length); }
-        else if (kind === "error") ok = false;
+        if (kind === "final") { const m = /^\s*\[not done\]\s*/i.exec(String(text)); ok = !m; if (m) text = String(text).slice(m[0].length); finalText = String(text); }
+        else if (kind === "error") { ok = false; failure = String(text).slice(0, 200); }
+        else if ((kind === "action" || kind === "thinking") && taskState === "preparing") setState("working");
         send({ kind, text });
       };
       try {
@@ -142,11 +162,29 @@ export function createRunner({ callExt, broadcast }) {
         waiting.clear();
         callExt("overlay.run", { on: false, outcome: ctrl.signal.aborted ? "stopped" : "done" }).catch(() => {});
         callExt("debug.release").catch(() => {}); // lets Chrome hide its "debugging this browser" bar
+        const aborted = ctrl.signal.aborted;
+        // Messages sent after the model's last step: never dropped. They become the next task at once, unless the user pressed Stop.
+        const late = takeNotes().filter((n) => n.id);
+        if (finalText) msgState(msgId, "answered");
+        setState(aborted ? "stopped" : ok ? "done" : "not_done", aborted ? "you pressed Stop" : ok ? "" : failure || "the task was not finished");
         send({ kind: "done" });
         // Learn in the background, now that the answer is on screen: memory, how sites work, shortcuts.
-        afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), stopped: ctrl.signal.aborted, noMemory });
+        afterRun({ goal, history: cleanHistory(rawHistory), ok, page, settings: settings.load(), emit: (kind, text) => send({ kind, text }), stopped: aborted, noMemory });
+        if (late.length && aborted) for (const n of late) msgState(n.id, "dropped", "you stopped the task before I read it");
+        else if (late.length) {
+          const history = [...(Array.isArray(rawHistory) ? rawHistory : []), { role: "user", text: goal }, ...(finalText ? [{ role: "assistant", text: finalText }] : [])];
+          const text = late.map((n) => n.text).join("\n\n");
+          const ids = late.map((n) => n.id);
+          setTimeout(() => {
+            for (const id of ids.slice(0, -1)) msgState(id, "seen"); // the last one is marked seen by the run itself
+            runner.run(`${text}\n\n(The user sent this while you were finishing the previous task.)`, history, agentId, { ...opts, msgId: ids[ids.length - 1], followUp: true })
+              .then(() => { for (const id of ids.slice(0, -1)) msgState(id, "answered"); })
+              .catch((e) => send({ kind: "error", text: String(e?.message || e) }));
+          }, 50);
+        }
       }
       return ok;
     },
   };
+  return runner;
 }

@@ -8,7 +8,7 @@ import { ApprovalCard } from "./approval-card"
 export function group(msgs: Msg[]): Item[] {
   const out: Item[] = []
   for (const m of msgs) {
-    if (m.kind === "user" || m.kind === "assistant" || m.kind === "error") { out.push({ type: "msg", kind: m.kind, text: m.text, ...(m.files?.length ? { files: m.files } : {}) }); continue }
+    if (m.kind === "user" || m.kind === "assistant" || m.kind === "error") { out.push({ type: "msg", kind: m.kind, text: m.text, ...(m.files?.length ? { files: m.files } : {}), ...(m.id ? { id: m.id, state: m.state, how: m.how } : {}) }); continue }
     let last = out[out.length - 1]
     if (!last || last.type !== "work") { last = { type: "work", steps: [] }; out.push(last) }
     last.steps.push({ kind: m.kind, text: m.text }) // kept in the order it happened, like a coding agent's transcript

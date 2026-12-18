@@ -81,6 +81,8 @@ export function reply(id, text) {
 }
 
 /** A run was stopped: anything still waiting is denied. */
+/** The id of the newest question card still open (not an approval), or ''. A message typed while it is open answers it. */
+export function openQuestion() { let id = ''; for (const [k, e] of pending) if (e.question && !e.secret) id = k; return id; }
 export function cancelAll() { for (const e of [...pending.values()]) e.finish(false, 'expired'); }
 
 export const resetSession = () => { allowAllThisSession = false; permissions.resetSession(); };
