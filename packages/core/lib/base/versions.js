@@ -3,7 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const sqirilVersion = () => { try { return String(JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'package.json'), 'utf8')).version || '0.0.0'); } catch { return '0.0.0'; } };
+// For a build that is ahead of its last release (a dev run with the next release's features): SQIRIL_VERSION in .env says which version it stands for, so
+// apps that need it can be tried. Only a version-looking value counts; it is used only to compare against apps' and notices' minimums.
+const VERSION_ENV = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
+export const sqirilVersion = () => {
+  const set = process.env.SQIRIL_VERSION;
+  if (set && VERSION_ENV.test(set)) return set;
+  try { return String(JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'package.json'), 'utf8')).version || '0.0.0'); } catch { return '0.0.0'; }
+};
 const triple = (v) => String(v).split(/[-+]/)[0].split('.').map((n) => Number(n) || 0);
 const tag = (v) => { const m = /^[^-+]*-([^+]*)/.exec(String(v)); return m ? m[1].split('.') : []; };
 /** Pre-release tags compared the way semver does: numbers as numbers, a number before a word, a shorter list before a longer one that starts the same. */

@@ -25,3 +25,14 @@ test("the apps page's gate: an app that asks for beta.4 is too new for beta.3, a
   const sqiril = "0.1.0-beta.3"
   assert.equal(older(sqiril, "0.1.0-beta.4"), true); assert.equal(older(sqiril, "0.1.0"), false); assert.equal(older(sqiril, "0.1.0-beta.3"), false)
 })
+
+test("SQIRIL_VERSION in the environment stands in for the build's version (a dev run ahead of its release); anything that is not a version is ignored", async () => {
+  const { sqirilVersion } = await import("../packages/core/lib/base/versions.js")
+  const was = process.env.SQIRIL_VERSION
+  try {
+    delete process.env.SQIRIL_VERSION; const real = sqirilVersion(); assert.match(real, /^\d+\.\d+\.\d+/)
+    process.env.SQIRIL_VERSION = "9.8.7-beta.1"; assert.equal(sqirilVersion(), "9.8.7-beta.1")
+    process.env.SQIRIL_VERSION = "latest; rm -rf"; assert.equal(sqirilVersion(), real, "not a version: ignored")
+    process.env.SQIRIL_VERSION = ""; assert.equal(sqirilVersion(), real)
+  } finally { if (was === undefined) delete process.env.SQIRIL_VERSION; else process.env.SQIRIL_VERSION = was }
+})
