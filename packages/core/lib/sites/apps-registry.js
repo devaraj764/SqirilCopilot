@@ -78,7 +78,7 @@ export function cleanIndex(raw, base, kind = 'app') {
   return out;
 }
 
-/** The items listed as Coming soon (no release yet), cleaned: a name and a description, and a repository address only when it is https. */
+/** The items listed as Coming soon (no release yet), cleaned: a name, a description and an icon (only a real SVG or PNG data address), and a repository address only when it is https. */
 export function cleanSoon(raw, kind = 'app') {
   const K = kindOf(kind), out = [], seen = new Set();
   for (const e of (Array.isArray(raw?.soon) ? raw.soon : []).slice(0, LIMITS.apps)) {
@@ -86,7 +86,8 @@ export function cleanSoon(raw, kind = 'app') {
     if (!K.idRe.test(id) || seen.has(id)) continue;
     const home = String(e?.homepage ?? '').trim();
     seen.add(id);
-    out.push({ id, name: cut(e?.name, 60) || id, description: cut(e?.description, 300), author: cut(e?.author, 60), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '' });
+    let icon = ''; try { icon = e?.icon ? iconFromDataUrl(e.icon) : ''; } catch { icon = ''; }
+    out.push({ id, name: cut(e?.name, 60) || id, description: cut(e?.description, 300), author: cut(e?.author, 60), icon, homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '' });
   }
   return out;
 }

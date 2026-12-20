@@ -19,7 +19,7 @@ type Details = { about: string; author: string; homepage: string; license: strin
 type AppRow = Details & { screen?: { opens: string[] } | null; toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
 type Preview = Details & { id: string; name: string; version: string; description: string; source: string; needsFolders: boolean; defaultFolders: string[]; tools: AppTool[]; warning: string }
 type Src = { id: string } | { folder: string } | { registry: string }
-type Soon = { id: string; name: string; description: string; homepage: string }
+type Soon = { id: string; name: string; description: string; homepage: string; icon?: string }
 type ListApp = Details & { toolsOnly?: boolean; id: string; name: string; version: string; description: string; size?: number; installed: boolean; installedVersion: string; installedFrom: string; updateAvailable: boolean; tooOld: boolean; minSqirilVersion: string }
 type Reply = { ok: boolean; error?: string; app?: AppRow; notes?: string[] }
 
@@ -289,7 +289,7 @@ export function AppsPage() {
           <Section title="Coming soon">
             <div className={GRID}>{shown.map((a) => (
               <div key={a.id} className="flex items-center gap-3 rounded-2xl border border-dashed bg-card/50 p-3">
-                <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-muted text-lg font-semibold text-muted-foreground">{a.name[0]}</span>
+                {a.icon ? <AppIcon src={a.icon} className="size-14 opacity-80 grayscale-[35%]" /> : <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-muted text-lg font-semibold text-muted-foreground">{a.name[0]}</span>}
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <span className="truncate text-sm font-semibold">{a.name}</span>
                   <span className="line-clamp-2 text-xs text-muted-foreground">{a.description}</span>

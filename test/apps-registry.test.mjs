@@ -184,8 +184,8 @@ test("the list says which apps are tool packs and which are Coming soon; a bad C
   files.set("/apps/apps-index.json", Buffer.from(JSON.stringify({
     apps: packed,
     soon: [
-      { id: "sheets", name: "Sheets", description: "Edit spreadsheets", author: "Sqiril", homepage: "https://github.com/devaraj764/sqiril-sheets" },
-      { id: "docs", name: "Docs", homepage: "javascript:alert(1)" },        // not https: no link
+      { id: "sheets", name: "Sheets", description: "Edit spreadsheets", author: "Sqiril", homepage: "https://github.com/devaraj764/sqiril-sheets", icon: `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#1e8e5a"/></svg>').toString("base64")}` },
+      { id: "docs", name: "Docs", homepage: "javascript:alert(1)", icon: "https://evil.example/x.svg" },        // not https: no link; an icon that is not a data address: none
       { id: "Bad Id!", name: "Nope" }, { id: "sheets", name: "Twice" }, null, 7,
     ],
   })))
@@ -197,6 +197,7 @@ test("the list says which apps are tool packs and which are Coming soon; a bad C
   assert.equal(soon[0].homepage, "https://github.com/devaraj764/sqiril-sheets")
   assert.equal(soon[1].homepage, "", "a link that is not https is dropped")
   assert.equal(soon[1].name, "Docs")
+  assert.match(soon[0].icon, /^data:image\/svg\+xml/, "a real icon comes through"); assert.equal(soon[1].icon, "", "anything else is dropped")
   // A list from an older site has no "soon" at all.
   setIndex(apps0)
   await apps.registryList({ fresh: true })
