@@ -72,7 +72,7 @@ export async function startMcpServer({ page, confirm, emit, onQuit, onShow, dev 
         }
         emit('action', actionLabel(params.name, args));
         try {
-          const text = await timed(timing, params.name, () => isTestTool(params.name) ? runTestTool(params.name, args, page) : runTool(params.name, args, { page, confirm, emit }));
+          const text = await timed(timing, params.name, () => isTestTool(params.name) ? runTestTool(params.name, args, page) : runTool(params.name, args, { page, confirm, emit }), () => page?.takeReadyStats?.());
           return { content: [{ type: 'text', text }] };
         } catch (e) {
           return { isError: true, content: [{ type: 'text', text: String(e.message || e) }] };

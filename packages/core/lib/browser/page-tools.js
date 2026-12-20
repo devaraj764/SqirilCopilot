@@ -367,10 +367,15 @@ export class PageTools {
   // Wait for the page to finish loading, then for it to stop changing (apps that draw after load, such as mail or dashboards).
   // The page is ready when it has finished loading, no spinner or progress bar is showing, and it has been quiet for a moment.
   // Web apps (WhatsApp, Gmail, Slack) fire "load" long before their screen is there, so a plain load event is not enough.
+  /** How the last page-ready wait went, for timing.js (numbers only): loadMs = until the browser said the page stopped loading, settleMs = the rest
+   *  (waiting for it to be quiet), graceMs = of that, time spent on a loading indicator that stayed on, capped = it gave up at the limit. Read once. */
+  takeReadyStats() { const s = this._ready; this._ready = null; return s; }
+
   async untilReady(max = 10000) {
     const t0 = Date.now();
     await sleep(150);
     while (await this.stillLoading() && Date.now() - t0 < max) await sleep(150);
+    const loadMs = Date.now() - t0;
     const left = Math.max(500, max - (Date.now() - t0));
     const r = await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
       let last = Date.now(); const t0 = Date.now();
@@ -390,6 +395,7 @@ export class PageTools {
       };
       tick();
     })`), left + 1500).catch(() => null);
+    this._ready = { loadMs, settleMs: Date.now() - t0 - loadMs, graceMs: r?.indicator ? 2500 : 0, capped: !r || !r.ok };
     return r ? `${r.ok ? 'ready' : 'still changing after'} ${Date.now() - t0} ms${r.indicator ? ' (a loading indicator stayed on, so it was treated as part of the page)' : ''}` : 'readiness unknown';
   }
 
