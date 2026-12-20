@@ -16,6 +16,7 @@ import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tip } from "@/components/ui/tooltip"
 import type { ManagedFile } from "@/env"
+import { openFileIn, useOpenersFor } from "@/components/open-in-app"
 import { navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
@@ -60,6 +61,7 @@ const kindLabel = (name: string) => { const e = (/\.([^.]+)$/.exec(name)?.[1] ??
 const where = (f: ManagedFile) => [kindLabel(f.name), f.source === "chat" ? f.chatTitle : f.source === "my" ? f.note : ""].filter(Boolean).join(" · ")
 
 function Actions({ f, onDelete, onRename }: { f: ManagedFile; onDelete: () => void; onRename: () => void }) {
+  const openers = useOpenersFor(f.name)
   return (
     <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
       <Tip label="Delete"><Button variant="ghost" size="icon-sm" aria-label={`Delete ${shown(f)}`} className="hover:text-destructive" onClick={onDelete}><Trash2 /></Button></Tip>
@@ -67,6 +69,7 @@ function Actions({ f, onDelete, onRename }: { f: ManagedFile; onDelete: () => vo
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`More for ${shown(f)}`} />}><MoreHorizontal /></DropdownMenuTrigger>
         <DropdownMenuContent>
           {!f.missing && <DropdownMenuItem onClick={() => navigate(hrefOf(f))}><ExternalLink className="size-4" />Open</DropdownMenuItem>}
+          {!f.missing && openers.map((a) => <DropdownMenuItem key={a.id} onClick={() => openFileIn(a, f.ref)}><ExternalLink className="size-4" />Open in {a.name}</DropdownMenuItem>)}
           {f.source === "my" && <DropdownMenuItem onClick={onRename}><Pencil className="size-4" />Rename and add a note</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => { void window.sqiril.filesReveal(f.ref) }}><FolderOpen className="size-4" />Show in folder</DropdownMenuItem>
           <DropdownMenuSeparator />

@@ -15,9 +15,9 @@ const lineOf = (s) => [s.command, ...s.args].map((x) => (/[\s"']/.test(x) ? JSON
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 /** The items of one kind on the Sqiril site: kind 'guide' or 'plugin', each marked when it is already here. */
-export async function list(kind, { fresh = false } = {}) {
+export async function list(kind) {
   if (kind !== 'guide' && kind !== 'plugin') throw new Error('There is no such kind of item.');
-  const items = await registry.list({ kind, fresh });
+  const items = await registry.list({ kind });
   if (kind === 'plugin') { const have = new Set(mcpServers.list().map((s) => s.id)); return items.map((x) => ({ ...x, installed: have.has(x.id) })); }
   const have = new Set(sitePacks.list().filter((p) => p.source === 'catalog').map((p) => p.host));
   return items.map((x) => ({ ...x, installed: have.has(x.id) }));

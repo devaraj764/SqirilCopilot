@@ -11,29 +11,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { FileViewer, type ConvertTo, type ViewFile } from "@/components/file-viewer"
 import { ConfirmDelete, FileManager } from "@/components/file-manager"
 import { PageShell } from "@/components/page-shell"
-import { appWindowUrl, openAppWindow } from "@/lib/app-window"
-import { core } from "@/lib/core"
+import { openFileIn, ScreenAppsContext, useOpenersFor, useScreenApps } from "@/components/open-in-app"
 import { navigate, segs } from "@/lib/route"
 
 type Loaded = { ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string; preview?: string; doc?: ViewFile["doc"] }
 type Target = { kind: "my"; id: string } | { kind: "chat"; chat: string; id: string }
-type Opener = { id: string; name: string }
-
-/** The installed apps, switched on, that open this kind of file (an editor with a screen), for the "Open in" buttons. */
-function useOpeners(name: string | undefined) {
-  const [list, setList] = useState<Opener[]>([])
-  useEffect(() => {
-    const ext = /\.[^./\\]+$/.exec(name ?? "")?.[0].toLowerCase()
-    if (!ext) { setList([]); return }
-    let live = true
-    type Row = { id: string; name: string; on: boolean; error?: string; withdrawn?: string; screen?: { opens: string[] } | null }
-    ;(core.rpc("apps:list", [], true) as Promise<Row[]>)
-      .then((rows) => live && setList(rows.filter((a) => a.on && !a.error && !a.withdrawn && a.screen?.opens.includes(ext)).map((a) => ({ id: a.id, name: a.name }))))
-      .catch(() => live && setList([]))
-    return () => { live = false }
-  }, [name])
-  return list
-}
 
 const targetOf = (): Target | null => {
   const s = segs()
@@ -91,9 +73,7 @@ function FilePage({ target }: { target: Target }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = target.kind === "my" ? `my:${target.id}` : `chat:${target.chat}/${target.id}`
-  const openers = useOpeners(file?.name)
-  // The app's own window, with this file open in it; where a window cannot be made (a blocked pop-up) it takes this one over, and Back comes here.
-  const openIn = (a: Opener) => { if (!openAppWindow(a.id, ref)) window.location.assign(appWindowUrl(a.id, ref)) }
+  const openers = useOpenersFor(file?.name)
   const remove = async () => {
     setBusy(true)
     await window.sqiril.filesDelete([ref]).catch(() => {})
@@ -104,7 +84,7 @@ function FilePage({ target }: { target: Target }) {
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="sm" onClick={() => navigate("/files")}><ArrowLeft />Files</Button>
         <span className="flex-1" />
-        {openers.map((a) => <Button key={a.id} variant="outline" size="sm" className="rounded-full" onClick={() => openIn(a)}><ExternalLink />Open in {a.name}</Button>)}
+        {openers.map((a) => <Button key={a.id} variant="outline" size="sm" className="rounded-full" onClick={() => openFileIn(a, ref)}><ExternalLink />Open in {a.name}</Button>)}
         {file && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setAsking(true)}><Trash2 />Delete</Button>}
       </div>
       {asking && file && <ConfirmDelete names={[file.name]} mine={target.kind === "my" ? 1 : 0} busy={busy} onCancel={() => setAsking(false)} onConfirm={() => { void remove() }} />}
@@ -119,10 +99,14 @@ function FilePage({ target }: { target: Target }) {
 export function FilesRoute() {
   const [target, setTarget] = useState(targetOf)
   useEffect(() => { const f = () => setTarget(targetOf()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
-  if (target) return <FilePage key={fileHref(target)} target={target} />
+  const screenApps = useScreenApps() // the apps that can open a file: for "Open in" on the file's page and in the list
   return (
-    <PageShell icon={FolderOpen} title="Files" wide description="Every file Sqiril holds: yours, the ones attached in chats and the ones the Copilot made. Click one to open it.">
-      <Card><CardContent><FileManager /></CardContent></Card>
-    </PageShell>
+    <ScreenAppsContext.Provider value={screenApps}>
+      {target ? <FilePage key={fileHref(target)} target={target} /> : (
+        <PageShell icon={FolderOpen} title="Files" wide description="Every file Sqiril holds: yours, the ones attached in chats and the ones the Copilot made. Click one to open it.">
+          <Card><CardContent><FileManager /></CardContent></Card>
+        </PageShell>
+      )}
+    </ScreenAppsContext.Provider>
   )
 }

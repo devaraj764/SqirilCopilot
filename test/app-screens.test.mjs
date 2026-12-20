@@ -158,10 +158,29 @@ test("opening a file of the Files page: the screen is told which file; an app th
   assert.equal(o.file.name, "Budget.xlsx"); assert.equal(fs.readFileSync(o.file.path, "utf8"), "x"); assert.ok(o.file.path.startsWith(path.join(data, "my-files")), "the stored copy in My files")
   assert.equal(screens.open("reach1", `chat:made-files/${madeFile.id}`).file.name, "Plan.xlsx", "a file the Copilot made too")
   assert.equal("file" in screens.open("reach1"), false, "no file asked for: none given")
-  assert.throws(() => screens.open("nofold", `my:${mine.id}`), /Editor nofold cannot reach this file yet.*"My files"/, "an app without the folder says what to add")
+  assert.throws(() => screens.open("nofold", `my:${mine.id}`), /Editor nofold cannot reach this file yet. It has not been given My files/, "an app without the folder says what to add")
   assert.throws(() => screens.open("reach1", `my:${csv.id}`), /does not open \.csv files/)
   for (const bad of ["/etc/passwd", "../x", "my:../x", "my:nope", `my:${mine.id}/../x`, "chat:abc/def", `chat:made-files/${madeFile.id}/..`, "chat:made-files/00000000-0000-0000-0000-000000000000", ""]) {
     if (bad === "") { assert.equal("file" in screens.open("reach1", bad), false); continue } // no ref at all is "no file"
     assert.throws(() => screens.open("reach1", bad), /not there any more/, bad)
   }
+})
+
+test("an app that was installed without the Files page's folder can be given it from the window, for that file's folder only", async () => {
+  const myfiles = await import("../packages/core/lib/brain/myfiles.js")
+  const chatfiles = await import("../packages/core/lib/brain/chatfiles.js")
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-grant-")); made.push(tmp)
+  fs.writeFileSync(path.join(tmp, "G.xlsx"), "g")
+  const mine = myfiles.add(path.join(tmp, "G.xlsx"))
+  const attached = chatfiles.add("chat-grant-1", [{ name: "A.xlsx", data: Buffer.from("a").toString("base64") }]).files[0]
+  await makeApp("grantme", undefined, [tmp])
+  let err; try { screens.open("grantme", `my:${mine.id}`) } catch (e) { err = e }
+  assert.match(err.message, /cannot reach this file yet. It has not been given My files/); assert.deepEqual(err.grant, { label: "My files" })
+  try { screens.open("grantme", `chat:chat-grant-1/${attached.id}`) } catch (e) { err = e }
+  assert.equal(err.grant, undefined, "a chat's attachment cannot be added this way: its folder holds every chat's files")
+  await assert.rejects(screens.grantFolder("grantme", `chat:chat-grant-1/${attached.id}`), /Only the folders behind the Files page/)
+  await assert.rejects(screens.grantFolder("grantme", "/etc"), /Only the folders behind the Files page/)
+  assert.equal((await screens.grantFolder("grantme", `my:${mine.id}`)).label, "My files")
+  assert.equal(screens.open("grantme", `my:${mine.id}`).file.name, "G.xlsx", "now it opens")
+  assert.ok(apps.list().find((a) => a.id === "grantme").folders.some((f) => f === fs.realpathSync(tmp)), "the folder it had stays")
 })

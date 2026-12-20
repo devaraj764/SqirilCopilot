@@ -404,14 +404,19 @@ export function remove(id) {
   return true;
 }
 
-/** The apps list on the site, with whether each is installed and whether a newer version is there. */
-/** The items on the list that are not released yet: shown as Coming soon. */
-export const registrySoon = ({ fresh = false } = {}) => registry.soon({ fresh });
+/** The items on the list that are not released yet: shown as Coming soon. Read from the site now. */
+export const registrySoon = () => registry.soon();
 
-export async function registryList({ fresh = false } = {}) {
+const withInstalled = (items) => {
   const recs = readRecords();
-  return (await registry.list({ fresh })).map((a) => {
+  return items.map((a) => {
     const rec = recs[a.id];
     return { ...a, installed: !!rec, installedVersion: rec?.version ?? '', installedFrom: rec?.source ?? '', updateAvailable: !!rec && rec.source === 'registry' && older(rec.version, a.version), tooOld: !!a.minSqirilVersion && older(sqirilVersion(), a.minSqirilVersion) };
   });
-}
+};
+
+/** The apps list on the site, read now, with whether each is installed and whether a newer version is there. */
+export async function registryList() { return withInstalled((await registry.read()).items); }
+
+/** The apps list and the Coming soon list from one read of the site: { apps, soon }. */
+export async function registryAll() { const { items, soon } = await registry.read(); return { apps: withInstalled(items), soon }; }

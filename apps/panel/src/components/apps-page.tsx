@@ -233,13 +233,16 @@ export function AppsPage() {
   const [soon, setSoon] = useState<Soon[]>([])
   const cloud = useCloudStatus()
   const load = useCallback(() => rpc<AppRow[]>("apps:list").then(setRows).catch(() => {}), [])
-  const loadList = useCallback((fresh = false) => {
+  // The list is read from the site each time. `blank`: show the loading placeholders while it is read, never the list from before (a reload after your own
+  // install or removal keeps the page as it is and swaps in the new list, so an open app page does not close under you).
+  const loadList = useCallback((blank = true) => {
     setListErr("")
-    return rpc<{ ok: boolean; error?: string; apps?: ListApp[]; soon?: Soon[] }>("apps:registry", fresh).then((r) => { if (r.ok) { setListed(r.apps ?? []); setSoon(r.soon ?? []) } else { setListed([]); setListErr(r.error ?? "Could not read the apps list.") } }).catch(() => { setListed([]); setListErr("Could not read the apps list.") })
+    if (blank) { setListed(null); setSoon([]) }
+    return rpc<{ ok: boolean; error?: string; apps?: ListApp[]; soon?: Soon[] }>("apps:registry").then((r) => { if (r.ok) { setListed(r.apps ?? []); setSoon(r.soon ?? []) } else { setListed([]); setSoon([]); setListErr(r.error ?? "Could not read the apps list.") } }).catch(() => { setListed([]); setSoon([]); setListErr("Could not read the apps list.") })
   }, [])
   useEffect(() => { void load(); void loadList() }, [load, loadList])
-  useEffect(() => { if (cloud.s?.live && listErr) void loadList(true) }, [cloud.s?.live]) // eslint-disable-line react-hooks/exhaustive-deps
-  const changed = useCallback(() => { void load(); void loadList() }, [load, loadList])
+  useEffect(() => { if (cloud.s?.live && listErr) void loadList() }, [cloud.s?.live]) // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = useCallback(() => { void load(); void loadList(false) }, [load, loadList])
 
   const { installed, available } = useMemo(() => {
     const onList = new Map((listed ?? []).map((a) => [a.id, a]))
@@ -278,7 +281,7 @@ export function AppsPage() {
 
       <Section title={installed.length ? "Get more apps" : "Get apps"}>
         {listed === null && <div className={GRID}>{[0, 1, 2].map((i) => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>}
-        {listErr && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{listErr} <button type="button" className="underline" onClick={() => void loadList(true)}>Try again</button></p>}
+        {listErr && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{listErr} <button type="button" className="underline" onClick={() => void loadList()}>Try again</button></p>}
         {shownAvailable.length > 0 && <div className={GRID}>{shownAvailable.map((it) => <Tile key={it.key} it={it} onOpen={(get) => show(it, get)} />)}</div>}
         {listed !== null && !listErr && !shownAvailable.length && <p className="text-xs text-muted-foreground">{q.trim() ? "No app on the list matches." : "You have every app on the list."}</p>}
         <p className="text-[11px] text-muted-foreground">Each app is built in its own public repository. Sqiril downloads it, checks it against its fingerprint, and shows you what it can do before anything is installed. <button type="button" className="underline" onClick={() => void loadList(true)}>Refresh the list</button></p>

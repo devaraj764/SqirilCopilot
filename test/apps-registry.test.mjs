@@ -40,7 +40,7 @@ before(load)
 after(async () => { srv.closeAllConnections?.(); srv.close(); await mcp.closeAll(); fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true }) })
 
 test("the list shows both apps with icon, author, licence and a fingerprint, and nothing is installed", async () => {
-  const rows = await apps.registryList({ fresh: true })
+  const rows = await apps.registryList()
   assert.deepEqual(rows.map((r) => r.id).sort(), ["docx-manager", "sheets-manager"])
   for (const r of rows) {
     assert.match(r.icon, /^data:image\/svg\+xml;base64,/); assert.equal(r.author, "Sqiril"); assert.equal(r.license, "MIT"); assert.match(r.sha256, /^[0-9a-f]{64}$/)
@@ -86,11 +86,11 @@ const TEMPLATE = JSON.parse(fs.readFileSync(path.join(out, "index.json"), "utf8"
 const entryFor = (id, buf, extra = {}) => ({ ...TEMPLATE, id, url: `${id}.zip`, sha256: sha(buf), size: buf.length, ...extra })
 const goodApp = JSON.parse(fs.readFileSync("test/fixtures/apps/docx-manager/app.json", "utf8"))
 const appJson = (o = {}) => Buffer.from(JSON.stringify({ ...goodApp, run: { command: "node", args: ["server.mjs"] }, ...o }))
-const publish = async (id, entries, extra) => { const z = zip(entries); files.set(`/apps/${id}.zip`, z); setIndex([entryFor(id, z, extra)]); await registry.list({ fresh: true }); return z }
+const publish = async (id, entries, extra) => { const z = zip(entries); files.set(`/apps/${id}.zip`, z); setIndex([entryFor(id, z, extra)]); await registry.list(); return z }
 
 test("a zip with a file name that leaves the folder, a missing app.json, or a different id or version is refused", async () => {
   const before = leftovers()
-  await registry.list({ fresh: true })
+  await registry.list()
   await publish("evil-app", [{ name: "app.json", data: appJson({ id: "evil-app" }) }, { name: "server.mjs", data: "" }, { name: "../escape.txt", data: "x" }])
   await assert.rejects(apps.install({ registry: "evil-app" }, { folders: [docs] }), /file name that is not allowed/)
   await publish("evil-app", [{ name: "app.json", data: appJson({ id: "evil-app" }) }, { name: "a\\b.txt", data: "x" }, { name: "server.mjs", data: "" }])
@@ -107,7 +107,7 @@ test("a zip with a file name that leaves the folder, a missing app.json, or a di
 test("an app that needs a newer Sqiril is refused with a plain sentence", async () => {
   const z = zip([{ name: "app.json", data: appJson({ id: "future-app", minSqirilVersion: "99.0.0" }) }, { name: "server.mjs", data: "" }, { name: "icon.svg", data: fs.readFileSync("test/fixtures/apps/docx-manager/icon.svg") }])
   files.set("/apps/future-app.zip", z); setIndex([entryFor("future-app", z, { minSqirilVersion: "99.0.0" })])
-  assert.equal((await apps.registryList({ fresh: true }))[0].tooOld, true)
+  assert.equal((await apps.registryList())[0].tooOld, true)
   await assert.rejects(apps.install({ registry: "future-app" }, { folders: [docs] }), /needs Sqiril 99\.0\.0 or newer/)
 })
 
@@ -117,7 +117,7 @@ test("list entries that point to another site, have a bad fingerprint, are too l
   const e = (o) => ({ ...good().apps[0], ...o })
   setIndex([e({ id: "ok-app", url: "ok-app.zip" }), e({ id: "far-app", url: "http://127.0.0.2:9/x.zip" }), e({ id: "badsha-app", sha256: "abc" }), e({ id: "huge-app", size: 99 * 1024 * 1024 }), e({ id: "ok-app", url: "dup.zip" }), e({ id: "Bad Id" }),
     e({ id: "evilicon-app", icon: "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64") }), e({ id: "web-app", homepage: "javascript:alert(1)" })])
-  const rows = await registry.list({ fresh: true })
+  const rows = await registry.list()
   assert.deepEqual(rows.map((r) => r.id), ["ok-app", "evilicon-app", "web-app"])
   assert.equal(rows.find((r) => r.id === "evilicon-app").icon, "", "a script in the icon: the app is listed without an icon"); assert.equal(rows.find((r) => r.id === "web-app").homepage, "")
   load()
@@ -133,16 +133,16 @@ test("icons: a plain SVG or PNG passes; scripts, links, embedded images, a fake 
 
 test("an update: a newer version on the list is offered, and installing it replaces the old one and keeps the folders", async () => {
   load()
-  const base1 = await apps.registryList({ fresh: true })
+  const base1 = await apps.registryList()
   assert.equal(base1.find((a) => a.id === "docx-manager").updateAvailable, false)
   const files2 = [{ name: "app.json", data: appJson({ version: "1.0.1" }) }, { name: "server.mjs", data: fs.readFileSync(path.join(process.env.SQIRIL_DATA, "apps", "docx-manager", "server.mjs")) }, { name: "icon.svg", data: fs.readFileSync("test/fixtures/apps/docx-manager/icon.svg") }]
   const z = zip(files2); files.set("/apps/docx-manager/docx-manager-1.0.1.zip", z)
   setIndex([entryFor("docx-manager", z, { version: "1.0.1", url: "docx-manager/docx-manager-1.0.1.zip" })])
-  const row = (await apps.registryList({ fresh: true }))[0]
+  const row = (await apps.registryList())[0]
   assert.equal(row.installedVersion, "1.0.0"); assert.equal(row.updateAvailable, true)
   const r = await apps.install({ registry: "docx-manager" }, { folders: [docs] })
   assert.equal(r.app.installedVersion, "1.0.1"); assert.deepEqual(r.app.folders, [fs.realpathSync(docs)])
-  assert.equal((await apps.registryList({ fresh: true }))[0].updateAvailable, false)
+  assert.equal((await apps.registryList())[0].updateAvailable, false)
   assert.match(body(await call("docx-manager", "docx_read", { path: path.join(docs, "hello.docx") })), /From the list\./)
 })
 
@@ -159,7 +159,7 @@ test("the list address: https or this computer only; an unreachable site gives a
   const keep = process.env.SQIRIL_CLOUD_API
   for (const bad of ["http://example.com/apps", "ftp://x/y", "not a url", "https://user:pw@example.com/x"]) { process.env.SQIRIL_CLOUD_API = bad; assert.throws(() => registry.indexUrl(), /https|web address/) }
   process.env.SQIRIL_CLOUD_API = "http://127.0.0.1:1/apps"
-  await assert.rejects(registry.list({ fresh: true }), /Could not reach the apps list/)
+  await assert.rejects(registry.list(), /Could not reach the apps list/)
   process.env.SQIRIL_CLOUD_API = keep
 })
 
@@ -167,14 +167,14 @@ test("a list that sits behind redirects, as a GitHub release does, works: the li
   const keep = process.env.SQIRIL_CLOUD_API
   load()
   process.env.SQIRIL_CLOUD_API = `http://127.0.0.1:${srv.address().port}/latest/download`
-  const rows = await registry.list({ fresh: true })
+  const rows = await registry.list()
   assert.deepEqual(rows.map((r) => r.id).sort(), ["docx-manager", "sheets-manager"])
   assert.match(rows[0].url, /\/latest\/download\/(docx|sheets)-manager\//, "the zip is found next to the list, not at the redirect's target")
   const r = await apps.install({ registry: "sheets-manager" }, { folders: [docs] })
   assert.equal(r.app.source, "registry"); assert.equal(r.app.on, true)
   assert.equal(apps.remove("sheets-manager"), true)
   process.env.SQIRIL_CLOUD_API = `http://127.0.0.1:${srv.address().port}/latest/nothing`
-  await assert.rejects(registry.list({ fresh: true }), /The apps list is not published yet\./)
+  await assert.rejects(registry.list(), /The apps list is not published yet\./)
   process.env.SQIRIL_CLOUD_API = keep
 })
 
@@ -189,7 +189,7 @@ test("the list says which apps are tool packs and which are Coming soon; a bad C
       { id: "Bad Id!", name: "Nope" }, { id: "sheets", name: "Twice" }, null, 7,
     ],
   })))
-  const rows = await apps.registryList({ fresh: true })
+  const rows = await apps.registryList()
   assert.equal(rows.find((r) => r.id === packed[0].id).toolsOnly, true)
   assert.equal(rows.find((r) => r.id === packed[1].id).toolsOnly, undefined, "only a real true counts")
   const soon = await apps.registrySoon()
@@ -200,13 +200,13 @@ test("the list says which apps are tool packs and which are Coming soon; a bad C
   assert.match(soon[0].icon, /^data:image\/svg\+xml/, "a real icon comes through"); assert.equal(soon[1].icon, "", "anything else is dropped")
   // A list from an older site has no "soon" at all.
   setIndex(apps0)
-  await apps.registryList({ fresh: true })
+  await apps.registryList()
   assert.deepEqual(await apps.registrySoon(), [])
 })
 
 test("a version the site withdrew is switched off with the reason shown, cannot be switched back on, and is never removed", async () => {
   const id = index().apps[0].id, version = index().apps[0].version
-  await apps.registryList({ fresh: true })
+  await apps.registryList()
   const r = await apps.install({ registry: id }, { folders: [docs] })
   assert.equal(r.app.on, true, "installed and on")
   assert.deepEqual(apps.enforceWithdrawn([{ kind: "app", id: "something-else", version, note: "not this one" }, { kind: "app", id, version: "9.9.9", note: "another version" }]), [], "only the installed version counts")
@@ -224,4 +224,22 @@ test("a version the site withdrew is switched off with the reason shown, cannot 
   assert.equal(after.withdrawn, ""); assert.equal(after.on, false)
   assert.equal(apps.setOn(id, true).on, true, "the person can switch it on again")
   await apps.remove(id)
+})
+
+test("the list is read from the site every time: a change shows at once, an unreachable site is an error and not an old list, and asks made at the same moment share one read", async () => {
+  load()
+  assert.equal((await registry.list()).length, 2)
+  setIndex([])
+  assert.equal((await registry.list()).length, 0, "the site changed: the next read shows it, with no waiting for a cache")
+  load()
+  const start = hits
+  const [a, b, c] = await Promise.all([registry.list(), registry.soon(), apps.registryAll()])
+  assert.equal(hits - start, 1, "three asks at the same moment: one request to the site")
+  assert.equal(a.length, 2); assert.deepEqual(b, []); assert.equal(c.apps.length, 2); assert.deepEqual(c.soon, [])
+  await registry.list(); await registry.list()
+  assert.equal(hits - start, 3, "one after another: one request each")
+  const keep = process.env.SQIRIL_CLOUD_API
+  process.env.SQIRIL_CLOUD_API = "http://127.0.0.1:1/apps"
+  await assert.rejects(registry.list(), /Could not reach the apps list/, "no copy from before is handed out")
+  process.env.SQIRIL_CLOUD_API = keep; load()
 })

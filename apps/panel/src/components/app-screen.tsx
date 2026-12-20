@@ -25,7 +25,7 @@ export function AppScreen({ id, name, back, file, standalone }: { id: string; na
 
   const open = useCallback(() => {
     setO(null); setErr("")
-    rpc<Opened>("apps:screen", id, file).then((r) => (r.ok ? setO(r) : setErr(r.error || "Could not open it."))).catch((e) => setErr(String(e?.message || e)))
+    rpc<Opened>("apps:screen", id, file).then((r) => { if (r.ok) setO(r); else setErr(r.error || "Could not open it.") }).catch((e) => setErr(String(e?.message || e)))
   }, [id, file])
   useEffect(open, [open])
   const shown = o?.name ?? name ?? "App"

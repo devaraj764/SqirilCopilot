@@ -17,7 +17,7 @@ import { iconFromDataUrl } from './apps-icon.js';
 
 /** The Sqiril site (Cloudflare) that serves the apps, guides and plugins lists and their downloads. */
 export const DEFAULT_CLOUD_API = 'https://sqiril-copilot-site.akshara-sms.workers.dev';
-export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000, cacheMs: 10 * 60 * 1000 };
+export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
 /** The kinds of item the Sqiril site lists: each has its own list (<plural>-index.json) and a file its zip must hold at the top. */
 export const KINDS = {
@@ -92,23 +92,30 @@ export function cleanSoon(raw, kind = 'app') {
   return out;
 }
 
-const cache = {};
-/** Every item of one kind (apps by default) on its list. Cached for ten minutes; `fresh` asks again. */
-export async function list({ fresh = false, kind = 'app' } = {}) {
-  const K = kindOf(kind), url = indexUrl(kind), c = cache[kind];
-  if (!fresh && c?.url === url && Date.now() - c.at < LIMITS.cacheMs) return c.items;
-  const what = `the ${K.plural === 'apps' ? 'apps' : K.label + 's'} list`;
-  const buf = await getBytes(url, LIMITS.index, what);
-  let json; try { json = JSON.parse(buf.toString('utf8')); } catch { throw new Error(`The ${what.slice(4)} is not readable.`); }
-  cache[kind] = { at: Date.now(), url, items: cleanIndex(json, url, kind), soon: cleanSoon(json, kind) };
-  return cache[kind].items;
+// Nothing of a list is kept between reads: every read asks the site, so what is shown is what is published now, never an old copy (and a site that
+// cannot be reached is an error to show, not a list from before). Reads made at the same moment share one request, so a page that wants the list
+// twice (the apps and the coming soon) asks once.
+const inflight = new Map();
+
+/** One kind's list as the site has it right now: { items, soon }. Throws a plain sentence when the site cannot be read. */
+export function read({ kind = 'app' } = {}) {
+  const K = kindOf(kind), url = indexUrl(kind), key = `${kind} ${url}`;
+  if (inflight.has(key)) return inflight.get(key);
+  const p = (async () => {
+    const what = `the ${K.plural === 'apps' ? 'apps' : K.label + 's'} list`;
+    const buf = await getBytes(url, LIMITS.index, what);
+    let json; try { json = JSON.parse(buf.toString('utf8')); } catch { throw new Error(`The ${what.slice(4)} is not readable.`); }
+    return { items: cleanIndex(json, url, kind), soon: cleanSoon(json, kind) };
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
 }
 
-/** The items of one kind that are listed but not released yet. Reads the same list (and cache) as `list`. */
-export async function soon({ fresh = false, kind = 'app' } = {}) {
-  await list({ fresh, kind });
-  return cache[kind]?.soon ?? [];
-}
+/** Every item of one kind (apps by default) on its list, read now. */
+export async function list({ kind = 'app' } = {}) { return (await read({ kind })).items; }
+
+/** The items of one kind that are listed but not released yet, read now. */
+export async function soon({ kind = 'app' } = {}) { return (await read({ kind })).soon; }
 
 /** A name inside a zip that is safe to write: plain, relative, no "..", no backslash, no hidden control characters. */
 const safeName = (n) => n.length > 0 && n.length <= 200 && !n.endsWith('/') && !/[\\\0-\x1f]/.test(n) && !n.startsWith('/') && !/^[A-Za-z]:/.test(n) && !n.split('/').some((p) => p === '' || p === '.' || p === '..');

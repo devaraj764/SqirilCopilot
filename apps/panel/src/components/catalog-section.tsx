@@ -27,9 +27,10 @@ export function CatalogSection({ kind, q, grid, say, onAdded }: { kind: Kind; q:
   const [items, setItems] = useState<Entry[] | null>(null)
   const [err, setErr] = useState("")
   const [pick, setPick] = useState<Entry | null>(null)
-  const load = useCallback((fresh = false) => {
-    setErr("")
-    return rpc<{ ok: boolean; error?: string; items?: Entry[] }>("catalog:list", kind, fresh)
+  // Read from the site each time; while it is read the placeholders show, never the list from before.
+  const load = useCallback(() => {
+    setErr(""); setItems(null)
+    return rpc<{ ok: boolean; error?: string; items?: Entry[] }>("catalog:list", kind)
       .then((r) => { if (r.ok) setItems(r.items ?? []); else { setItems([]); setErr(r.error ?? "Could not read the list.") } })
       .catch(() => { setItems([]); setErr("Could not read the list.") })
   }, [kind])
@@ -42,7 +43,7 @@ export function CatalogSection({ kind, q, grid, say, onAdded }: { kind: Kind; q:
       <h2 className="text-base font-semibold tracking-tight">{t.title}</h2>
       <p className="-mt-2 text-xs text-muted-foreground">{t.about}</p>
       {items === null && <div className={grid}>{[0, 1].map((i) => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>}
-      {err && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{err} <button type="button" className="underline" onClick={() => void load(true)}>Try again</button></p>}
+      {err && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{err} <button type="button" className="underline" onClick={() => void load()}>Try again</button></p>}
       {shown.length > 0 && (
         <div className={grid}>
           {shown.map((x) => (
@@ -60,7 +61,7 @@ export function CatalogSection({ kind, q, grid, say, onAdded }: { kind: Kind; q:
         </div>
       )}
       {items !== null && items.length > 0 && !shown.length && <p className="text-xs text-muted-foreground">Nothing here matches.</p>}
-      {pick && <AddDialog kind={kind} entry={pick} close={() => setPick(null)} done={(m) => { setPick(null); say(m); void load(true); onAdded?.() }} />}
+      {pick && <AddDialog kind={kind} entry={pick} close={() => setPick(null)} done={(m) => { setPick(null); say(m); void load(); onAdded?.() }} />}
     </section>
   )
 }

@@ -479,20 +479,28 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mcpservers:remove": (id) => (String(id || "").startsWith("app-") ? false : mcpServers.remove(String(id || ""))),
     // Apps: small add-ons with their own tools (Word and Excel file managers, and apps from a folder). The screen never sees a token or a path outside what it shows.
     "apps:list": () => apps.list(),
-    "apps:registry": async (fresh) => { try { const list = await apps.registryList({ fresh: !!fresh }); return { ok: true, apps: list, soon: await apps.registrySoon() }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:registry": async () => { try { return { ok: true, ...(await apps.registryAll()) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:preview": async (src) => { try { return { ok: true, preview: await apps.preview(src && typeof src === "object" ? src : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:install": async (src, folders) => { try { return { ok: true, ...(await apps.install(src && typeof src === "object" ? src : {}, { folders })) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:remove": (id) => apps.remove(String(id || "")),
     // The screen of an app (an editor) shown in the window, and its tools called from that screen. See lib/sites/app-screens.js.
-    "apps:screen": (id, ref) => { try { return { ok: true, ...appScreens.open(id, ref) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    // Opening a file of the Files page in an app is the person's own click on "Open in <app>", so an app that was installed before the Files page's folders were
+    // offered by default is given the folder the file is in (My files, or the files the Copilot made), once, and the file opens. A chat's attachment is not added.
+    "apps:screen": async (id, ref) => {
+      try {
+        try { return { ok: true, ...appScreens.open(id, ref) }; }
+        catch (e) { if (!e.grant) throw e; await appScreens.grantFolder(id, ref); return { ok: true, ...appScreens.open(id, ref) }; }
+      } catch (e) { return { ok: false, error: String(e.message || e) }; }
+    },
+    "apps:grant-folder": async (id, ref) => { try { return { ok: true, ...(await appScreens.grantFolder(id, ref)) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:screen-call": (id, tool, args) => appScreens.call(id, tool, args),
     "tasks:timeline": (id) => timeline.get(String(id || "")),
     "tasks:recent": (n) => timeline.recent(n),
     "tasks:summary": (days) => timeline.summary(Number(days) || 7),
     "cloud:status": (fresh) => cloud.status({ fresh: !!fresh }),
-    "catalog:list": async (kind, fresh) => { try { return { ok: true, items: await catalog.list(String(kind || ""), { fresh: !!fresh }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "catalog:list": async (kind) => { try { return { ok: true, items: await catalog.list(String(kind || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "catalog:preview": async (kind, id) => { try { return { ok: true, preview: await catalog.preview(String(kind || ""), String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "catalog:install": async (kind, id) => { try { return { ok: true, ...(await catalog.install(String(kind || ""), String(id || ""))) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:browse": (dir) => { try { return { ok: true, ...apps.browse(typeof dir === "string" ? dir : "") }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },

@@ -13,6 +13,7 @@ import * as apps from './apps.js';
 import * as mcpServers from './mcp-servers.js';
 import * as myfiles from '../brain/myfiles.js';
 import * as chatfiles from '../brain/chatfiles.js';
+import * as madefiles from '../brain/madefiles.js';
 
 const TTL = 8 * 3600 * 1000, MAX_LINKS = 20, RECHECK = 5000, MAX_FILE = 30 * 1024 * 1024, MAX_ARGS = 5 * 1024 * 1024;
 const links = new Map(); // token -> { id, until, checked, screen }
@@ -35,6 +36,13 @@ const CSP = [
  * The ref is one of Sqiril's own (my:<id>, chat:<chat>/<id>), never a path, so a screen cannot be pointed at any other file; and the app must be
  * one that opens this kind of file and has been given the folder the file is in.
  */
+/** The Files page folder a ref lives in, when it is one an app may be given ({ folder, label }): My files, or the files the Copilot made. A chat's attachment: null. */
+function sqirilFolderOf(ref) {
+  if (/^my:[\w-]{1,40}$/.test(String(ref))) return { folder: myfiles.folder(), label: 'My files' };
+  if (/^chat:made-files\/[\w-]{36}$/.test(String(ref))) return { folder: madefiles.dir(), label: 'the files the Copilot made' };
+  return null;
+}
+
 export function fileFor(screen, ref) {
   const my = /^my:([\w-]{1,40})$/.exec(String(ref)), ch = /^chat:([\w-]{8,64})\/([\w-]{36})$/.exec(String(ref));
   const f = my ? myfiles.pathOf(my[1]) : ch ? chatfiles.pathOf(ch[1], ch[2]) : null;
@@ -42,9 +50,20 @@ export function fileFor(screen, ref) {
   const ext = path.extname(f.name).toLowerCase();
   if (!screen.opens.includes(ext)) throw new Error(`${screen.name} does not open ${ext || 'this kind of'} files.`);
   if (!apps.reaches(screen.id, f.path)) {
-    throw new Error(`${screen.name} cannot reach this file yet. Open its page under Apps, choose Folders, and add ${my ? '"My files"' : '"Made by the Copilot"'}${my ? '' : ' (the Copilot\'s files) or the folder the file is in'}.`);
+    const home = sqirilFolderOf(ref); // when the file is in one of the Files page's folders, the window can offer to add it (grantFolder)
+    throw Object.assign(new Error(`${screen.name} cannot reach this file yet. ${home ? `It has not been given ${home.label}.` : 'Open its page under Apps, choose Folders, and add the folder the file is in.'}`), home ? { grant: { label: home.label } } : {});
   }
   return { path: f.path, name: f.name };
+}
+
+/** Give an app the Files page folder a file is in (My files, or the files the Copilot made), so it can open that file. Only those two; on the person's say-so in the window. */
+export async function grantFolder(id, ref) {
+  const screen = apps.screenOf(String(id || ''));
+  const home = sqirilFolderOf(ref);
+  if (!home) throw new Error('Only the folders behind the Files page can be added this way.');
+  const have = apps.list().find((a) => a.id === screen.id)?.folders ?? [];
+  await apps.setFolders(screen.id, [...new Set([...have, home.folder])]);
+  return { label: home.label };
 }
 
 /** A link to the screen of an installed app that is switched on, or a plain sentence saying why there is none. */
