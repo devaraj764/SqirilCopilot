@@ -1,4 +1,4 @@
-import { Blocks, Download, Plug, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { Blocks, CircleCheck, Download, FolderOpen, Loader2, Plug, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { PageShell } from "@/components/page-shell"
@@ -150,6 +150,53 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
 }
 
 /** Other MCP servers (remote, over https or on this computer): their tools, once switched on, are offered next to Sqiril's own. */
+type Pack = { id: string; name: string; description: string; version: string; installed: boolean; tooOld?: boolean }
+type PackReply = { ok: boolean; error?: string; apps?: Pack[]; preview?: { name: string; defaultFolders: string[]; needsFolders: boolean; tools: unknown[] } }
+
+/** Tool packs Sqiril recommends, from the Sqiril site: one click installs one, in your Documents and Downloads folders to start.
+ *  They are the same thing as the Apps page lists (an installed one is managed there), so this only saves a trip. */
+const RECOMMENDED = ["file-tools"]
+function Recommended({ say }: { say: (m: string) => void }) {
+  const [packs, setPacks] = useState<Pack[] | null>(null)
+  const [offline, setOffline] = useState(false)
+  const [busy, setBusy] = useState("")
+  const load = useCallback((fresh = false) => rpc<PackReply>("apps:registry", fresh).then((r) => { setOffline(!r.ok); setPacks((r.apps ?? []).filter((a) => RECOMMENDED.includes(a.id))) }).catch(() => { setOffline(true); setPacks([]) }), [])
+  useEffect(() => { void load() }, [load])
+  const install = async (a: Pack) => {
+    setBusy(a.id)
+    try {
+      const pv = await rpc<PackReply>("apps:preview", { registry: a.id })
+      if (!pv.ok || !pv.preview) { say(pv.error ?? "Could not read this tool pack."); return }
+      const folders = pv.preview.needsFolders ? pv.preview.defaultFolders : []
+      if (pv.preview.needsFolders && !folders.length) { say("Open the Apps page to choose a folder for it: your Documents and Downloads folders were not found."); return }
+      // It can open and change files, so say where before it is switched on.
+      if (!window.confirm(`Install ${pv.preview.name}?\n\nThe Copilot will be able to open and change files in ${folders.length ? folders.join(" and ") : "no folders"}.\nDeleted files go to a "Deleted by Sqiril" folder. You can change the folders any time on the Apps page.`)) return
+      const r = await rpc<PackReply>("apps:install", { registry: a.id }, folders)
+      say(r.ok ? `${pv.preview.name} is installed and switched on. Manage it on the Apps page.` : r.error ?? "That did not work.")
+      await load()
+    } finally { setBusy("") }
+  }
+  if (packs === null) return null
+  if (!packs.length) return offline ? <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">The Sqiril site is offline, so recommended tool packs can't be listed. Servers you added by hand work as usual.</p> : null
+  return (
+    <div className="grid gap-2">
+      <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Recommended</h2>
+      {packs.map((a) => (
+        <Card key={a.id} size="sm"><CardContent className="flex flex-wrap items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><FolderOpen className="size-4" /></span>
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <span className="text-sm font-medium">{a.name} <span className="font-normal text-muted-foreground">v{a.version}</span></span>
+            <span className="text-xs text-muted-foreground">{a.description}</span>
+          </div>
+          {a.installed
+            ? <span className="flex items-center gap-1.5 text-xs text-emerald-600"><CircleCheck className="size-4" />Installed · manage on the Apps page</span>
+            : <Button size="sm" disabled={!!busy || a.tooOld} onClick={() => void install(a)}>{busy === a.id ? <Loader2 className="animate-spin" /> : <Download />}{a.tooOld ? "Needs a newer Sqiril" : "Install"}</Button>}
+        </CardContent></Card>
+      ))}
+    </div>
+  )
+}
+
 function McpServersSection() {
   const [rows, setRows] = useState<Server[]>([])
   const [msg, setMsg] = useState("")
@@ -185,6 +232,7 @@ function McpServersSection() {
         <ImportPanel onDone={load} say={setMsg} />
       </div>
       {msg && <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{msg}</p>}
+      <Recommended say={setMsg} />
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.map((s) => <ServerCard key={s.id} s={s} onChange={load} say={setMsg} />)}
         <Card size="sm" className="border-dashed bg-transparent"><CardContent className="grid gap-2">
