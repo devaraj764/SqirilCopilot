@@ -3,7 +3,7 @@
 //   My files        kept on purpose (resume, ID...): the Copilot can attach them to uploads
 //   From chats      attached to a message with the paperclip
 //   Made by Copilot files the Copilot created or edited
-import { Check, ExternalLink, FolderOpen, LayoutGrid, List, MoreHorizontal, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
+import { Check, Download, ExternalLink, FolderOpen, LayoutGrid, List, MoreHorizontal, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { sizeLabel } from "@/components/chat/attachments"
@@ -16,7 +16,7 @@ import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tip } from "@/components/ui/tooltip"
 import type { ManagedFile } from "@/env"
-import { openFileIn, useOpenersFor } from "@/components/open-in-app"
+import { installAndOpen, openFileIn, useOpenersFor } from "@/components/open-in-app"
 import { navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
@@ -61,7 +61,8 @@ const kindLabel = (name: string) => { const e = (/\.([^.]+)$/.exec(name)?.[1] ??
 const where = (f: ManagedFile) => [kindLabel(f.name), f.source === "chat" ? f.chatTitle : f.source === "my" ? f.note : ""].filter(Boolean).join(" · ")
 
 function Actions({ f, onDelete, onRename }: { f: ManagedFile; onDelete: () => void; onRename: () => void }) {
-  const openers = useOpenersFor(f.name)
+  const { open: openers, offers, reload } = useOpenersFor(f.name)
+  const install = async (o: (typeof offers)[number]) => { const err = await installAndOpen(o, f.ref, reload); if (err) window.alert(err) }
   return (
     <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
       <Tip label="Delete"><Button variant="ghost" size="icon-sm" aria-label={`Delete ${shown(f)}`} className="hover:text-destructive" onClick={onDelete}><Trash2 /></Button></Tip>
@@ -70,6 +71,7 @@ function Actions({ f, onDelete, onRename }: { f: ManagedFile; onDelete: () => vo
         <DropdownMenuContent>
           {!f.missing && <DropdownMenuItem onClick={() => navigate(hrefOf(f))}><ExternalLink className="size-4" />Open</DropdownMenuItem>}
           {!f.missing && openers.map((a) => <DropdownMenuItem key={a.id} onClick={() => openFileIn(a, f.ref)}><ExternalLink className="size-4" />Open in {a.name}</DropdownMenuItem>)}
+          {!f.missing && !openers.length && offers.map((o) => <DropdownMenuItem key={o.id} onClick={() => void install(o)}><Download className="size-4" />Install {o.name} to edit</DropdownMenuItem>)}
           {f.source === "my" && <DropdownMenuItem onClick={onRename}><Pencil className="size-4" />Rename and add a note</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => { void window.sqiril.filesReveal(f.ref) }}><FolderOpen className="size-4" />Show in folder</DropdownMenuItem>
           <DropdownMenuSeparator />

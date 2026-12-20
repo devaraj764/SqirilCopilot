@@ -3,7 +3,7 @@
 //   /files/my/<id>              a file from My files
 //   /files/chat/<chat>/<id>     a file attached in a chat, or one the Copilot made (chat is "made-files")
 // A file in the chat opens here (the chat is a narrow side panel), and so does one clicked in the list.
-import { ArrowLeft, ExternalLink, FolderOpen, Trash2 } from "lucide-react"
+import { ArrowLeft, Download, ExternalLink, FolderOpen, Loader2, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { FileViewer, type ConvertTo, type ViewFile } from "@/components/file-viewer"
 import { ConfirmDelete, FileManager } from "@/components/file-manager"
 import { PageShell } from "@/components/page-shell"
-import { openFileIn, ScreenAppsContext, useOpenersFor, useScreenApps } from "@/components/open-in-app"
+import { installAndOpen, openFileIn, ScreenAppsContext, useOpenersFor, useScreenApps } from "@/components/open-in-app"
 import { navigate, segs } from "@/lib/route"
 
 type Loaded = { ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string; preview?: string; doc?: ViewFile["doc"] }
@@ -49,20 +49,12 @@ function useLoadedFile(t: Target) {
 }
 
 function FilePage({ target }: { target: Target }) {
-  const { file, err, setFile, reload } = useLoadedFile(target)
+  const { file, err, setFile } = useLoadedFile(target)
   const save = async (text: string) => {
     const r = target.kind === "my" ? await window.sqiril.filesSave(target.id, text) : await window.sqiril.chatFileSave(target.chat, target.id, text)
     if (!r.ok) return r.error ?? "Could not save."
     const bytes = new TextEncoder().encode(text)
     setFile((f) => (f ? { ...f, bytes, text: undefined, size: bytes.length } : f))
-  }
-  // Word, Excel and PowerPoint: save the changes into the stored copy, then read the file again so the view shows what is now in it.
-  const saveDoc = async (edits: OfficeEdits) => {
-    const r = target.kind === "my" ? await window.sqiril.filesSaveOffice(target.id, edits) : await window.sqiril.chatFileSaveOffice(target.chat, target.id, edits)
-    if (!r.ok) return { error: r.error ?? "Could not save." }
-    reload()
-    const n = r.missing?.length ?? 0
-    return n ? { note: `Saved, but ${n} change${n === 1 ? " was" : "s were"} not found in the file and left out${r.missing && r.missing.length <= 3 ? `: ${r.missing.join(", ")}` : ""}.` } : {}
   }
   // Word, Markdown or text to another format: the result is a new file (the original is kept) and it opens, ready to edit or download.
   const convert = async (to: ConvertTo) => {
@@ -73,7 +65,10 @@ function FilePage({ target }: { target: Target }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = target.kind === "my" ? `my:${target.id}` : `chat:${target.chat}/${target.id}`
-  const openers = useOpenersFor(file?.name)
+  const { open: openers, offers, reload: reloadApps } = useOpenersFor(file?.name)
+  const [installing, setInstalling] = useState("")
+  const [appMsg, setAppMsg] = useState("")
+  const install = async (o: (typeof offers)[number]) => { setInstalling(o.id); setAppMsg(""); setAppMsg(await installAndOpen(o, ref, reloadApps)); setInstalling("") }
   const remove = async () => {
     setBusy(true)
     await window.sqiril.filesDelete([ref]).catch(() => {})
@@ -84,11 +79,13 @@ function FilePage({ target }: { target: Target }) {
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="sm" onClick={() => navigate("/files")}><ArrowLeft />Files</Button>
         <span className="flex-1" />
+        {appMsg && <span role="alert" className="text-xs text-destructive">{appMsg}</span>}
         {openers.map((a) => <Button key={a.id} variant="outline" size="sm" className="rounded-full" onClick={() => openFileIn(a, ref)}><ExternalLink />Open in {a.name}</Button>)}
+        {!openers.length && offers.map((o) => <Button key={o.id} variant="outline" size="sm" className="rounded-full" disabled={!!installing} onClick={() => void install(o)}>{installing === o.id ? <Loader2 className="animate-spin" /> : <Download />}Install {o.name} to edit</Button>)}
         {file && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setAsking(true)}><Trash2 />Delete</Button>}
       </div>
       {asking && file && <ConfirmDelete names={[file.name]} mine={target.kind === "my" ? 1 : 0} busy={busy} onCancel={() => setAsking(false)} onConfirm={() => { void remove() }} />}
-      {file ? <FileViewer file={file} className="rounded-xl border bg-card shadow-sm" onSave={save} onSaveDoc={saveDoc} onConvert={convert} />
+      {file ? <FileViewer file={file} className="rounded-xl border bg-card shadow-sm" onSave={save} onConvert={convert} />
         : err ? <p role="alert" className="m-auto text-sm text-destructive">{err}</p>
         : <div className="grid gap-3"><Skeleton className="h-12 w-1/2" /><Skeleton className="h-80 w-full" /></div>}
     </div>

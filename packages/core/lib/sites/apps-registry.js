@@ -27,6 +27,8 @@ export const KINDS = {
 };
 const kindOf = (k) => { const x = KINDS[k || 'app']; if (!x) throw new Error('There is no such kind of item.'); return x; };
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
+/** The kinds of file an app opens, like [".xlsx"]: only real extensions, lower case, no repeats, at most 12. */
+const opensOf = (v) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).toLowerCase()).filter((x) => /^\.[a-z0-9]{1,8}$/.test(x)))].slice(0, 12) : []);
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 /** The Sqiril site's address: SQIRIL_CLOUD_API if set (https, or http on this computer, for tests and for people who run their own site), else the public one. */
@@ -72,7 +74,7 @@ export function cleanIndex(raw, base, kind = 'app') {
       let icon = ''; try { icon = e.icon ? iconFromDataUrl(e.icon) : ''; } catch { icon = ''; }
       const home = String(e?.homepage ?? '').trim();
       seen.add(id);
-      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, url: url.toString(), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '', ...(e?.toolsOnly === true ? { toolsOnly: true } : {}) });
+      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, url: url.toString(), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '', ...(e?.toolsOnly === true ? { toolsOnly: true } : {}), ...(opensOf(e?.opens).length ? { opens: opensOf(e.opens) } : {}) });
     } catch { /* a malformed entry is left out */ }
   }
   return out;
@@ -87,7 +89,7 @@ export function cleanSoon(raw, kind = 'app') {
     const home = String(e?.homepage ?? '').trim();
     seen.add(id);
     let icon = ''; try { icon = e?.icon ? iconFromDataUrl(e.icon) : ''; } catch { icon = ''; }
-    out.push({ id, name: cut(e?.name, 60) || id, description: cut(e?.description, 300), author: cut(e?.author, 60), icon, homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '' });
+    out.push({ id, name: cut(e?.name, 60) || id, description: cut(e?.description, 300), author: cut(e?.author, 60), icon, homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', ...(opensOf(e?.opens).length ? { opens: opensOf(e.opens) } : {}) });
   }
   return out;
 }

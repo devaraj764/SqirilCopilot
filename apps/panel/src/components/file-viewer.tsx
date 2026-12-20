@@ -1,12 +1,11 @@
 // One viewer for every file the control panel shows: My files, and documents in the Brain. It picks a view from the file's type:
 // pictures, PDFs (Chrome's own PDF viewer), CSV/TSV as a sortable table, Markdown, JSON, and plain text or code with line numbers.
 // Anything else (Excel, Word, PowerPoint...) gets a clear "no preview yet" card with a Download button, never a broken page.
-import { ArrowDown, ArrowUp, Braces, Globe, Check, Copy, Download, Eye, FileImage, FileOutput, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Redo2, Search, Undo2, WrapText, ZoomIn, ZoomOut } from "lucide-react"
-import { createPortal } from "react-dom"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ArrowDown, ArrowUp, Braces, Globe, Check, Copy, Download, Eye, FileImage, FileOutput, Pencil, FileQuestion, FileSpreadsheet, FileText, FileType2, Presentation, Search, WrapText, ZoomIn, ZoomOut } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Rich } from "@/components/chat/rich"
 import { HtmlFrame, ScriptsToggle } from "@/components/html-preview"
-import { OfficeView, type OfficeDoc, type OfficeEditing } from "@/components/office-view"
+import { OfficeView, type OfficeDoc } from "@/components/office-view"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -251,81 +250,18 @@ function ModeSwitch({ editing, onChange, disabled }: { editing: boolean; onChang
 }
 const DownloadButton = ({ onClick, size = "sm" }: { onClick: () => void; size?: "sm" | "xs" }) => <Button size={size} onClick={onClick}><Download />Download</Button>
 
-type DocSaved = { error?: string; note?: string } | void
-type Cells = Record<string, { file: string; ref: string; value: string }>
-/** The edits made so far, with the earlier states of the cells so that Undo and Redo can step through them (`at` is when the last step was recorded). */
-type Pending = { changes: Record<string, { find: string; replace: string }>; cells: Cells; past: Cells[]; future: Cells[]; at: number }
-const NONE: Pending = { changes: {}, cells: {}, past: [], future: [], at: 0 }
-const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) // these have their own Ctrl+Z
-
-function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: OfficeEdits) => Promise<DocSaved>; slot: HTMLElement | null }) {
+function NoPreview({ f }: { f: ViewFile }) {
   const e = extOf(f.name)
   const nice = OFFICE[e]
-  const [editing, setEditing] = useState(false)
-  const [pending, setPending] = useState<Pending>(NONE)
-  const [saving, setSaving] = useState(false)
   const [plain, setPlain] = useState(false) // the faithful Word view failed, so the simple one is shown
-  const [msg, setMsg] = useState<{ error?: string; note?: string }>({})
-  useEffect(() => { setEditing(false); setPending(NONE); setMsg({}) }, [f.name, f.doc])
-  const count = Object.keys(pending.changes).length + Object.keys(pending.cells).length
-  const edit = useMemo<OfficeEditing | undefined>(() => !editing ? undefined : {
-    text: (key, find, replace) => setPending((p) => {
-      const changes = { ...p.changes }
-      if (replace === find) delete changes[key]; else changes[key] = { find, replace }
-      return { ...p, changes }
-    }),
-    cell: (file, ref, value) => { // cells changed in one go (a cleared range) count as one step
-      const now = Date.now()
-      setPending((p) => ({ ...p, cells: { ...p.cells, [`${file}|${ref}`]: { file, ref, value } }, past: now - p.at < 80 ? p.past : [...p.past.slice(-99), p.cells], future: [], at: now }))
-    },
-    cells: Object.fromEntries(Object.entries(pending.cells).map(([k, v]) => [k, v.value])),
-  }, [editing, pending.cells])
-  const undo = useCallback(() => setPending((p) => p.past.length ? { ...p, cells: p.past[p.past.length - 1], past: p.past.slice(0, -1), future: [p.cells, ...p.future], at: 0 } : p), [])
-  const redo = useCallback(() => setPending((p) => p.future.length ? { ...p, cells: p.future[0], past: [...p.past, p.cells], future: p.future.slice(1), at: 0 } : p), [])
-  useEffect(() => {
-    if (!editing || f.doc?.kind !== "xlsx") return
-    const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || typing(e.target)) return
-      const k = e.key.toLowerCase()
-      if (k === "z" && !e.shiftKey) { e.preventDefault(); undo() } else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); redo() }
-    }
-    window.addEventListener("keydown", key)
-    return () => window.removeEventListener("keydown", key)
-  }, [editing, f.doc, undo, redo])
-  const stop = () => { setEditing(false); setPending(NONE); setMsg({}) }
-  const save = async () => {
-    if (!onSaveDoc || !count) return
-    setSaving(true); setMsg({})
-    const edits: OfficeEdits = { changes: Object.values(pending.changes), cells: Object.values(pending.cells) }
-    const r: DocSaved = await onSaveDoc(edits).catch((): DocSaved => ({ error: "Could not save." }))
-    setSaving(false)
-    if (r?.error) { setMsg({ error: r.error }); return }
-    setEditing(false); setPending(NONE); setMsg({ note: r?.note })
-  }
   if (f.doc) {
+    const faithful = f.doc.kind === "docx" && !!f.bytes && !plain
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1">{f.doc.kind === "docx" && !editing && f.bytes && !plain ? "This Word document as it is laid out in the file. Switch to Edit to change the text." : null}{!(f.doc.kind === "docx" && !editing && f.bytes && !plain) && <>A reading view of this {nice ?? "file"}: {f.doc.kind === "xlsx" ? "each sheet drawn with its formats, fills, borders and merged cells; formulas show their saved values" : f.doc.kind === "pptx" ? "the text and notes of each slide" : "headings, bold text, lists and tables"}. Fonts, pictures and exact layout are not shown; download it to see them.</>}</span>
+          <span className="min-w-0 flex-1">{faithful ? "This Word document as it is laid out in the file. " : <>A reading view of this {nice ?? "file"}: {f.doc.kind === "xlsx" ? "each sheet drawn with its formats, fills, borders and merged cells; formulas show their saved values" : f.doc.kind === "pptx" ? "the text and notes of each slide" : "headings, bold text, lists and tables"}. Fonts, pictures and exact layout are not shown; download it to see them. </>}To change it, open it in an editor app.</span>
         </div>
-        {msg.error && <p role="alert" className="border-b bg-destructive/10 px-4 py-1.5 text-xs text-destructive">{msg.error}</p>}
-        {msg.note && <p role="status" className="border-b bg-amber-500/10 px-4 py-1.5 text-xs text-amber-700 dark:text-amber-300">{msg.note}</p>}
-        {slot && onSaveDoc && createPortal(<>
-        <Tip label="Switch to Edit to change this file. Your original is kept."><span><ModeSwitch editing={editing} disabled={saving} onChange={(v) => { if (v) { setEditing(true); setMsg({}) } else if (!count || window.confirm("Go back to viewing? Your changes so far will be discarded.")) stop() }} /></span></Tip>
-        {editing && (
-          <>
-            <span className="text-foreground tabular-nums">{count ? `${count} change${count === 1 ? "" : "s"}` : f.doc.kind === "xlsx" ? "Double-click a cell" : "Click the text to change it"}</span>
-            {f.doc.kind === "xlsx" && (
-              <>
-                <Tip label="Undo (Ctrl+Z)"><Button size="icon-xs" variant="ghost" aria-label="Undo" disabled={saving || !pending.past.length} onClick={undo}><Undo2 /></Button></Tip>
-                <Tip label="Redo (Ctrl+Shift+Z)"><Button size="icon-xs" variant="ghost" aria-label="Redo" disabled={saving || !pending.future.length} onClick={redo}><Redo2 /></Button></Tip>
-              </>
-            )}
-            <Button size="xs" variant="outline" disabled={saving || !count} onClick={() => void save()}><Check />{saving ? "Saving…" : "Save"}</Button>
-          </>
-        )}
-        </>, slot)}
-        {f.doc.kind === "docx" && !editing && f.bytes && !plain ? <DocxFaithful f={f} onFail={() => setPlain(true)} /> : <OfficeView doc={f.doc} edit={edit} />}
+        {faithful ? <DocxFaithful f={f} onFail={() => setPlain(true)} /> : <OfficeView doc={f.doc} />}
       </div>
     )
   }
@@ -354,7 +290,7 @@ function NoPreview({ f, onSaveDoc, slot }: { f: ViewFile; onSaveDoc?: (edits: Of
 /* ---------- the viewer ---------- */
 
 /** The file, with a header (type, size, copy, download) and the view that suits it. `fallback` is the view for names that say nothing about their type. */
-export function FileViewer({ file, fallback = "none", embedded, className, onSave, onSaveDoc, onConvert }: { file: ViewFile; fallback?: Kind; embedded?: boolean; className?: string; onSave?: (text: string) => Promise<string | void>; onSaveDoc?: (edits: OfficeEdits) => Promise<DocSaved>; onConvert?: (to: ConvertTo) => Promise<string | void> }) {
+export function FileViewer({ file, fallback = "none", embedded, className, onSave, onConvert }: { file: ViewFile; fallback?: Kind; embedded?: boolean; className?: string; onSave?: (text: string) => Promise<string | void>; onConvert?: (to: ConvertTo) => Promise<string | void> }) {
   const kind = kindOf(file.name, file.mime, fallback)
   const asText = kind === "csv" || kind === "markdown" || kind === "html" || kind === "json" || kind === "text"
   const text = useMemo(() => (asText ? file.text ?? (file.bytes ? decode(file.bytes) : "") : ""), [asText, file])
@@ -366,7 +302,6 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
   const [saving, setSaving] = useState(false)
   const [saveErr, setSaveErr] = useState("")
   const [converting, setConverting] = useState(false)
-  const [slot, setSlot] = useState<HTMLElement | null>(null) // where an Office file puts its View | Edit switch, up beside the name
   useEffect(() => { setDraft(null); setSaveErr(""); setScripts(false); setMd(true) }, [file.name]) // another file: leave edit mode
   const save = async () => {
     if (draft === null || !onSave) return
@@ -391,7 +326,6 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
       <div className="flex items-center gap-3 border-b px-4 py-2.5">
         <FileTile name={file.name} mime={file.mime} />
         <div className="grid min-w-0 flex-1"><span className="truncate text-sm font-medium">{file.name}</span><span className="text-xs text-muted-foreground">{meta}</span></div>
-        {kind === "none" && onSaveDoc && <div ref={setSlot} className="flex items-center gap-2" />}
         {kind === "html" && md && <ScriptsToggle on={scripts} set={setScripts} />}
         {kind === "html" && (
           <div className="flex rounded-lg bg-muted p-0.5 text-xs" role="tablist" aria-label="Show">
@@ -431,7 +365,7 @@ export function FileViewer({ file, fallback = "none", embedded, className, onSav
           : <Lines text={text} wrap={wrap} />)}
         {kind === "html" && md && <HtmlFrame key={`${file.name}:${scripts}`} html={draft ?? text} title={file.name} scripts={scripts} className="min-h-[60vh] flex-1" />}
         {kind === "html" && !md && draft === null && <Lines text={text} wrap={wrap} />}
-        {draft === null && kind === "none" && <NoPreview f={file} onSaveDoc={onSaveDoc} slot={slot} />}
+        {draft === null && kind === "none" && <NoPreview f={file} />}
       </div>
     </div>
   )

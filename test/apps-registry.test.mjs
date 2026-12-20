@@ -243,3 +243,16 @@ test("the list is read from the site every time: a change shows at once, an unre
   await assert.rejects(registry.list(), /Could not reach the apps list/, "no copy from before is handed out")
   process.env.SQIRIL_CLOUD_API = keep; load()
 })
+
+test("the list says which kinds of file an app opens; only real extensions are kept", async () => {
+  const apps0 = index().apps
+  files.set("/apps/apps-index.json", Buffer.from(JSON.stringify({
+    apps: apps0.map((a, i) => (i === 0 ? { ...a, opens: [".XLSX", ".xlsm", "xlsx", ".bad name", ".xlsx", 7, "../x"] } : { ...a, opens: "all" })),
+    soon: [{ id: "docs", name: "Docs", opens: [".docx", "nope"] }, { id: "pdf", name: "PDF" }],
+  })))
+  const rows = await apps.registryList()
+  assert.deepEqual(rows.find((r) => r.id === apps0[0].id).opens, [".xlsx", ".xlsm"])
+  assert.equal(rows.find((r) => r.id === apps0[1].id).opens, undefined, "opens that is not a list is ignored")
+  const soon = await apps.registrySoon()
+  assert.deepEqual(soon.map((s) => [s.id, s.opens]), [["docs", [".docx"]], ["pdf", undefined]])
+})
