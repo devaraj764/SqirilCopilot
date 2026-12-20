@@ -177,3 +177,28 @@ test("a list that sits behind redirects, as a GitHub release does, works: the li
   await assert.rejects(registry.list({ fresh: true }), /The apps list is not published yet\./)
   process.env.SQIRIL_CLOUD_API = keep
 })
+
+test("the list says which apps are tool packs and which are Coming soon; a bad Coming soon entry is left out", async () => {
+  const apps0 = index().apps
+  const packed = apps0.map((a, i) => (i === 0 ? { ...a, toolsOnly: true } : { ...a, toolsOnly: "yes" }))
+  files.set("/apps/apps-index.json", Buffer.from(JSON.stringify({
+    apps: packed,
+    soon: [
+      { id: "sheets", name: "Sheets", description: "Edit spreadsheets", author: "Sqiril", homepage: "https://github.com/devaraj764/sqiril-sheets" },
+      { id: "docs", name: "Docs", homepage: "javascript:alert(1)" },        // not https: no link
+      { id: "Bad Id!", name: "Nope" }, { id: "sheets", name: "Twice" }, null, 7,
+    ],
+  })))
+  const rows = await apps.registryList({ fresh: true })
+  assert.equal(rows.find((r) => r.id === packed[0].id).toolsOnly, true)
+  assert.equal(rows.find((r) => r.id === packed[1].id).toolsOnly, undefined, "only a real true counts")
+  const soon = await apps.registrySoon()
+  assert.deepEqual(soon.map((s) => s.id), ["sheets", "docs"])
+  assert.equal(soon[0].homepage, "https://github.com/devaraj764/sqiril-sheets")
+  assert.equal(soon[1].homepage, "", "a link that is not https is dropped")
+  assert.equal(soon[1].name, "Docs")
+  // A list from an older site has no "soon" at all.
+  setIndex(apps0)
+  await apps.registryList({ fresh: true })
+  assert.deepEqual(await apps.registrySoon(), [])
+})

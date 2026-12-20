@@ -196,7 +196,7 @@ export function list() {
     const gone = rec.source === 'catalog' ? (REPLACED[id] ?? 'Sqiril no longer comes with this app. Remove it.') : 'This app\'s files are damaged. Remove it and install it again.';
     try { if (rec.source === 'catalog') throw new Error('gone'); rows.push(view({ ...readManifest(installDir(id)), source: rec.source }, rec, servers.get(serverId(id)))); } catch { rows.push({ id, name: rec.name || id, version: rec.version, description: '', about: '', author: '', homepage: '', license: '', icon: '', needsFolders: false, source: rec.source, installed: true, installedVersion: rec.version, updateAvailable: false, on: false, folders: rec.folders || [], error: gone, tools: [] }); }
   }
-  return rows;
+  return rows.map((r) => (recs[r.id]?.toolsOnly ? { ...r, toolsOnly: true } : r));
 }
 
 // The source of an install: { id } for a catalog app, { folder } for a folder on this computer, { registry } for an app on the apps list.
@@ -216,7 +216,7 @@ async function resolveSource(src) {
       const m = readManifest(d.dir);
       if (m.id !== d.entry.id || m.version !== d.entry.version) throw new Error(`${d.entry.name} says it is ${m.id} ${m.version}, not ${d.entry.id} ${d.entry.version} as the list says, so it was not installed.`);
       needNewer(m);
-      return { ...m, source: 'registry', from: d.dir, sha256: d.entry.sha256, cleanup: d.cleanup };
+      return { ...m, source: 'registry', from: d.dir, sha256: d.entry.sha256, ...(d.entry.toolsOnly ? { toolsOnly: true } : {}), cleanup: d.cleanup };
     } catch (e) { d.cleanup(); throw e; }
   }
   throw new Error('Say which app: one from the list, or a folder.');
@@ -288,7 +288,7 @@ async function installResolved(m, folders) {
   let notes;
   try { notes = await connect(run, m.id, granted, m.source); }
   catch (e) { if (m.source !== 'catalog' && !prev) fs.rmSync(installDir(m.id), { recursive: true, force: true }); throw e; }
-  recs[m.id] = { name: m.name, version: m.version, source: m.source, folders: granted, ...(m.sha256 ? { sha256: m.sha256 } : {}), installed: new Date().toISOString() };
+  recs[m.id] = { name: m.name, version: m.version, source: m.source, folders: granted, ...(m.sha256 ? { sha256: m.sha256 } : {}), ...(m.toolsOnly ? { toolsOnly: true } : {}), installed: new Date().toISOString() };
   writeRecords(recs);
   return { app: list().find((a) => a.id === m.id), notes: [...notes.missing.map((n) => `The app does not offer ${n}.`), ...notes.extra.map((n) => `The app also has a tool called ${n} that it did not list, so it stays off.`)] };
 }
@@ -333,6 +333,9 @@ export function remove(id) {
 }
 
 /** The apps list on the site, with whether each is installed and whether a newer version is there. */
+/** The items on the list that are not released yet: shown as Coming soon. */
+export const registrySoon = ({ fresh = false } = {}) => registry.soon({ fresh });
+
 export async function registryList({ fresh = false } = {}) {
   const recs = readRecords();
   return (await registry.list({ fresh })).map((a) => {

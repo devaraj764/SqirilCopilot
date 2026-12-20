@@ -477,7 +477,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mcpservers:remove": (id) => (String(id || "").startsWith("app-") ? false : mcpServers.remove(String(id || ""))),
     // Apps: small add-ons with their own tools (Word and Excel file managers, and apps from a folder). The screen never sees a token or a path outside what it shows.
     "apps:list": () => apps.list(),
-    "apps:registry": async (fresh) => { try { return { ok: true, apps: await apps.registryList({ fresh: !!fresh }) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:registry": async (fresh) => { try { const list = await apps.registryList({ fresh: !!fresh }); return { ok: true, apps: list, soon: await apps.registrySoon() }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:preview": async (src) => { try { return { ok: true, preview: await apps.preview(src && typeof src === "object" ? src : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:install": async (src, folders) => { try { return { ok: true, ...(await apps.install(src && typeof src === "object" ? src : {}, { folders })) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },

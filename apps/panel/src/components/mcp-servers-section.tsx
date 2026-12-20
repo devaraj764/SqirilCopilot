@@ -8,7 +8,6 @@ import { FolderChooser } from "@/components/folder-chooser"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
-import { TOOL_PACKS } from "@/lib/tool-packs"
 
 type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean }
 type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; signedIn: boolean; needsSignIn: boolean; hasClientId: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
@@ -152,10 +151,10 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
 }
 
 /** Other MCP servers (remote, over https or on this computer): their tools, once switched on, are offered next to Sqiril's own. */
-type Pack = { id: string; name: string; description: string; version: string; installed: boolean; tooOld?: boolean; folders?: string[] }
+type Pack = { id: string; name: string; description: string; version: string; installed: boolean; tooOld?: boolean; folders?: string[]; toolsOnly?: boolean }
 type PackReply = { ok: boolean; error?: string; apps?: Pack[]; preview?: { name: string; defaultFolders: string[]; needsFolders: boolean } }
 
-/** Tool packs from the Sqiril site (File tools to start): one click installs one, in your Documents and Downloads folders to start.
+/** Tool packs from the Sqiril site (the apps it flags as tools only, with no screen; File tools to start): one click installs one, in your Documents and Downloads folders to start.
  *  Once installed, its folders and removal are here too; the Apps page leaves tool packs out. */
 function Recommended({ say }: { say: (m: string) => void }) {
   const [packs, setPacks] = useState<Pack[] | null>(null)
@@ -167,8 +166,8 @@ function Recommended({ say }: { say: (m: string) => void }) {
     setOffline(!site.ok)
     // What the site lists, plus an installed one the site no longer lists (or cannot be reached for), so it can always be managed.
     const byId = new Map<string, Pack>()
-    for (const a of site.apps ?? []) if (TOOL_PACKS.includes(a.id)) byId.set(a.id, a)
-    for (const m of mine) if (TOOL_PACKS.includes(m.id) && m.installed) byId.set(m.id, { ...byId.get(m.id), ...m, installed: true })
+    for (const a of site.apps ?? []) if (a.toolsOnly) byId.set(a.id, a)
+    for (const m of mine) if (m.installed && (m.toolsOnly || byId.get(m.id)?.toolsOnly)) byId.set(m.id, { ...byId.get(m.id), ...m, installed: true })
     setPacks([...byId.values()])
   }, [])
   useEffect(() => { void load() }, [load])

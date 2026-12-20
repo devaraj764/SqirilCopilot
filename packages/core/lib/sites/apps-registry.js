@@ -72,8 +72,21 @@ export function cleanIndex(raw, base, kind = 'app') {
       let icon = ''; try { icon = e.icon ? iconFromDataUrl(e.icon) : ''; } catch { icon = ''; }
       const home = String(e?.homepage ?? '').trim();
       seen.add(id);
-      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, url: url.toString(), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '' });
+      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, url: url.toString(), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '', ...(e?.toolsOnly === true ? { toolsOnly: true } : {}) });
     } catch { /* a malformed entry is left out */ }
+  }
+  return out;
+}
+
+/** The items listed as Coming soon (no release yet), cleaned: a name and a description, and a repository address only when it is https. */
+export function cleanSoon(raw, kind = 'app') {
+  const K = kindOf(kind), out = [], seen = new Set();
+  for (const e of (Array.isArray(raw?.soon) ? raw.soon : []).slice(0, LIMITS.apps)) {
+    const id = String(e?.id ?? '');
+    if (!K.idRe.test(id) || seen.has(id)) continue;
+    const home = String(e?.homepage ?? '').trim();
+    seen.add(id);
+    out.push({ id, name: cut(e?.name, 60) || id, description: cut(e?.description, 300), author: cut(e?.author, 60), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '' });
   }
   return out;
 }
@@ -86,8 +99,14 @@ export async function list({ fresh = false, kind = 'app' } = {}) {
   const what = `the ${K.plural === 'apps' ? 'apps' : K.label + 's'} list`;
   const buf = await getBytes(url, LIMITS.index, what);
   let json; try { json = JSON.parse(buf.toString('utf8')); } catch { throw new Error(`The ${what.slice(4)} is not readable.`); }
-  cache[kind] = { at: Date.now(), url, items: cleanIndex(json, url, kind) };
+  cache[kind] = { at: Date.now(), url, items: cleanIndex(json, url, kind), soon: cleanSoon(json, kind) };
   return cache[kind].items;
+}
+
+/** The items of one kind that are listed but not released yet. Reads the same list (and cache) as `list`. */
+export async function soon({ fresh = false, kind = 'app' } = {}) {
+  await list({ fresh, kind });
+  return cache[kind]?.soon ?? [];
 }
 
 /** A name inside a zip that is safe to write: plain, relative, no "..", no backslash, no hidden control characters. */
