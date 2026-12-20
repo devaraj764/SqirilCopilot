@@ -124,3 +124,22 @@ test("links are many but bounded, and a lapsed one is gone", async () => {
 test("an app with a screen may be larger than one without; both have a limit", async () => {
   assert.ok(apps.LIMITS.screenBytes > apps.LIMITS.bytes && apps.LIMITS.screenFiles > apps.LIMITS.files)
 })
+
+test("an app's allowed folder is not a secret: with one folder, the paths in its answers are not blanked out", async () => {
+  fs.mkdirSync(path.join(home, "Documents"), { recursive: true })
+  const docs = fs.realpathSync(path.join(home, "Documents"))
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-folders-")); made.push(src)
+  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id: "onefolder", name: "One folder", version: "0.1.0", folders: true, run: { command: "node", args: ["main.cjs"] }, tools: [{ name: "where", does: "Say the allowed folders", changes: false }] }))
+  fs.writeFileSync(path.join(src, "main.cjs"), `
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+rl.on("line", (l) => { const m = JSON.parse(l);
+  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "f", version: "1" } } });
+  else if (m.method === "tools/list") send({ id: m.id, result: { tools: [{ name: "where", description: "d", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }] } });
+  else if (m.method === "tools/call") send({ id: m.id, result: { content: [{ type: "text", text: "saved in " + process.env.SQIRIL_APP_FOLDERS + "/x.xlsx" }] } });
+  else if (m.id !== undefined) send({ id: m.id, result: {} });
+});`)
+  await apps.install({ folder: src }, { folders: [docs] })
+  assert.equal((await mcp.callDirect("app-onefolder", "where", {})).text, `saved in ${docs}/x.xlsx`)
+  assert.match(await mcp.call("mcp_app_onefolder_where", {}), new RegExp(`saved in ${docs.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/x\\.xlsx`), "and the Copilot's own call sees the real path too")
+})

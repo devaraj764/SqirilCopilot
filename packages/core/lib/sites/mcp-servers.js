@@ -77,7 +77,9 @@ export function checkCommand({ command, args, env } = {}) {
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const isLocal = (s) => !!s.command;
-const secretsOf = (s) => [s.token, s.clientSecret, s.oauth?.tokens?.access_token, s.oauth?.tokens?.refresh_token, s.oauth?.client?.client_secret, ...Object.values(s.env || {})].filter((x) => typeof x === 'string' && x.length >= 4);
+// Every value in the server's env counts as a secret and is blanked out of what it says, except the folders Sqiril gave an app: those are paths the
+// Copilot needs to see in answers (with one folder, every path in every answer would otherwise read "[secret]/…").
+const secretsOf = (s) => [s.token, s.clientSecret, s.oauth?.tokens?.access_token, s.oauth?.tokens?.refresh_token, s.oauth?.client?.client_secret, ...Object.entries(s.env || {}).filter(([k]) => k !== 'SQIRIL_APP_FOLDERS').map(([, v]) => v)].filter((x) => typeof x === 'string' && x.length >= 4);
 const scrub = (text, secrets) => { let t = String(text); for (const x of secrets || []) t = t.split(x).join('[secret]'); return t; };
 const lineOf = (s) => [s.command, ...(s.args || [])].map((x) => (/[\s"']/.test(x) ? JSON.stringify(x) : x)).join(' ');
 
