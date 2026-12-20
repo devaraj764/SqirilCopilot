@@ -2,6 +2,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { core } from "@/lib/core"
+import { cn } from "@/lib/utils"
 
 // The screen of an app (an editor) shown inside the window. The app's web files run in a sandboxed frame: no sign-in, no network, no other pages.
 // The only way out is a mailbox (postMessage) that this component answers, and it answers only the frame it made:
@@ -50,15 +51,16 @@ export function AppScreen({ id, name, back, file, standalone }: { id: string; na
   }, [o, id])
 
   return (
-    <div className={standalone ? "flex h-dvh flex-col gap-2 p-3" : "flex h-[calc(100dvh-7rem)] min-h-96 flex-col gap-3 px-6 py-4"}>
-      <div className="flex items-center gap-3">
+    <div className={standalone ? "flex h-dvh flex-col" : "flex h-[calc(100dvh-7rem)] min-h-96 flex-col gap-3 px-6 py-4"}>
+      {/* In a window of its own the app has the whole window: it has its own bar, so this one shows only while it loads or when something went wrong. */}
+      {!(standalone && o) && <div className={cn("flex items-center gap-3", standalone && "p-3")}>
         {back && <button type="button" onClick={back} className="flex items-center gap-1.5 text-sm text-primary hover:underline"><ArrowLeft className="size-4" />Apps</button>}
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{shown}{o?.file && <span className="font-normal text-muted-foreground"> · {o.file.name}</span>}</h1>
         <Button variant="ghost" size="sm" onClick={open} className="rounded-full" aria-label={`Reload ${shown}`}><RefreshCw className="size-3.5" />Reload</Button>
-      </div>
+      </div>}
       {err && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
-      {!o && !err && <p className="text-sm text-muted-foreground">Opening {shown}…</p>}
-      {o && <iframe ref={frame} key={o.url} title={shown} src={o.url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 rounded-xl border bg-background" />}
+      {!o && !err && <p className={cn("text-sm text-muted-foreground", standalone && "px-3")}>Opening {shown}…</p>}
+      {o && <iframe ref={frame} key={o.url} title={shown} src={o.url} sandbox="allow-scripts" className={cn("min-h-0 w-full flex-1 bg-background", standalone ? "border-0" : "rounded-xl border")} />}
     </div>
   )
 }
