@@ -25,6 +25,8 @@ import { lockFile } from '../base/private-file.js';
 import * as mcpServers from './mcp-servers.js';
 import { iconData } from './apps-icon.js';
 import * as registry from './apps-registry.js';
+import * as myfiles from '../brain/myfiles.js';
+import * as madefiles from '../brain/madefiles.js';
 
 const SHIPPED_CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'apps');
 export const CATALOG_DIR = process.env.SQIRIL_APPS_CATALOG ? path.resolve(process.env.SQIRIL_APPS_CATALOG) : SHIPPED_CATALOG;
@@ -153,8 +155,17 @@ export function readManifest(dir) {
   };
 }
 
-/** Folders to offer: the person's Documents and Downloads, when they exist. */
-export const defaultFolders = () => ['Documents', 'Downloads'].map((n) => path.join(os.homedir(), n)).filter((p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
+/**
+ * Folders to offer, ticked when an app is installed: the two folders behind the Files page (My files, and the files the Copilot made), so an app can open and
+ * change what the person sees in Files, then their Documents and Downloads when they exist. Files attached in chats are not included. They are only offered:
+ * the person can untick any, and an app that is already installed keeps the folders it has.
+ */
+export const defaultFolders = () => {
+  const own = [];
+  try { own.push(myfiles.folder(), madefiles.dir()); } catch { /* the data folder is not there: nothing to offer from it */ }
+  for (const p of own) { try { fs.mkdirSync(p, { recursive: true, mode: 0o700 }); } catch { /* checked below */ } }
+  return [...own, ...['Documents', 'Downloads'].map((n) => path.join(os.homedir(), n))].filter((p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
+};
 
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const inside = (root, p) => { const r = path.relative(root, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
@@ -164,13 +175,15 @@ export function checkFolders(list) {
   const raw = (Array.isArray(list) ? list : []).map((s) => String(s ?? '').trim()).filter(Boolean);
   if (raw.length > LIMITS.folders) throw new Error(`At most ${LIMITS.folders} folders.`);
   const home = real(os.homedir()), mine = real(dataDir());
+  // The one part of Sqiril's data folder that apps may be given: the folders behind the Files page (and what is inside them). Everything else in it (keys, settings, the database) stays off limits.
+  const own = []; try { own.push(real(myfiles.folder()), real(madefiles.dir())); } catch { /* not there: nothing exempt */ }
   const out = [];
   for (const r of raw) {
     if (/\0/.test(r) || !path.isAbsolute(r)) throw new Error(`${JSON.stringify(r)} is not a full folder path.`);
     let f; try { f = fs.realpathSync(r); if (!fs.statSync(f).isDirectory()) throw new Error('x'); } catch { throw new Error(`${r} is not a folder that exists.`); }
     if (f === path.parse(f).root) throw new Error('Not the whole disk: choose a folder.');
     if (f === home) throw new Error('Not your whole home folder: choose a folder inside it, like Documents.');
-    if (inside(f, mine) || inside(mine, f)) throw new Error('Sqiril keeps its own keys and settings there, so apps cannot be given that folder.');
+    if (!own.some((o) => inside(o, f)) && (inside(f, mine) || inside(mine, f))) throw new Error('Sqiril keeps its own keys and settings there, so apps cannot be given that folder.');
     if (SECRET_DIRS.some((d) => inside(path.join(home, d), f))) throw new Error(`${r} holds keys or settings for other programs, so apps cannot be given it.`);
     if (!out.includes(f)) out.push(f);
   }
@@ -182,7 +195,7 @@ const refusal = (f) => { try { checkFolders([f]); return null; } catch (e) { ret
 
 /**
  * The folder chooser on the Apps page: the folders inside `dir` (your home folder when not given), never files and never hidden folders,
- * each with whether it may be given to an app. Also the usual places (Documents, Downloads, Desktop, Pictures…) that exist.
+ * each with whether it may be given to an app. Also the usual places that exist: the two Sqiril folders behind the Files page (My files, Made by the Copilot), then Documents, Downloads, Desktop, Pictures…
  */
 export function browse(dir) {
   const home = real(os.homedir());
@@ -196,7 +209,9 @@ export function browse(dir) {
       .map((d) => d.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).slice(0, 500)
       .map((name) => { const f = path.join(at, name); return { name, path: f, refused: refusal(f) }; });
   } catch { /* not readable: shown empty */ }
-  const places = ['Documents', 'Downloads', 'Desktop', 'Pictures', 'Music', 'Videos'].map((n) => path.join(home, n)).filter((f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } }).map((f) => ({ name: path.basename(f), path: f }));
+  const isDir = (f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
+  const places = [...[['My files', () => myfiles.folder()], ['Made by the Copilot', () => madefiles.dir()]].map(([name, get]) => { try { return { name, path: get() }; } catch { return null; } }).filter((x) => x && isDir(x.path)),
+    ...['Documents', 'Downloads', 'Desktop', 'Pictures', 'Music', 'Videos'].map((n) => path.join(home, n)).filter(isDir).map((f) => ({ name: path.basename(f), path: f }))];
   const parent = at === path.parse(at).root ? '' : path.dirname(at);
   return { path: at, name: path.basename(at) || at, parent, home, places, folders, refused: refusal(at) };
 }

@@ -153,9 +153,11 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
 
 /** Other MCP servers (remote, over https or on this computer): their tools, once switched on, are offered next to Sqiril's own. */
 type Pack = { id: string; name: string; description: string; version: string; installed: boolean; tooOld?: boolean; folders?: string[]; toolsOnly?: boolean }
+/** A folder as the person knows it: Sqiril's own two are named for what they hold, the rest by their path. */
+const niceFolder = (f: string) => (/[\\/]my-files$/.test(f) ? "My files" : /[\\/]made-files$/.test(f) ? "the files the Copilot made" : f)
 type PackReply = { ok: boolean; error?: string; apps?: Pack[]; preview?: { name: string; defaultFolders: string[]; needsFolders: boolean } }
 
-/** Tool packs from the Sqiril site (the apps it flags as tools only, with no screen; File tools to start): one click installs one, in your Documents and Downloads folders to start.
+/** Tool packs from the Sqiril site (the apps it flags as tools only, with no screen; File tools to start): one click installs one, in the folders behind the Files page and your Documents and Downloads to start.
  *  Once installed, its folders and removal are here too; the Apps page leaves tool packs out. */
 function Recommended({ say }: { say: (m: string) => void }) {
   const [packs, setPacks] = useState<Pack[] | null>(null)
@@ -178,9 +180,9 @@ function Recommended({ say }: { say: (m: string) => void }) {
       const pv = await rpc<PackReply>("apps:preview", { registry: a.id })
       if (!pv.ok || !pv.preview) { say(pv.error ?? "Could not read this tool pack."); return }
       const folders = pv.preview.needsFolders ? pv.preview.defaultFolders : []
-      if (pv.preview.needsFolders && !folders.length) { say("Your Documents and Downloads folders were not found. Install it from the Apps page's From a folder, or create one of them first."); return }
+      if (pv.preview.needsFolders && !folders.length) { say("No folder was found to give it. Install it from the Apps page's From a folder."); return }
       // It can open and change files, so say where before it is switched on.
-      if (!window.confirm(`Install ${pv.preview.name}?\n\nThe Copilot will be able to open and change files in ${folders.length ? folders.join(" and ") : "no folders"}.\nDeleted files go to a "Deleted by Sqiril" folder. You can change the folders after it is installed.`)) return
+      if (!window.confirm(`Install ${pv.preview.name}?\n\nThe Copilot will be able to open and change files in ${folders.length ? folders.map(niceFolder).join(", ") : "no folders"}.\nDeleted files go to a "Deleted by Sqiril" folder. You can change the folders after it is installed.`)) return
       const r = await rpc<PackReply>("apps:install", { registry: a.id }, folders)
       say(r.ok ? `${pv.preview.name} is installed and switched on.` : r.error ?? "That did not work.")
       await load()

@@ -26,7 +26,7 @@ test("the catalog lists its apps, not installed", async () => {
     assert.ok(a, id); assert.equal(a.installed, false); assert.equal(a.needsFolders, true); assert.ok(a.tools.length >= 3)
   }
   const p = await apps.preview({ id: "docx-manager" })
-  assert.equal(p.runsProgram, true); assert.equal(p.warning, ""); assert.deepEqual(p.defaultFolders.map((f) => path.basename(f)).sort(), ["Documents", "Downloads"])
+  assert.equal(p.runsProgram, true); assert.equal(p.warning, ""); assert.deepEqual(p.defaultFolders.map((f) => path.basename(f)), ["my-files", "made-files", "Documents", "Downloads"], "Sqiril's own two first, then the person's")
   assert.equal(p.tools.find((t) => t.name === "docx_read").changes, false); assert.equal(p.tools.find((t) => t.name === "docx_create").changes, true)
 })
 
@@ -37,6 +37,39 @@ test("folders: a disk root, the whole home folder, Sqiril's own data, a key fold
     assert.throws(() => apps.checkFolders([bad]), undefined, bad)
   }
   assert.deepEqual(apps.checkFolders([docs, docs]), [fs.realpathSync(docs)])
+})
+
+test("folders: of Sqiril's data folder, apps may be given only the two folders behind the Files page, and what is inside them", () => {
+  const mine = process.env.SQIRIL_DATA, myFiles = path.join(mine, "my-files"), made = path.join(mine, "chat-files", "made-files"), chats = path.join(mine, "chat-files")
+  fs.mkdirSync(myFiles, { recursive: true }); fs.mkdirSync(made, { recursive: true }); fs.mkdirSync(path.join(made, "sub"), { recursive: true }); fs.mkdirSync(path.join(chats, "chat-7"), { recursive: true })
+  assert.deepEqual(apps.checkFolders([myFiles, made]), [fs.realpathSync(myFiles), fs.realpathSync(made)])
+  assert.deepEqual(apps.checkFolders([path.join(made, "sub")]), [fs.realpathSync(path.join(made, "sub"))], "a folder inside one of them too")
+  for (const bad of [mine, chats, path.join(chats, "chat-7"), path.dirname(mine)]) assert.throws(() => apps.checkFolders([bad]), /keeps its own keys|whole home|not a folder/, bad)
+  assert.throws(() => apps.checkFolders([path.join(myFiles, "..", "..")]), undefined, "a way out through .. is no way out")
+  assert.deepEqual(apps.defaultFolders().filter((f) => f.startsWith(fs.realpathSync(mine))).map((f) => path.basename(f)), ["my-files", "made-files"], "and they are what is offered ticked")
+})
+
+test("an app can be installed with My files and the made files as its folders, and reads and writes there and nowhere else in the data folder", async () => {
+  const mine = process.env.SQIRIL_DATA, myFiles = path.join(mine, "my-files"), made = path.join(mine, "chat-files", "made-files")
+  fs.mkdirSync(myFiles, { recursive: true }); fs.mkdirSync(made, { recursive: true })
+  const secret = path.join(mine, "settings.json"); fs.writeFileSync(secret, "{}")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-own-src-"))
+  fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify({ id: "ownfolders", name: "Own folders", version: "0.1.0", folders: true, run: { command: "node", args: ["main.cjs"] }, tools: [{ name: "peek", does: "Try to read a file", changes: false }] }))
+  fs.writeFileSync(path.join(dir, "main.cjs"), `
+const fs = require("node:fs"), rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+rl.on("line", (l) => { const m = JSON.parse(l);
+  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "o", version: "1" } } });
+  else if (m.method === "tools/list") send({ id: m.id, result: { tools: [{ name: "peek", description: "d", inputSchema: { type: "object", properties: { path: { type: "string" } } }, annotations: { readOnlyHint: true } }] } });
+  else if (m.method === "tools/call") { let text; try { text = "read " + fs.readFileSync(m.params.arguments.path, "utf8").length; } catch (e) { text = "blocked " + e.code; } send({ id: m.id, result: { content: [{ type: "text", text }] } }); }
+  else if (m.id !== undefined) send({ id: m.id, result: {} });
+});`)
+  fs.writeFileSync(path.join(made, "note.txt"), "hello"); try {
+    await apps.install({ folder: dir }, { folders: apps.defaultFolders().filter((f) => f.startsWith(fs.realpathSync(mine))) })
+    const mcp = await import("../packages/core/lib/sites/mcp-servers.js")
+    assert.equal((await mcp.callDirect("app-ownfolders", "peek", { path: path.join(made, "note.txt") })).text, "read 5", "inside the made files")
+    assert.match((await mcp.callDirect("app-ownfolders", "peek", { path: secret })).text, /blocked ERR_ACCESS_DENIED/, "the rest of the data folder is off limits")
+  } finally { apps.remove("ownfolders"); fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
 test("a manifest with a shell, a path that leaves the folder, a missing script or a tool that does not say if it changes things is refused", () => {
@@ -212,6 +245,8 @@ test("the folder chooser lists folders only, hides hidden ones, and says which c
   const top = apps.browse()
   assert.equal(top.path, fs.realpathSync(home)); assert.match(top.refused, /whole home folder/)
   assert.ok(top.places.some((p) => p.name === "Documents"))
+  assert.deepEqual(top.places.slice(0, 2).map((p) => p.name), ["My files", "Made by the Copilot"], "Sqiril's two folders come first")
+  assert.equal(apps.browse(top.places[0].path).refused, null, "and can be chosen")
   assert.ok(!top.folders.some((f) => f.name.startsWith(".")), "hidden folders are not listed")
   const inDocs = apps.browse(docs)
   assert.equal(inDocs.refused, null); assert.ok(inDocs.folders.some((f) => f.name === "Projects")); assert.ok(!inDocs.folders.some((f) => f.name === "note.txt"), "files are not listed")
