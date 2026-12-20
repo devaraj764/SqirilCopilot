@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
+import { AppScreen } from "@/components/app-screen"
 import { cn } from "@/lib/utils"
 
 // The Apps page, laid out like an app store: a grid of apps (installed first, then what can be installed), and a page for each app with
@@ -15,7 +16,7 @@ import { cn } from "@/lib/utils"
 
 type AppTool = { name: string; does: string; changes: boolean; enabled?: boolean }
 type Details = { about: string; author: string; homepage: string; license: string; icon: string }
-type AppRow = Details & { toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
+type AppRow = Details & { screen?: { opens: string[] } | null; toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
 type Preview = Details & { id: string; name: string; version: string; description: string; source: string; needsFolders: boolean; defaultFolders: string[]; tools: AppTool[]; warning: string }
 type Src = { id: string } | { folder: string } | { registry: string }
 type Soon = { id: string; name: string; description: string; homepage: string }
@@ -98,7 +99,7 @@ function InfoStrip({ facts }: { facts: [string, string][] }) {
 }
 
 /** An app's own page. Actions first (get, update, on or off, remove, and its folders), then what it does, then the details. */
-function AppPage({ it, getNow, back, say, changed, installedAs }: { it: Item; getNow: boolean; back: () => void; say: (m: string) => void; changed: () => void; installedAs: (id: string) => void }) {
+function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { it: Item; getNow: boolean; back: () => void; say: (m: string) => void; changed: () => void; installedAs: (id: string) => void; openScreen: () => void }) {
   const r = it.row
   const [p, setP] = useState<Preview | null>(null)
   const [err, setErr] = useState("")
@@ -151,6 +152,7 @@ function AppPage({ it, getNow, back, say, changed, installedAs }: { it: Item; ge
           <p className="text-xs text-muted-foreground">{[author, sourceText(it.src, r)].filter(Boolean).join(" · ")}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {!r && !getting && <Button disabled={busy || it.tooOld || !p} onClick={() => setGetting(true)} className="rounded-full px-6">{p || err ? "Get" : "Reading…"}</Button>}
+            {r?.screen && r.on && !r.error && !r.withdrawn && <Button onClick={openScreen} className="rounded-full px-6">Open</Button>}
             {r && it.update && <Button disabled={busy} onClick={update} className="rounded-full px-6">{busy ? "Updating…" : `Update to ${it.update}`}</Button>}
             {r && !r.error && <label className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">{r.on ? "On" : "Off"}<Switch checked={r.on} disabled={busy} aria-label={`${name} on or off`} onCheckedChange={(v) => run(() => rpc<Reply>("apps:on", it.id, v))} /></label>}
             {r && <Button variant="ghost" size="sm" disabled={busy} onClick={remove} className="rounded-full text-destructive"><Trash2 className="size-3.5" />Remove</Button>}
@@ -226,6 +228,7 @@ export function AppsPage() {
   const [msg, setMsg] = useState("")
   const [q, setQ] = useState("")
   const [open, setOpen] = useState<{ key: string; get: boolean; folder?: Item } | null>(null)
+  const [screen, setScreen] = useState<{ id: string; name: string } | null>(null) // an app's own screen, shown in place of the page
   const [soon, setSoon] = useState<Soon[]>([])
   const cloud = useCloudStatus()
   const load = useCallback(() => rpc<AppRow[]>("apps:list").then(setRows).catch(() => {}), [])
@@ -253,7 +256,8 @@ export function AppsPage() {
 
   // After an install the app moves from the list to "Installed", and its page follows it there by id.
   const current = open && (open.folder ?? [...installed, ...available].find((i) => i.key === open.key))
-  if (open && current) return <AppPage key={`${current.key}:${!!current.row}`} it={current} getNow={open.get} back={() => setOpen(null)} say={setMsg} changed={changed} installedAs={(id) => setOpen({ key: id, get: false })} />
+  if (screen) return <AppScreen id={screen.id} name={screen.name} back={() => setScreen(null)} />
+  if (open && current) return <AppPage key={`${current.key}:${!!current.row}`} it={current} getNow={open.get} back={() => setOpen(null)} say={setMsg} changed={changed} installedAs={(id) => setOpen({ key: id, get: false })} openScreen={() => current.row && setScreen({ id: current.row.id, name: current.row.name })} />
 
   const match = (it: Item) => !q.trim() || `${it.name} ${it.description} ${it.author}`.toLowerCase().includes(q.trim().toLowerCase())
   const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)

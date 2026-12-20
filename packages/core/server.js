@@ -22,6 +22,7 @@ import { verdict, bundledVersion } from "./lib/base/ext-version.js";
 import { EXTENSION_DIR } from "./health.js";
 import { readStoredToken } from "./lib/base/credential-store.js";
 import * as mcpServers from "./lib/sites/mcp-servers.js";
+import * as appScreens from "./lib/sites/app-screens.js";
 
 export const PORT = Number(process.env.SQIRIL_PORT || 17871);
 export const MCP_PORT = Number(process.env.SQIRIL_MCP_PORT || PORT + 1); // for outside agents, when the user turns it on
@@ -125,6 +126,15 @@ export function start({ port = PORT, token = loadToken(), log = console.log, ipc
         return;
       }
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ code: newCode() }));
+      return;
+    }
+    // The web files of an app's screen, for the sandboxed frame in the window. The link carries a random key that only the window was given, so no
+    // cookie is needed (a sandboxed frame has none); it can only ever reach that one app's screen folder.
+    if (req.method === "GET" && route.startsWith("/app-screen/")) {
+      const m = /^\/app-screen\/([a-f0-9]{48})\/(.+)$/.exec(route);
+      const r = m && appScreens.serve(m[1], m[2]);
+      if (!r) { res.writeHead(404, { "cache-control": "no-store" }).end("not found"); return; }
+      res.writeHead(200, r.headers).end(r.body);
       return;
     }
     // Every page of the control panel is a real path (/packs/github.com, /setup); the app reads it.

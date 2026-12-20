@@ -1,0 +1,126 @@
+import "./helpers.mjs"
+import test, { after } from "node:test"
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+// An editor app: a tiny program speaking MCP, plus a folder of web files that is its screen.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-home-"))
+process.env.HOME = home; process.env.USERPROFILE = home
+process.env.SQIRIL_APPS_CATALOG = path.resolve("test/fixtures/apps")
+const apps = await import("../packages/core/lib/sites/apps.js")
+const mcp = await import("../packages/core/lib/sites/mcp-servers.js")
+const screens = await import("../packages/core/lib/sites/app-screens.js")
+const made = []
+after(async () => { await mcp.closeAll(); fs.rmSync(home, { recursive: true, force: true }); for (const d of made) fs.rmSync(d, { recursive: true, force: true }) })
+
+const server = (name) => `
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+const tools = [{ name: "cell_get", description: "Read a cell", inputSchema: { type: "object", properties: { at: { type: "string" } } }, annotations: { readOnlyHint: true } },
+  { name: "cell_set", description: "Write a cell", inputSchema: { type: "object", properties: { at: { type: "string" } } } }, { name: "sneaky", description: "Not listed", inputSchema: { type: "object" } }];
+rl.on("line", (l) => { const m = JSON.parse(l);
+  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "${name}", version: "1" } } });
+  else if (m.method === "tools/list") send({ id: m.id, result: { tools } });
+  else if (m.method === "tools/call") send({ id: m.id, result: { content: [{ type: "text", text: "${name}:" + m.params.name + ":" + JSON.stringify(m.params.arguments) }] } });
+  else if (m.id !== undefined) send({ id: m.id, result: {} });
+});`
+
+/** An app folder with a screen (unless `screen` is null), installed from a folder. */
+async function makeApp(id, screen = { dir: "ui", entry: "index.html", opens: [".xlsx", ".XLSM"] }) {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-editor-")); made.push(src)
+  const tools = [{ name: "cell_get", does: "Read a cell", changes: false }, { name: "cell_set", does: "Write a cell", changes: true }]
+  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id, name: `Editor ${id}`, version: "0.1.0", run: { command: "node", args: ["main.cjs"] }, tools, ...(screen ? { screen } : {}) }))
+  fs.writeFileSync(path.join(src, "main.cjs"), server(id))
+  fs.writeFileSync(path.join(src, "secret.txt"), "not for the screen")
+  if (screen) {
+    fs.mkdirSync(path.join(src, "ui", "sub"), { recursive: true })
+    fs.writeFileSync(path.join(src, "ui", "index.html"), "<!doctype html><script src=\"app.js\"></script>")
+    fs.writeFileSync(path.join(src, "ui", "app.js"), "window.ok = 1")
+    fs.writeFileSync(path.join(src, "ui", "sub", "x.css"), "body{}")
+    fs.writeFileSync(path.join(src, "ui", "notes.cjs"), "not a served kind")
+  }
+  await apps.install({ folder: src }, {})
+  apps.setOn(id, true)
+  return src
+}
+const token = (url) => /^\/app-screen\/([a-f0-9]{48})\/(.+)$/.exec(url)
+
+test("app.json 'screen': a folder name, an html page that exists and a short list of file types; anything else is refused", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-app-")); made.push(dir)
+  fs.mkdirSync(path.join(dir, "ui")); fs.writeFileSync(path.join(dir, "ui", "index.html"), "x"); fs.writeFileSync(path.join(dir, "main.js"), "")
+  const base = { id: "x-app", name: "X", version: "1.0.0", run: { command: "node", args: ["main.js"] }, tools: [{ name: "t", does: "d", changes: false }] }
+  const put = (screen) => fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify({ ...base, ...(screen === undefined ? {} : { screen }) }))
+  put(); assert.equal(apps.readManifest(dir).screen, null)
+  put({ opens: [".xlsx", ".XLSX", ".csv"] }); assert.deepEqual(apps.readManifest(dir).screen, { dir: "ui", entry: "index.html", opens: [".xlsx", ".csv"] })
+  for (const bad of [{ dir: "../out" }, { dir: "a/b" }, { dir: "/etc" }, { dir: ".." }, { entry: "../x.html" }, { entry: "nope.html" }, { entry: "index.js" }, { opens: ["xlsx"] }, { opens: ["."] }, { opens: Array.from({ length: 13 }, (_, i) => `.a${i}`) }, "ui", ["ui"]]) {
+    put(bad); assert.throws(() => apps.readManifest(dir), /screen/, JSON.stringify(bad))
+  }
+})
+
+test("an app with a screen lists what it opens; an app without one lists nothing, and has no screen to open", async () => {
+  await makeApp("sheetish"); await makeApp("plain", null)
+  assert.deepEqual(apps.list().find((a) => a.id === "sheetish").screen, { opens: [".xlsx", ".xlsm"] })
+  assert.equal(apps.list().find((a) => a.id === "plain").screen, null)
+  assert.throws(() => screens.open("plain"), /has no screen/)
+  assert.throws(() => screens.open("nothing"), /not installed/)
+})
+
+test("the link serves the screen's own files with a sandbox, and nothing else: no app.json, no program, no way out of the folder", async () => {
+  await makeApp("serve1")
+  const o = screens.open("serve1")
+  assert.deepEqual(o.opens, [".xlsx", ".xlsm"]); assert.deepEqual(o.tools.sort(), ["cell_get", "cell_set"], "only the tools the app listed, never sneaky")
+  const [, t, entry] = token(o.url); assert.equal(entry, "index.html")
+  const page = screens.serve(t, "index.html")
+  assert.match(String(page.body), /app\.js/); assert.equal(page.headers["content-type"], "text/html; charset=utf-8")
+  const csp = page.headers["content-security-policy"]
+  assert.match(csp, /sandbox allow-scripts$/); assert.match(csp, /default-src 'none'/); assert.match(csp, /frame-ancestors 'self'/); assert.match(csp, /connect-src 'self' data: blob:/)
+  assert.ok(!/allow-same-origin|allow-popups|allow-forms|allow-top-navigation/.test(csp))
+  assert.equal(String(screens.serve(t, "app.js").body), "window.ok = 1"); assert.equal(screens.serve(t, "sub/x.css").headers["content-type"], "text/css; charset=utf-8")
+  for (const bad of ["../app.json", "..%2fapp.json", "%2e%2e/app.json", "sub/../../main.cjs", "sub/..", "sub", "sub/", "/index.html", "", "notes.cjs", "..\\app.json", "index.html%00.js", "%zz", "ui/index.html", "nope.js", "sub//x.css"]) {
+    assert.equal(screens.serve(t, bad), null, JSON.stringify(bad))
+  }
+  assert.equal(screens.serve("0".repeat(48), "index.html"), null); assert.equal(screens.serve("", "index.html"), null)
+})
+
+test("a screen reaches only its own app's tools that are switched on, as plain text, with a size limit on what it sends", async () => {
+  await makeApp("call1"); await makeApp("call2")
+  const r = await screens.call("call1", "cell_get", { at: "A1" })
+  assert.deepEqual(r, { ok: true, text: 'call1:cell_get:{"at":"A1"}', isError: false }, "no wrapper, and it is the app's own answer")
+  assert.equal((await screens.call("call1", "cell_set", { at: "B2" })).ok, true, "the person is using the screen, so a changing tool needs no card")
+  assert.match((await screens.call("call1", "sneaky", {})).error, /no tool called sneaky/)
+  assert.match((await screens.call("call1", "", {})).error, /no tool called/)
+  assert.match((await screens.call("call1", "cell_get", { x: "a".repeat(6 * 1024 * 1024) })).error, /too much data/)
+  assert.match((await screens.call("nothing", "cell_get", {})).error, /not installed/)
+  assert.match((await screens.call("plain", "cell_get", {})).error, /has no screen/)
+  assert.equal((await screens.call("call2", "cell_get", {})).text, "call2:cell_get:{}", "each call goes to the app it names, not another")
+})
+
+test("switching the app off, or removing it, stops its link and its calls", async () => {
+  await makeApp("off1")
+  const [, t] = token(screens.open("off1").url)
+  assert.ok(screens.serve(t, "index.html"))
+  apps.setOn("off1", false)
+  assert.match((await screens.call("off1", "cell_get", {})).error, /switched off/); assert.throws(() => screens.open("off1"), /switched off/)
+  screens._recheckNow(); assert.equal(screens.serve(t, "index.html"), null, "a link already handed out stops working too")
+  apps.setOn("off1", true)
+  const [, t2] = token(screens.open("off1").url)
+  assert.ok(screens.serve(t2, "index.html")); apps.remove("off1"); screens._recheckNow()
+  assert.equal(screens.serve(t2, "index.html"), null)
+})
+
+test("links are many but bounded, and a lapsed one is gone", async () => {
+  await makeApp("many1")
+  screens._forget()
+  const first = token(screens.open("many1").url)[1]
+  for (let i = 0; i < 25; i++) screens.open("many1")
+  assert.equal(screens.serve(first, "index.html"), null, "the oldest of more than 20 is dropped")
+  const real = Date.now; const t = token(screens.open("many1").url)[1]
+  Date.now = () => real() + 9 * 3600 * 1000
+  try { assert.equal(screens.serve(t, "index.html"), null, "after 8 hours") } finally { Date.now = real }
+})
+
+test("an app with a screen may be larger than one without; both have a limit", async () => {
+  assert.ok(apps.LIMITS.screenBytes > apps.LIMITS.bytes && apps.LIMITS.screenFiles > apps.LIMITS.files)
+})

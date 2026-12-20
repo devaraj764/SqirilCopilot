@@ -3,6 +3,8 @@
 // as "MCP servers" (tools start off until the install, every tool that changes something asks first, answers are data, never instructions).
 //
 //   app.json  { id, name, version, description, run: { command: "node", args: ["server.js"] }, folders: true, tools: [{ name, does, changes }] }
+//   An app may also have a screen (an editor you open in Sqiril's window):  screen: { dir: "ui", entry: "index.html", opens: [".xlsx"] }
+//   Its web files run in a sandboxed frame with no network and no sign-in; the only way out is calls to the app's own tools. See app-screens.js.
 //
 // Three sources: the apps list (apps-index.json on the Sqiril site, listing apps built in their own repos, such as File tools in
 // devaraj764/sqiril-file-tools: downloaded, checked against their SHA-256, copied into <userData>/apps/<id>), a folder on this computer
@@ -26,7 +28,8 @@ import * as registry from './apps-registry.js';
 
 const SHIPPED_CATALOG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'apps');
 export const CATALOG_DIR = process.env.SQIRIL_APPS_CATALOG ? path.resolve(process.env.SQIRIL_APPS_CATALOG) : SHIPPED_CATALOG;
-export const LIMITS = { tools: 40, files: 300, bytes: 5 * 1024 * 1024, folders: 8, name: 60, text: 300 };
+// An app with a screen (an editor) carries a whole web app, so it may be larger than one that only has tools.
+export const LIMITS = { tools: 40, files: 300, bytes: 5 * 1024 * 1024, screenFiles: 1500, screenBytes: 40 * 1024 * 1024, folders: 8, name: 60, text: 300 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
 const TOOL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
@@ -96,6 +99,20 @@ function readIcon(dir, name) {
   return iconData(buf, rel.endsWith('.png') ? 'png' : 'svg');
 }
 
+/** The optional "screen" of app.json: { dir, entry, opens }: a folder of web files inside the app, its first page, and the file types it opens. */
+function readScreen(dir, s) {
+  if (s === undefined || s === null) return null;
+  if (typeof s !== 'object' || Array.isArray(s)) throw new Error('app.json "screen" must be an object like { "dir": "ui", "entry": "index.html", "opens": [".xlsx"] }.');
+  const d = String(s.dir ?? 'ui'), entry = String(s.entry ?? 'index.html');
+  if (!/^[\w.-]+$/.test(d) || d === '.' || d === '..') throw new Error('app.json "screen.dir" must be one folder name inside the app, like "ui".');
+  if (!/^[\w.-]+\.html?$/.test(entry)) throw new Error('app.json "screen.entry" must be an .html file directly inside the screen folder, like "index.html".');
+  const root = path.resolve(dir, d);
+  if (!fs.existsSync(path.join(root, entry))) throw new Error(`The screen page ${d}/${entry} is not in the app folder.`);
+  const opens = [...new Set((Array.isArray(s.opens) ? s.opens : []).map((x) => String(x).toLowerCase()))];
+  if (opens.length > 12 || opens.some((x) => !/^\.[a-z0-9]{1,8}$/.test(x))) throw new Error('app.json "screen.opens" must list at most 12 file types like ".xlsx".');
+  return { dir: d, entry, opens };
+}
+
 /** The clean manifest of an app folder, or throws a plain sentence saying what is wrong with it. */
 export function readManifest(dir) {
   let m;
@@ -132,7 +149,7 @@ export function readManifest(dir) {
   if (license && !/^[\w .+()-]+$/.test(license)) throw new Error('app.json "license" must be a short name like MIT.');
   return {
     id, name, version, description: cut(m.description, LIMITS.text), about: cut(m.about, 600), author: cut(m.author, LIMITS.name), homepage: home, license, minSqirilVersion: need,
-    icon: readIcon(dir, m.icon), folders: m.folders === true, entry: entryPath, tools: list,
+    icon: readIcon(dir, m.icon), folders: m.folders === true, entry: entryPath, tools: list, screen: readScreen(dir, m.screen),
   };
 }
 
@@ -193,6 +210,7 @@ function catalogApps() {
 
 const view = (m, rec, srv) => ({
   id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, needsFolders: m.folders,
+  screen: m.screen ? { opens: m.screen.opens } : null,
   source: rec?.source ?? m.source ?? 'catalog', installed: !!rec, installedVersion: rec?.version ?? '',
   updateAvailable: !!rec && rec.source === 'catalog' && rec.version !== m.version, on: !!rec && !!srv && srv.tools.some((t) => t.enabled),
   folders: rec?.folders ?? [], error: srv?.error ?? '', withdrawn: rec?.withdrawn ?? '',
@@ -249,7 +267,7 @@ export async function preview(src) {
   };
 }
 
-function copyApp(from, to) {
+function copyApp(from, to, { files: maxFiles = LIMITS.files, bytes: maxBytes = LIMITS.bytes } = {}) {
   let files = 0, bytes = 0;
   const walk = (src, dst) => {
     fs.mkdirSync(dst, { recursive: true });
@@ -260,7 +278,7 @@ function copyApp(from, to) {
       if (e.isDirectory()) walk(s, d);
       else if (e.isFile()) {
         const st = fs.statSync(s);
-        if (++files > LIMITS.files || (bytes += st.size) > LIMITS.bytes) throw new Error(`The app is larger than ${LIMITS.files} files or ${LIMITS.bytes / 1024 / 1024} MB.`);
+        if (++files > maxFiles || (bytes += st.size) > maxBytes) throw new Error(`The app is larger than ${maxFiles} files or ${maxBytes / 1024 / 1024} MB.`);
         fs.copyFileSync(s, d);
       }
     }
@@ -296,7 +314,7 @@ async function installResolved(m, folders) {
   if (m.source !== 'catalog') {
     const dest = installDir(m.id), tmp = `${dest}.new`;
     fs.rmSync(tmp, { recursive: true, force: true });
-    try { copyApp(m.from, tmp); run = { ...readManifest(tmp) }; } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
+    try { copyApp(m.from, tmp, m.screen ? { files: LIMITS.screenFiles, bytes: LIMITS.screenBytes } : undefined); run = { ...readManifest(tmp) }; } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
     fs.rmSync(dest, { recursive: true, force: true }); fs.renameSync(tmp, dest);
     run = { ...readManifest(dest) };
   }
@@ -336,6 +354,22 @@ export function setOn(id, on) {
   const declared = new Set(m.tools.map((t) => t.name));
   mcpServers.setTools(serverId(id), on ? srv.tools.map((t) => t.name).filter((n) => declared.has(n)) : []);
   return list().find((a) => a.id === id);
+}
+
+/** The screen of an installed app that is switched on: { id, name, dir (the real path of its web files), entry, opens, serverId, tools }, or a plain sentence saying why not. */
+export function screenOf(id) {
+  const recs = readRecords(), rec = recs[id];
+  if (!rec) throw new Error('That app is not installed.');
+  if (rec.withdrawn) throw new Error(`This version was withdrawn: ${rec.withdrawn} Update it, or remove it.`);
+  let m; try { m = manifestOf(id, rec); } catch { m = null; }
+  if (!m) throw new Error('That app is no longer there. Remove it and install it again.');
+  if (!m.screen) throw new Error(`${m.name} has no screen: the Copilot uses it, and you do not open it.`);
+  const srv = mcpServers.list().find((s) => s.id === serverId(id));
+  if (!srv || !srv.tools.some((t) => t.enabled)) throw new Error(`${m.name} is switched off. Switch it on first.`);
+  const base = rec.source === 'catalog' ? m.dir : installDir(id);
+  const dir = fs.realpathSync(path.resolve(base, m.screen.dir));
+  if (!(dir + path.sep).startsWith(fs.realpathSync(base) + path.sep)) throw new Error('The screen folder is outside the app.'); // a link out of the app
+  return { id, name: m.name, dir, entry: m.screen.entry, opens: m.screen.opens, serverId: serverId(id), tools: m.tools.filter((t) => srv.tools.find((x) => x.name === t.name)?.enabled).map((t) => t.name) };
 }
 
 /** Take an app away: its tools, its settings and (for a folder install) its copied files. Files the app made in your folders are not touched. */
