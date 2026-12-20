@@ -66,5 +66,12 @@ fs.writeFileSync(archive, Buffer.from(await res.arrayBuffer()));
 run("tar", ["-xf", archive, "-C", tmp]);
 fs.copyFileSync(path.join(tmp, base, win ? "node.exe" : path.join("bin", "node")), out);
 fs.chmodSync(out, 0o755);
+// The Node build from nodejs.org carries debugging symbols that Sqiril never uses: about 17 MB of its size (117 MB -> 100 MB; the download
+// shrinks by about 4 MB). Linux only: a Mac's binary is signed and stripping would break the signature, and a Windows .exe has none.
+// If `strip` is missing the runtime is simply kept as downloaded.
+if (triple.includes("linux")) {
+  try { execFileSync("strip", ["--strip-unneeded", out], { stdio: "ignore" }); console.log("Stripped the Linux Node runtime."); }
+  catch { console.log("`strip` is not available: the Node runtime is kept as downloaded."); }
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`Node ${NODE_VERSION} ready: ${out}`);
