@@ -3,7 +3,7 @@
 import { cloudApi } from './apps-registry.js';
 
 const AFFECTS = [
-  'The Apps page cannot show the apps, site guides and plugins you can get, or install and update them.',
+  'The Apps, MCP servers and Site packs pages cannot list what you can get from the site (apps, tool packs, plugins and site guides), or install and update them.',
   'Apps, guides and plugins you already installed keep working.',
   'Everything else (the Copilot, Chrome, your files, the Brain, reminders) does not use the site and keeps working.',
 ];

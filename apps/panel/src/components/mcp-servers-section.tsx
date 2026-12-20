@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { CatalogSection } from "@/components/catalog-section"
 import { FolderChooser } from "@/components/folder-chooser"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
@@ -265,6 +266,7 @@ function McpServersSection() {
       </div>
       {msg && <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{msg}</p>}
       <Recommended say={setMsg} />
+      <CatalogSection kind="plugin" q="" grid="grid gap-3 lg:grid-cols-2" say={setMsg} onAdded={load} />
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.map((s) => <ServerCard key={s.id} s={s} onChange={load} say={setMsg} />)}
         <Card size="sm" className="border-dashed bg-transparent"><CardContent className="grid gap-2">

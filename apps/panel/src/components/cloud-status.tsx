@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { core } from "@/lib/core"
 import { cn } from "@/lib/utils"
 
-// Whether the Sqiril site (where the lists of apps, site guides and plugins come from) answers. A small live / offline pill, and when it
+// Whether the Sqiril site (where the lists of apps, tool packs, plugins and site guides come from) answers. A small live / offline pill, and when it
 // is offline a note saying what that affects and what keeps working.
 
 export type CloudStatus = { url: string; live: boolean; ms: number; error: string; at: number; affects: string[] }

@@ -102,6 +102,6 @@ test("the Sqiril site status: live when its apps list answers, offline with what
     srv.close()
     const down = await cloud.status({ fresh: true })
     assert.equal(down.live, false); assert.match(down.error, /could not be reached/)
-    assert.match(down.affects.join(" "), /Apps page cannot show/); assert.match(down.affects.join(" "), /keeps working/)
+    assert.match(down.affects.join(" "), /cannot list what you can get/); assert.match(down.affects.join(" "), /keeps working/)
   } finally { if (keep === undefined) delete process.env.SQIRIL_CLOUD_API; else process.env.SQIRIL_CLOUD_API = keep; srv.close() }
 })

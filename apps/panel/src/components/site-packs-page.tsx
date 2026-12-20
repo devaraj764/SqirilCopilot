@@ -1,3 +1,4 @@
+import { CatalogSection } from "@/components/catalog-section"
 import { segs } from "@/lib/route"
 import { ArrowLeft, FilePlus, FolderInput, FileText, FolderOpen, Globe, Pencil, Save, Search, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -162,6 +163,8 @@ export function SiteKnowledgePage() {
               {!shown.length && <p className="col-span-full rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{rows.length ? (filter.trim() ? "No site matches your search." : "No site matches your search.") : "Sqiril has not learned about any site yet. Ask the copilot to do something on a website and what it learns shows up here."}</p>}
             </div>
           )}
+
+          {listView && <CatalogSection kind="guide" q={filter} grid="grid gap-3 md:grid-cols-2 xl:grid-cols-3" say={(m) => flash(m)} onAdded={load} />}
 
           {cur && (
             <>

@@ -1,7 +1,6 @@
 import { ArrowLeft, FolderPlus, LayoutGrid, Search, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
-import { CatalogSection } from "@/components/catalog-section"
 import { CloudOfflineNote, CloudPill, useCloudStatus } from "@/components/cloud-status"
 import { FolderChooser } from "@/components/folder-chooser"
 import { PageShell } from "@/components/page-shell"
@@ -260,7 +259,7 @@ export function AppsPage() {
   const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)
   const show = (it: Item, get: boolean) => { setMsg(""); setOpen({ key: it.key, get }) }
   return (
-    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, with a screen of their own, plus site guides and plugins. Tool packs without a screen, like File tools, are on the MCP servers page. You choose which folders an app may use, and anything that changes a file asks you first."
+    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons with a screen of their own that give the Copilot new abilities. Tool packs without a screen, like File tools, and plugins are on the MCP servers page; site guides are on Site packs. You choose which folders an app may use, and anything that changes a file asks you first."
       actions={<div className="flex items-center gap-2"><CloudPill {...cloud} /><div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search apps, guides and plugins" className="h-8 w-48 pl-8 text-xs" /></div></div>}>
       {msg && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{msg}</p>}
       <CloudOfflineNote {...cloud} />
@@ -300,8 +299,6 @@ export function AppsPage() {
         )
       })()}
 
-      <CatalogSection kind="guide" q={q} grid={GRID} say={setMsg} />
-      <CatalogSection kind="plugin" q={q} grid={GRID} say={setMsg} />
 
       <FromFolder open={(folder) => { setMsg(""); setOpen({ key: `folder:${folder}`, get: true, folder: { key: `folder:${folder}`, id: "", name: folder.split(/[\\/]/).filter(Boolean).pop() || "App", version: "", description: "An app from a folder on this computer.", about: "", author: "", homepage: "", license: "", icon: "", src: { folder } } }) }} />
     </PageShell>

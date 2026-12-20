@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { core } from "@/lib/core"
 import { cn } from "@/lib/utils"
 
-// Site guides and plugins from the Sqiril site, shown on the Apps page under the apps. A guide is added to Site packs; a plugin is added
-// to MCP servers with every tool off. Before either is added, a dialog shows what is inside: the site a guide is for, or the address
+// Site guides and plugins from the Sqiril site. Each is shown on the page it belongs to: guides on Site packs, plugins on MCP servers (the Apps
+// page has only apps). A guide is added to Site packs; a plugin is added to MCP servers with every tool off. Before either is added, a dialog shows what is inside: the site a guide is for, or the address
 // or program a plugin connects to.
 
 type Kind = "guide" | "plugin"
@@ -22,7 +22,7 @@ const TEXT = {
     about: "A plugin connects the Copilot to another service through MCP. It is added to MCP servers with every tool off; you turn on the tools you want there." },
 }
 
-export function CatalogSection({ kind, q, grid, say }: { kind: Kind; q: string; grid: string; say: (m: string) => void }) {
+export function CatalogSection({ kind, q, grid, say, onAdded }: { kind: Kind; q: string; grid: string; say: (m: string) => void; onAdded?: () => void }) {
   const t = TEXT[kind]
   const [items, setItems] = useState<Entry[] | null>(null)
   const [err, setErr] = useState("")
@@ -52,7 +52,7 @@ export function CatalogSection({ kind, q, grid, say }: { kind: Kind; q: string; 
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="truncate text-sm font-semibold">{x.name}</span>
                 <span className="line-clamp-2 text-xs text-muted-foreground">{x.description || (kind === "guide" ? `For ${x.id}` : "")}</span>
-                <span className="truncate text-[11px] text-muted-foreground">{x.installed ? `Added · ${t.pageName}` : x.author || `Version ${x.version}`}</span>
+                <span className="truncate text-[11px] text-muted-foreground">{x.installed ? "Added" : x.author || `Version ${x.version}`}</span>
               </span>
               <span className={cn("inline-flex h-7 min-w-16 shrink-0 items-center justify-center rounded-full px-3.5 text-xs font-semibold", x.installed ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary")}>{x.installed ? "Update" : "Get"}</span>
             </button>
@@ -60,7 +60,7 @@ export function CatalogSection({ kind, q, grid, say }: { kind: Kind; q: string; 
         </div>
       )}
       {items !== null && items.length > 0 && !shown.length && <p className="text-xs text-muted-foreground">Nothing here matches.</p>}
-      {pick && <AddDialog kind={kind} entry={pick} close={() => setPick(null)} done={(m) => { setPick(null); say(m); void load(true) }} />}
+      {pick && <AddDialog kind={kind} entry={pick} close={() => setPick(null)} done={(m) => { setPick(null); say(m); void load(true); onAdded?.() }} />}
     </section>
   )
 }
@@ -104,7 +104,6 @@ function AddDialog({ kind, entry, close, done }: { kind: Kind; entry: Entry; clo
         {!!p?.errors?.length && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{p.errors.join(" ")}</p>}
         {err && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
         <DialogFooter>
-          {entry.installed && <a href={t.page} className="mr-auto self-center text-xs underline">Open {t.pageName}</a>}
           <Button variant="ghost" onClick={close}>Cancel</Button>
           <Button disabled={blocked || busy} onClick={add}>{busy ? "Adding…" : entry.installed ? "Update" : "Add"}</Button>
         </DialogFooter>
