@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { CatalogSection } from "@/components/catalog-section"
 import { FolderChooser } from "@/components/folder-chooser"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ToolPermissions } from "@/components/tool-permissions"
@@ -239,7 +240,7 @@ function Recommended({ say }: { say: (m: string) => void }) {
   )
 }
 
-function McpServersSection() {
+function McpServersSection({ addOpen, setAddOpen }: { addOpen: boolean; setAddOpen: (o: boolean) => void }) {
   const [rows, setRows] = useState<Server[]>([])
   const [msg, setMsg] = useState("")
   const [name, setName] = useState("")
@@ -263,7 +264,7 @@ function McpServersSection() {
     } else payload = { name, url, token, ...(clientId.trim() ? { clientId, clientSecret } : {}) }
     const r = await rpc<Reply>("mcpservers:save", payload)
     if (!r.ok) { setMsg(r.error ?? "That did not work."); return }
-    setMsg(""); setName(""); setUrl(""); setToken(""); setLine(""); setEnvText(""); setClientId(""); setClientSecret("")
+    setMsg(""); setName(""); setUrl(""); setToken(""); setLine(""); setEnvText(""); setClientId(""); setClientSecret(""); setAddOpen(false)
     await load()
     if (r.server) { await rpc("mcpservers:test", r.server.id); await load() }
   }
@@ -275,49 +276,62 @@ function McpServersSection() {
       </div>
       {msg && <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{msg}</p>}
       <Recommended say={setMsg} />
-      <CatalogSection kind="plugin" q="" grid="grid gap-3 lg:grid-cols-2" say={setMsg} onAdded={load} />
+      <CatalogSection kind="plugin" q="" grid="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" say={setMsg} onAdded={load} />
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.map((s) => <ServerCard key={s.id} s={s} onChange={load} say={setMsg} />)}
-        <Card size="sm" className="border-dashed bg-transparent"><CardContent className="grid gap-2">
-          <div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"><Plus className="size-4 text-muted-foreground" /></span><span className="text-sm font-semibold">Add a server</span></div>
-          <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Notes" aria-label="Server name" />
-          <div role="group" aria-label="Kind of server" className="flex gap-1 rounded-lg bg-muted p-0.5 text-xs">
-            {([[false, "Web address"], [true, "Program on this computer"]] as const).map(([v, label]) => (
-              <button key={label} type="button" aria-pressed={local === v} onClick={() => setLocal(v)} className={`flex-1 rounded-md px-2 py-1 ${local === v ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}>{label}</button>
-            ))}
-          </div>
-          {local ? (
-            <>
-              <Input value={line} maxLength={800} onChange={(e) => setLine(e.target.value)} placeholder="Command, e.g. npx -y @scope/some-mcp-server" aria-label="Command to run" className="font-mono" />
-              <textarea value={envText} onChange={(e) => setEnvText(e.target.value)} rows={2} placeholder={"Variables it needs, one per line:\nAPI_KEY=..."} aria-label="Environment variables" className="w-full rounded-md border border-input bg-input/20 px-2 py-1 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30" />
-              <p className="text-[11px] text-muted-foreground">It runs as you, started when the Copilot first uses it and stopped after a quiet spell. It gets only your basic environment plus the variables above. Put keys in variables, not in the command.</p>
-            </>
-          ) : (
-            <>
-              <Input value={url} maxLength={300} onChange={(e) => setUrl(e.target.value)} placeholder="Address, e.g. https://example.com/mcp" aria-label="Server address" />
-              <Input value={token} type="password" autoComplete="off" maxLength={4000} onChange={(e) => setToken(e.target.value)} placeholder="Token (leave empty to sign in instead)" aria-label="Server token" />
-              <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">Advanced: sign in with my own app</summary>
-                <div className="mt-2 grid gap-2">
-                  <p className="text-[11px] text-muted-foreground">Only for a server that does not let Sqiril register itself. Create an app at that service, give it the redirect address {location.protocol === "http:" ? `${location.origin}/oauth/callback` : "http://127.0.0.1:17871/oauth/callback"}, and paste its client ID (and secret, if it has one) here.</p>
-                  <Input value={clientId} maxLength={500} onChange={(e) => setClientId(e.target.value)} placeholder="Client ID" aria-label="Client ID" />
-                  <Input value={clientSecret} type="password" autoComplete="off" maxLength={2000} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client secret (if it has one)" aria-label="Client secret" />
-                </div>
-              </details>
-            </>
-          )}
-          <Button size="sm" disabled={!name.trim() || !(local ? line.trim() : url.trim())} onClick={add}>Add and test</Button>
-        </CardContent></Card>
       </div>
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add a server</DialogTitle>
+            <DialogDescription>Connect the Copilot to an MCP server by its web address, or run one as a program on this computer. It is added with every tool off.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Notes" aria-label="Server name" />
+            <div role="group" aria-label="Kind of server" className="flex gap-1 rounded-lg bg-muted p-0.5 text-xs">
+              {([[false, "Web address"], [true, "Program on this computer"]] as const).map(([v, label]) => (
+                <button key={label} type="button" aria-pressed={local === v} onClick={() => setLocal(v)} className={`flex-1 rounded-md px-2 py-1 ${local === v ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}>{label}</button>
+              ))}
+            </div>
+            {local ? (
+              <>
+                <Input value={line} maxLength={800} onChange={(e) => setLine(e.target.value)} placeholder="Command, e.g. npx -y @scope/some-mcp-server" aria-label="Command to run" className="font-mono" />
+                <textarea value={envText} onChange={(e) => setEnvText(e.target.value)} rows={2} placeholder={"Variables it needs, one per line:\nAPI_KEY=..."} aria-label="Environment variables" className="w-full rounded-md border border-input bg-input/20 px-2 py-1 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30" />
+                <p className="text-[11px] text-muted-foreground">It runs as you, started when the Copilot first uses it and stopped after a quiet spell. It gets only your basic environment plus the variables above. Put keys in variables, not in the command.</p>
+              </>
+            ) : (
+              <>
+                <Input value={url} maxLength={300} onChange={(e) => setUrl(e.target.value)} placeholder="Address, e.g. https://example.com/mcp" aria-label="Server address" />
+                <Input value={token} type="password" autoComplete="off" maxLength={4000} onChange={(e) => setToken(e.target.value)} placeholder="Token (leave empty to sign in instead)" aria-label="Server token" />
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-muted-foreground">Advanced: sign in with my own app</summary>
+                  <div className="mt-2 grid gap-2">
+                    <p className="text-[11px] text-muted-foreground">Only for a server that does not let Sqiril register itself. Create an app at that service, give it the redirect address {location.protocol === "http:" ? `${location.origin}/oauth/callback` : "http://127.0.0.1:17871/oauth/callback"}, and paste its client ID (and secret, if it has one) here.</p>
+                    <Input value={clientId} maxLength={500} onChange={(e) => setClientId(e.target.value)} placeholder="Client ID" aria-label="Client ID" />
+                    <Input value={clientSecret} type="password" autoComplete="off" maxLength={2000} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client secret (if it has one)" aria-label="Client secret" />
+                  </div>
+                </details>
+              </>
+            )}
+          </div>
+          {msg && <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{msg}</p>}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button disabled={!name.trim() || !(local ? line.trim() : url.trim())} onClick={add}>Add and test</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }
 
 /** The MCP servers page: servers Sqiril itself connects to, so the Copilot can use their tools. (Letting coding agents use Sqiril is the Coding agents page.) */
 export function McpServersPage() {
+  const [addOpen, setAddOpen] = useState(false)
   return (
-    <PageShell wide icon={Blocks} title="MCP servers" description="Give the Copilot tools from other MCP servers: a web address, or a program on this computer. You switch on each tool, and risky ones ask you first.">
-      <McpServersSection />
+    <PageShell wide icon={Blocks} title="MCP servers" description="Give the Copilot tools from other MCP servers: a web address, or a program on this computer. You switch on each tool, and risky ones ask you first."
+      actions={<Button onClick={() => setAddOpen(true)}><Plus className="size-4" />Add server</Button>}>
+      <McpServersSection addOpen={addOpen} setAddOpen={setAddOpen} />
     </PageShell>
   )
 }
