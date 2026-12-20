@@ -243,6 +243,36 @@ export function SettingsPanel({ section, onClose, onSaved, onDirty }: { section:
 
             {page === "general" && (
               <div className="grid gap-8">
+                <Section title="Terminal commands">
+                  <p className={cn(hint, "-mt-1")}>Only the General agent can run commands in your terminal. Choose how it asks.</p>
+                  <div role="radiogroup" aria-label="Terminal commands" className="grid divide-y rounded-xl border">
+                    {([
+                      ["ask", "Ask me for each command", "A card shows the command first. On the card you can allow that kind of command for good, or everything for the session."],
+                      ["auto", "Allow ordinary commands without asking", "Reading, listing, running tests and builds just run. It still asks first for risky ones: deleting files, sudo, force-pushing, installing from a download, or anything that touches keys and passwords."],
+                    ] as const).map(([value, title, text]) => (
+                      <label key={value} className="flex cursor-pointer items-start gap-3 p-3 hover:bg-muted/40">
+                        <input type="radio" name="terminal-mode" value={value} checked={(s.terminalMode ?? "ask") === value} className="mt-0.5 size-4 accent-primary"
+                          onChange={async () => { const r = await window.sqiril.setSettings({ terminalMode: value }); if (r.ok && r.settings) { setSaved(r.settings); setS(r.settings) } }} />
+                        <span className="grid gap-0.5"><span className="text-sm font-medium">{title}</span><span className={hint}>{text}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                  {(s.commandRules ?? []).length > 0 && (
+                    <div className="grid gap-1.5">
+                      <p className="text-xs font-medium">Commands you always allow</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(s.commandRules ?? []).map((rule) => (
+                          <span key={rule} className="inline-flex items-center gap-1 rounded-full border bg-muted/40 py-0.5 pr-1 pl-2.5 text-xs">
+                            <code className="font-mono">{rule}</code>
+                            <button type="button" aria-label={`Ask again before ${rule}`} title="Ask again before this command" className="grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                              onClick={async () => { const r = await window.sqiril.setSettings({ commandRules: (s.commandRules ?? []).filter((x) => x !== rule) }); if (r.ok && r.settings) { setSaved(r.settings); setS(r.settings) } }}>×</button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Section>
+
                 <Section title="On web pages">
                   <div className="grid divide-y rounded-xl border">
                     {([

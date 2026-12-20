@@ -86,7 +86,7 @@ const lineOf = (s) => [s.command, ...(s.args || [])].map((x) => (/[\s"']/.test(x
 const rowOf = (id, s) => ({
   id, name: s.name, kind: isLocal(s) ? 'local' : 'remote', url: s.url || '', command: isLocal(s) ? lineOf(s) : '', envNames: Object.keys(s.env || {}),
   hasToken: !!s.token, signedIn: !!s.oauth?.tokens?.access_token, needsSignIn: !!s.needsSignIn && !s.token, hasClientId: !!s.clientId, readOnlyAuto: !!s.readOnlyAuto, checked: s.checked || '', error: s.error || '',
-  tools: (s.tools || []).map((t) => ({ name: t.name, description: t.description, readOnly: !!t.readOnly, enabled: !!t.enabled })),
+  tools: (s.tools || []).map((t) => ({ name: t.name, description: t.description, readOnly: !!t.readOnly, enabled: !!t.enabled, access: accessOf(t) })),
 });
 export const list = () => Object.entries(readAll()).map(([id, s]) => rowOf(id, s));
 
@@ -130,6 +130,19 @@ export function remove(id) {
   delete all[id]; writeAll(all);
   void closeClient(id);
   return true;
+}
+
+/** What the person chose for a tool: 'always' (runs without asking), 'ask' (asks every time) or '' (not chosen: a read-only tool of a server they trust runs quietly, anything else asks). */
+export const accessOf = (t) => (t?.access === 'always' || t?.access === 'ask' ? t.access : '');
+
+/** Choose how tools are let through: changes is { toolName: 'always' | 'ask' | '' }. Names the server does not have are ignored. */
+export function setAccess(id, changes) {
+  const all = readAll(); const s = all[id];
+  if (!s) throw new Error('No such server.');
+  const want = changes && typeof changes === 'object' ? changes : {};
+  s.tools = (s.tools || []).map((t) => (Object.hasOwn(want, t.name) ? { ...t, access: accessOf({ access: want[t.name] }) } : t));
+  writeAll(all);
+  return rowOf(id, s);
 }
 
 /** Switch which tools are on. Names that the server does not have are ignored. */
@@ -231,7 +244,7 @@ export async function refresh(id, opts = {}) {
     const was = new Map((first.tools || []).map((t) => [t.name, t]));
     tools = found.filter((t) => TOOL_RE.test(t.name)).slice(0, LIMITS.toolsPerServer).map((t) => ({
       name: t.name, description: cut(t.description || t.title || '', LIMITS.desc), inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object', properties: {} },
-      readOnly: t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint !== true, enabled: !!was.get(t.name)?.enabled,
+      readOnly: t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint !== true, enabled: !!was.get(t.name)?.enabled, access: accessOf(was.get(t.name)),
     }));
     truncated = found.length > LIMITS.toolsPerServer;
   } catch (e) {

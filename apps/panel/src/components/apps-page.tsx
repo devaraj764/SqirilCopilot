@@ -7,6 +7,7 @@ import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { ToolPermissions } from "@/components/tool-permissions"
 import { core } from "@/lib/core"
 import { AppScreen } from "@/components/app-screen"
 import { openAppWindow } from "@/lib/app-window"
@@ -15,7 +16,7 @@ import { cn } from "@/lib/utils"
 // The Apps page, laid out like an app store: a grid of apps (installed first, then what can be installed), and a page for each app with
 // what it does, what it may touch, and the button to get, update, switch off or remove it.
 
-type AppTool = { name: string; does: string; changes: boolean; enabled?: boolean }
+type AppTool = { name: string; does: string; changes: boolean; enabled?: boolean; access?: "always" | "ask" }
 type Details = { about: string; author: string; homepage: string; license: string; icon: string }
 type AppRow = Details & { screen?: { opens: string[] } | null; toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
 type Preview = Details & { id: string; name: string; version: string; description: string; source: string; needsFolders: boolean; defaultFolders: string[]; tools: AppTool[]; warning: string }
@@ -41,19 +42,11 @@ function AppIcon({ src, className = "size-12" }: { src: string; className?: stri
     : <span className={cn("grid shrink-0 place-items-center rounded-[22%] bg-muted", className)}><LayoutGrid className="size-1/2 text-muted-foreground" /></span>
 }
 
-/** What an app can do, in plain words: each tool, and whether it changes anything. */
-function ToolList({ tools }: { tools: AppTool[] }) {
+/** What an app can do, in plain words, and what the Copilot may do with each tool: a table with "Always allow" or "Ask every time". Changing it saves at once. */
+function ToolList({ tools, onChange, busy }: { tools: AppTool[]; onChange?: (changes: Record<string, "always" | "ask">) => void; busy?: boolean }) {
   return (
-    <ul className="grid divide-y rounded-xl border" aria-label="What this app can do">
-      {tools.map((t) => (
-        <li key={t.name} className="flex items-center gap-3 px-3 py-2.5 text-xs">
-          <span className="min-w-0 flex-1">{t.does}</span>
-          {t.changes
-            ? <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-400">changes files: asks you first</span>
-            : <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">only reads</span>}
-        </li>
-      ))}
-    </ul>
+    <ToolPermissions label="What this app can do, and when it asks you" busy={busy} onChange={onChange}
+      tools={tools.map((t) => ({ name: t.name, label: t.does, kind: t.changes ? "changes" : "reads", access: t.access ?? (t.changes ? "ask" : "always") }))} />
   )
 }
 
@@ -189,8 +182,8 @@ function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { 
       <Section title="What it can do">
         {!r && !p && !err && <div className="grid gap-2">{[0, 1, 2].map((i) => <div key={i} className="h-9 animate-pulse rounded-lg bg-muted" />)}</div>}
         {tools.length > 0 && <>
-          <p className="-mt-1 text-xs text-muted-foreground">{tools.length} tools: {tools.length - changes} only read, {changes} change files and ask you first.</p>
-          <ToolList tools={tools} />
+          <p className="-mt-1 text-xs text-muted-foreground">{tools.length} tools: {tools.length - changes} only read, {changes} change files. {installed ? "Choose for each one whether the Copilot may use it without asking." : "These are the choices it starts with; you can change them after you add it."}</p>
+          <ToolList tools={tools} busy={busy} onChange={installed ? (c) => void run(() => rpc<Reply>("apps:access", it.id, c)) : undefined} />
         </>}
       </Section>
 

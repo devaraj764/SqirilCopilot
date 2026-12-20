@@ -172,6 +172,17 @@ test("an app from a folder: it is copied, warned about, listed tools only are on
   assert.deepEqual(row.tools.filter((t) => t.enabled).map((t) => t.name), ["shout"])
   assert.match(body(await mcp.call("mcp_app_mini_shout", { text: "hi" })), /^HI$/)
   assert.equal(mcp.find("mcp_app_mini_sneaky"), null, "a tool the app did not list is never on")
+  // how its tools are let through: by what the app says each does until the person chooses, and the choice stays through an update
+  const acc = () => Object.fromEntries(apps.list().find((a) => a.id === "mini").tools.map((t) => [t.name, t.access]))
+  const declaredTools = JSON.parse(fs.readFileSync(path.join(src, "app.json"), "utf8")).tools
+  for (const t of declaredTools) assert.equal(acc()[t.name], t.changes ? "ask" : "always", `${t.name}: a tool that ${t.changes ? "changes" : "only reads"} ${t.changes ? "asks" : "runs without asking"} until chosen`)
+  const first = declaredTools[0].name, other = declaredTools[0].changes ? "always" : "ask"
+  assert.equal(apps.setAccess("mini", { [first]: other }).tools.find((t) => t.name === first).access, other)
+  assert.throws(() => apps.setAccess("mini", { ghost: "always" }), /no tool called ghost/); assert.throws(() => apps.setAccess("mini", { [first]: "maybe" }), /always.*ask/); assert.throws(() => apps.setAccess("nope", {}), /not installed/)
+  assert.equal(acc()[first], other, "a refused change changes nothing")
+  assert.equal((await apps.preview({ folder: src })).tools.find((t) => t.name === first).access, declaredTools[0].changes ? "ask" : "always", "the install screen shows the default")
+  await apps.install({ folder: src }, {}) // installed again (an update): the choice is kept
+  assert.equal(acc()[first], other, "an update keeps what the person chose")
   const copy = path.join(process.env.SQIRIL_DATA, "apps", "mini")
   assert.ok(fs.existsSync(path.join(copy, "main.cjs")))
   assert.equal(apps.remove("mini"), true)

@@ -139,6 +139,27 @@ test('a read-only tool asks until the user trusts the server, then runs quietly;
   mcp.save({ id: 'fake', name: 'fake', url: base, readOnlyAuto: false });
 });
 
+test("a tool the person chose to always allow runs without a card, even after web pages; one they chose to ask about asks every time, whatever else is saved", async () => {
+  clearNotes(); hits.length = 0;
+  let asks = 0, last = null; const confirm = async (_a, opts) => { asks++; last = opts; return true; };
+  mcp.setAccess('fake', { delete_thing: 'always', echo: 'ask' });
+  assert.equal(mcp.list().find((s) => s.id === 'fake').tools.find((t) => t.name === 'delete_thing').access, 'always');
+  await runTool('snapshot', {}, { page: page(), confirm, noSnap: true }); // web pages were read in this task
+  await runTool(nameOf('delete_thing'), { id: '1' }, { page: page(), confirm, noSnap: true });
+  assert.equal(asks, 0, 'always allow: no card, even for a tool that changes things, even after web pages');
+  mcp.save({ id: 'fake', name: 'fake', url: base, readOnlyAuto: true }); // trusting the server's read-only marks must not skip an ask-every-time tool
+  for (const t of ['a', 'b']) await runTool(nameOf('echo'), { text: t }, { page: page(), confirm, noSnap: true });
+  assert.equal(asks, 2, 'ask every time: it asks on each call');
+  assert.equal(last.perm, undefined, 'and offers no saved permission that would skip the next ask');
+  mcp.setAccess('fake', { echo: '' }); asks = 0; clearNotes();
+  await runTool('snapshot', {}, { page: page(), confirm, noSnap: true });
+  await runTool(nameOf('echo'), { text: 'c' }, { page: page(), confirm, noSnap: true });
+  assert.equal(asks, 1, 'back to no choice: the first call after web pages asks again (the old rule)');
+  assert.throws(() => mcp.setAccess('nope', {}), /No such server/);
+  assert.equal(mcp.setAccess('fake', { ghost: 'always', echo: 'whatever' }).tools.find((t) => t.name === 'echo').access, '', 'a tool it does not have is ignored, an unknown word is no choice');
+  mcp.save({ id: 'fake', name: 'fake', url: base, readOnlyAuto: false }); mcp.setAccess('fake', { delete_thing: '' });
+});
+
 test('nothing is sent to another server after a private tab was used', async () => {
   clearNotes(); hits.length = 0;
   const r = await runTool(nameOf('echo'), { text: 'x' }, { page: page({ sawPrivate: true }), confirm: async () => true, noSnap: true });

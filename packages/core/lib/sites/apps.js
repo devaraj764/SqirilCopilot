@@ -223,13 +223,16 @@ function catalogApps() {
   return out;
 }
 
+/** How a tool of an app is let through: what the person chose, else by what the app says it does: a tool that only reads runs without asking, one that changes files asks every time. */
+export const accessFor = (declared, chosen) => (chosen === 'always' || chosen === 'ask' ? chosen : declared.changes ? 'ask' : 'always');
+
 const view = (m, rec, srv) => ({
   id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, needsFolders: m.folders,
   screen: m.screen ? { opens: m.screen.opens } : null,
   source: rec?.source ?? m.source ?? 'catalog', installed: !!rec, installedVersion: rec?.version ?? '',
   updateAvailable: !!rec && rec.source === 'catalog' && rec.version !== m.version, on: !!rec && !!srv && srv.tools.some((t) => t.enabled),
   folders: rec?.folders ?? [], error: srv?.error ?? '', withdrawn: rec?.withdrawn ?? '',
-  tools: m.tools.map((t) => ({ ...t, enabled: !!srv?.tools.find((x) => x.name === t.name)?.enabled })),
+  tools: m.tools.map((t) => ({ ...t, enabled: !!srv?.tools.find((x) => x.name === t.name)?.enabled, access: accessFor(t, srv?.tools.find((x) => x.name === t.name)?.access) })),
 });
 
 const REPLACED = Object.fromEntries(['docx-manager', 'sheets-manager'].map((id) => [id, 'This app is now part of File tools. Remove it, then install File tools from the apps list below.']));
@@ -277,7 +280,7 @@ export async function preview(src) {
   m.cleanup();
   return {
     id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, source: m.source, needsFolders: m.folders, defaultFolders: m.folders ? defaultFolders() : [],
-    tools: m.tools, runsProgram: true,
+    tools: m.tools.map((t) => ({ ...t, access: accessFor(t) })), runsProgram: true,
     warning: m.source === 'catalog' ? '' : m.source === 'registry' ? 'This app was downloaded from the Sqiril apps list and matched its fingerprint, which shows it is the file that was listed, not that it is safe. It runs a program on your computer. Sqiril keeps it to the folders you choose, but it can still use the internet: install it only if you trust who made it.' : 'This app comes from a folder, not from Sqiril. It runs a program on your computer. Sqiril keeps it to the folders you choose, but it can still use the internet: install it only if you trust where it came from.',
   };
 }
@@ -303,6 +306,7 @@ function copyApp(from, to, { files: maxFiles = LIMITS.files, bytes: maxBytes = L
 
 async function connect(m, id, folders, source) {
   const sid = serverId(id);
+  const before = new Map((mcpServers.list().find((s) => s.id === sid)?.tools || []).map((t) => [t.name, t.access])); // what the person chose, kept across an update
   const env = folders.length ? { SQIRIL_APP_FOLDERS: folders.join(path.delimiter) } : {};
   mcpServers.save({ id: sid, name: m.name, command: process.execPath, args: [m.entry], env, readOnlyAuto: source === 'catalog', _app: true });
   pending.set(sid, { read: codeOf(id, source), write: folders });
@@ -311,6 +315,7 @@ async function connect(m, id, folders, source) {
   const have = new Set(row.tools.map((t) => t.name)), declared = new Set(m.tools.map((t) => t.name));
   const missing = [...declared].filter((n) => !have.has(n)), extra = [...have].filter((n) => !declared.has(n));
   mcpServers.setTools(sid, [...have].filter((n) => declared.has(n))); // a tool the app did not list is never switched on
+  mcpServers.setAccess(sid, Object.fromEntries(m.tools.map((t) => [t.name, accessFor(t, before.get(t.name))])));
   return { missing, extra };
 }
 
@@ -359,6 +364,21 @@ export async function setFolders(id, folders) {
 }
 
 /** Switch an installed app on or off: its tools are offered to the Copilot, or not. */
+/** Choose how the app's tools are let through: changes is { toolName: 'always' | 'ask' }. A tool the app did not declare is refused. */
+export function setAccess(id, changes) {
+  const rec = readRecords()[id];
+  if (!rec) throw new Error('That app is not installed.');
+  const m = manifestOf(id, rec); if (!m) throw new Error('That app is no longer in the catalog. Remove it.');
+  const declared = new Set(m.tools.map((t) => t.name)), want = {};
+  for (const [name, how] of Object.entries(changes && typeof changes === 'object' ? changes : {})) {
+    if (!declared.has(name)) throw new Error(`This app has no tool called ${name}.`);
+    if (how !== 'always' && how !== 'ask') throw new Error('Choose "always" or "ask".');
+    want[name] = how;
+  }
+  mcpServers.setAccess(serverId(id), want);
+  return list().find((a) => a.id === id);
+}
+
 export function setOn(id, on) {
   const rec = readRecords()[id];
   if (!rec) throw new Error('That app is not installed.');

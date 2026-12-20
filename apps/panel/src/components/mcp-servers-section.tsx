@@ -8,9 +8,10 @@ import { CatalogSection } from "@/components/catalog-section"
 import { FolderChooser } from "@/components/folder-chooser"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { ToolPermissions } from "@/components/tool-permissions"
 import { core } from "@/lib/core"
 
-type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean }
+type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean; access?: "always" | "ask" | "" }
 type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; signedIn: boolean; needsSignIn: boolean; hasClientId: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
 type Reply = { ok: boolean; error?: string; server?: Server }
 type Found = { key: string; source: string; name: string; kind: "local" | "remote" | ""; summary: string; envNames: string[]; ok: boolean; reason: string }
@@ -132,7 +133,7 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
       {!s.error && !s.checked && <p className="text-xs text-muted-foreground">Press Test to connect once and see which tools this server offers. They all start switched off.</p>}
       {s.tools.length > 0 && (
         <div className="grid gap-1">
-          <p className="text-xs text-muted-foreground">{enabled} of {s.tools.length} tools switched on{s.truncated ? " (only the first 40 are shown)" : ""}. Each use asks you first, unless it is read-only and you trust this server's read-only marks.</p>
+          <p className="text-xs text-muted-foreground">{enabled} of {s.tools.length} tools switched on{s.truncated ? " (only the first 40 are shown)" : ""}. For the ones you switch on, choose below whether the Copilot may use them without asking.</p>
           <div className="grid divide-y rounded-lg border">
             {s.tools.map((t) => (
               <label key={t.name} className="flex cursor-pointer items-center gap-3 p-2.5">
@@ -141,6 +142,12 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
               </label>
             ))}
           </div>
+          {enabled > 0 && <>
+            <p className="mt-2 text-xs font-medium">When the Copilot may use them</p>
+            <ToolPermissions label={`When the Copilot may use the tools of ${s.name}`} busy={busy}
+              tools={s.tools.filter((t) => t.enabled).map((t) => ({ name: t.name, label: t.name, kind: t.readOnly ? "reads" : "unknown", access: t.access || (t.readOnly && s.readOnlyAuto ? "always" : "ask") }))}
+              onChange={(c) => run(() => rpc<Reply>("mcpservers:access", s.id, c))} />
+          </>}
           <label className="mt-1 flex cursor-pointer items-center gap-3 rounded-lg border p-2.5">
             <span className="grid flex-1 gap-0.5"><span className="text-xs font-medium">Trust this server's read-only marks</span><span className="text-xs text-muted-foreground">Tools it marks read-only then run without a card. After the Copilot has read web pages, the first call still asks.</span></span>
             <Switch checked={s.readOnlyAuto} disabled={busy} onCheckedChange={(v) => run(async () => { const r = await rpc<Reply>("mcpservers:save", { id: s.id, name: s.name, readOnlyAuto: v }); return r })} />

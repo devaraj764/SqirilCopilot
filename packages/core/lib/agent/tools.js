@@ -752,9 +752,12 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       // first call to a server always asks: a page can try to steer the Copilot.
       if (page?.sawPrivate) return 'Not run: this task used a private tab, and nothing from it is sent to another server.';
       const shown = JSON.stringify(i ?? {}).slice(0, 300);
-      const quiet = m.tool.readOnly && m.server.readOnlyAuto;
-      if (!quiet || (sawWeb && !mcpAllowed.has(m.id))) {
-        const ok = await confirm(`Use ${m.server.name}: ${m.tool.name} with ${shown}${!quiet || !m.tool.readOnly ? '' : '. This task has read web pages, and a page can try to steer the Copilot, so check this is something you asked for'}`, { perm: { kind: 'mcp', scope: m.id } });
+      // The person's own choice for this tool wins: 'always' runs it without asking, even after web pages were read (they chose it with the tool in front of them),
+      // and 'ask' asks every time, so no saved permission for the server skips it. With no choice: a read-only tool of a trusted server runs quietly.
+      const choice = mcpServers.accessOf(m.tool);
+      const quiet = choice === 'always' || (!choice && m.tool.readOnly && m.server.readOnlyAuto);
+      if (choice !== 'always' && (!quiet || (sawWeb && !mcpAllowed.has(m.id)))) {
+        const ok = await confirm(`Use ${m.server.name}: ${m.tool.name} with ${shown}${!quiet || !m.tool.readOnly ? '' : '. This task has read web pages, and a page can try to steer the Copilot, so check this is something you asked for'}`, { ...(choice === 'ask' ? {} : { perm: { kind: 'mcp', scope: m.id } }) });
         if (!ok) return 'denied: the user did not approve this call.';
         mcpAllowed.add(m.id);
       }

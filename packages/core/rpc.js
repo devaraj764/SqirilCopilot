@@ -476,6 +476,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mcpservers:save": (v) => { try { return { ok: true, server: mcpServers.save(v && typeof v === "object" ? { ...v, _app: false } : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:test": async (id) => { try { return { ok: true, server: await mcpServers.refresh(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:tools": (id, names) => { try { if (String(id || "").startsWith("app-")) throw new Error("This belongs to an app. Change it on the Apps page."); return { ok: true, server: mcpServers.setTools(String(id || ""), names) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "mcpservers:access": (id, changes) => { try { if (String(id || "").startsWith("app-")) throw new Error("This belongs to an app. Change it on the Apps page."); return { ok: true, server: mcpServers.setAccess(String(id || ""), changes) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "mcpservers:remove": (id) => (String(id || "").startsWith("app-") ? false : mcpServers.remove(String(id || ""))),
     // Apps: small add-ons with their own tools (Word and Excel file managers, and apps from a folder). The screen never sees a token or a path outside what it shows.
     "apps:list": () => apps.list(),
@@ -483,6 +484,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "apps:preview": async (src) => { try { return { ok: true, preview: await apps.preview(src && typeof src === "object" ? src : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:install": async (src, folders) => { try { return { ok: true, ...(await apps.install(src && typeof src === "object" ? src : {}, { folders })) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:access": (id, changes) => { try { return { ok: true, app: apps.setAccess(String(id || ""), changes) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:remove": (id) => apps.remove(String(id || "")),
     // The screen of an app (an editor) shown in the window, and its tools called from that screen. See lib/sites/app-screens.js.
