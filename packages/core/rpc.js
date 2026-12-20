@@ -377,6 +377,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "packs:fileRename": fileCall((p, f, to) => siteKnowledge.renamePackFile(packOf(p), String(f), String(to))),
     "packs:reveal": () => {},
     // What the chat shows for the page you are on: the pack name and the operations of its guide
+    "feed:get": async () => { const f = await import("./lib/sites/feed.js"); return { notices: f.notices(), tryAsking: f.get().tryAsking }; },
     "nav:rule": async (url) => (await import("./lib/safety/platform-rules.js")).ruleForUrl(String(url || "")),
     "nav:pack": (url) => { try { const p = siteKnowledge.forUrl(String(url || "")); if (!p) return null; const list = siteKnowledge.operationsOf(String(url || "")); return { name: p.name, operations: list.length, list }; } catch { return null; } },
     // Web testing: local web projects and what their .sqiril folders hold

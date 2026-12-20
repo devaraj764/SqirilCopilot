@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "notices": [],
+  "headsUp": [
+    {
+      "hosts": [
+        "x.com",
+        "twitter.com"
+      ],
+      "name": "X (Twitter)",
+      "note": "X's rules prohibit scripting or automating its website and say accounts that do it can be suspended. Use Sqiril to read and draft, and post yourself, or use X's official API.",
+      "url": "https://help.x.com/en/rules-and-policies/x-automation"
+    },
+    {
+      "hosts": [
+        "linkedin.com"
+      ],
+      "name": "LinkedIn",
+      "note": "LinkedIn does not allow third-party bots or extensions that automate activity on its site, and can restrict or close accounts that use them. Keep to reading and drafting, and avoid bulk invitations or messages.",
+      "url": "https://www.linkedin.com/help/linkedin/answer/a1341387"
+    },
+    {
+      "hosts": [
+        "reddit.com",
+        "redd.it"
+      ],
+      "name": "Reddit",
+      "note": "Reddit limits automated access to its approved API and policies, and can rate-limit or block anything else. Use Sqiril to read and draft, and post yourself.",
+      "url": "https://www.redditinc.com/policies/user-agreement"
+    },
+    {
+      "hosts": [
+        "facebook.com",
+        "instagram.com",
+        "tiktok.com"
+      ],
+      "name": "This social network",
+      "note": "Most social networks restrict automated activity and can limit accounts that do it. Check this site's terms before letting the Copilot post, follow or message in bulk.",
+      "url": ""
+    }
+  ],
+  "tryAsking": [
+    "Summarize this page",
+    "Find a vegetarian recipe for 4 and save the ingredients",
+    "Every Monday, check my GitHub notifications"
+  ]
+}

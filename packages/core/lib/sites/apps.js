@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../base/app-shim.js';
+import { older, sqirilVersion } from '../base/versions.js';
 import { lockFile } from '../base/private-file.js';
 import * as mcpServers from './mcp-servers.js';
 import { iconData } from './apps-icon.js';
@@ -32,10 +33,7 @@ const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
 const SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.npmrc'];
 const dataDir = () => app.getPath('userData');
 /** The Sqiril version running now (the repository's package.json is two folders above packages/). */
-export const sqirilVersion = () => { try { return String(JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'package.json'), 'utf8')).version || '0.0.0'); } catch { return '0.0.0'; } };
-const triple = (v) => String(v).split(/[-+]/)[0].split('.').map((n) => Number(n) || 0);
-/** True when version `a` is older than `b` (three numbers; a pre-release tag is ignored). */
-export const older = (a, b) => { const x = triple(a), y = triple(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+export { older, sqirilVersion };
 const recordsFile = () => path.join(dataDir(), 'apps.json');
 const installDir = (id) => path.join(dataDir(), 'apps', id);
 const serverId = (id) => `app-${id}`.slice(0, 30);
@@ -63,6 +61,23 @@ export function retireGone() {
     if (rec?.source !== 'catalog' || shipped.has(id)) continue;
     try { if (mcpServers.list().find((s) => s.id === serverId(id))?.tools.some((t) => t.enabled)) mcpServers.setTools(serverId(id), []); } catch { /* its server is gone already */ }
   }
+}
+/**
+ * Apps from the list whose installed version the Sqiril site has withdrawn (the feed's "withdrawn"): their tools are switched off and the
+ * reason is kept so the Apps page can say why. This is all it ever does: nothing is removed or downloaded, and a version that stops being
+ * withdrawn only loses the note (it is not switched back on by itself). Returns the ids it switched off.
+ */
+export function enforceWithdrawn(withdrawn) {
+  const recs = readRecords(), off = []; let changed = false;
+  for (const [id, rec] of Object.entries(recs)) {
+    const w = rec?.source === 'registry' ? (withdrawn ?? []).find((x) => x.kind === 'app' && x.id === id && x.version === rec.version) : null;
+    if (!w) { if (rec?.withdrawn) { delete rec.withdrawn; changed = true; } continue; }
+    const note = w.note || 'Its maker withdrew this version.';
+    if (rec.withdrawn !== note) { rec.withdrawn = note; changed = true; }
+    try { if (mcpServers.list().find((s) => s.id === serverId(id))?.tools.some((t) => t.enabled)) { mcpServers.setTools(serverId(id), []); off.push(id); } } catch { /* its server is gone already */ }
+  }
+  if (changed) writeRecords(recs);
+  return off;
 }
 const cut = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
@@ -180,7 +195,7 @@ const view = (m, rec, srv) => ({
   id: m.id, name: m.name, version: m.version, description: m.description, about: m.about, author: m.author, homepage: m.homepage, license: m.license, icon: m.icon, needsFolders: m.folders,
   source: rec?.source ?? m.source ?? 'catalog', installed: !!rec, installedVersion: rec?.version ?? '',
   updateAvailable: !!rec && rec.source === 'catalog' && rec.version !== m.version, on: !!rec && !!srv && srv.tools.some((t) => t.enabled),
-  folders: rec?.folders ?? [], error: srv?.error ?? '',
+  folders: rec?.folders ?? [], error: srv?.error ?? '', withdrawn: rec?.withdrawn ?? '',
   tools: m.tools.map((t) => ({ ...t, enabled: !!srv?.tools.find((x) => x.name === t.name)?.enabled })),
 });
 
@@ -314,6 +329,7 @@ export async function setFolders(id, folders) {
 export function setOn(id, on) {
   const rec = readRecords()[id];
   if (!rec) throw new Error('That app is not installed.');
+  if (on && rec.withdrawn) throw new Error(`This version was withdrawn: ${rec.withdrawn} Update it, or remove it.`);
   const m = manifestOf(id, rec); if (!m) throw new Error('That app is no longer in the catalog. Remove it.');
   const srv = mcpServers.list().find((s) => s.id === serverId(id));
   if (!srv) throw new Error('That app is not set up. Remove it and install it again.');

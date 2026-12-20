@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 
 type AppTool = { name: string; does: string; changes: boolean; enabled?: boolean }
 type Details = { about: string; author: string; homepage: string; license: string; icon: string }
-type AppRow = Details & { toolsOnly?: boolean; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
+type AppRow = Details & { toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
 type Preview = Details & { id: string; name: string; version: string; description: string; source: string; needsFolders: boolean; defaultFolders: string[]; tools: AppTool[]; warning: string }
 type Src = { id: string } | { folder: string } | { registry: string }
 type Soon = { id: string; name: string; description: string; homepage: string }
@@ -70,7 +70,7 @@ function Pill({ children, onClick, disabled, quiet }: { children: React.ReactNod
 
 function Tile({ it, onOpen }: { it: Item; onOpen: (get: boolean) => void }) {
   const r = it.row
-  const status = r?.error ? <span className="text-destructive">Needs attention</span> : r ? (r.on ? "Installed" : "Installed · off") : it.tooOld ? `Needs Sqiril ${it.minSqirilVersion}` : it.author || sourceText(it.src)
+  const status = r?.withdrawn ? <span className="text-destructive">Withdrawn · turned off</span> : r?.error ? <span className="text-destructive">Needs attention</span> : r ? (r.on ? "Installed" : "Installed · off") : it.tooOld ? `Needs Sqiril ${it.minSqirilVersion}` : it.author || sourceText(it.src)
   return (
     <button type="button" onClick={() => onOpen(false)} className="group flex items-center gap-3 rounded-2xl border bg-card p-3 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
       <AppIcon src={it.icon} className="size-14" />
@@ -160,6 +160,7 @@ function AppPage({ it, getNow, back, say, changed, installedAs }: { it: Item; ge
         </div>
       </header>
 
+      {r?.withdrawn && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive"><b>This version was withdrawn and is switched off.</b> {r.withdrawn} Update it from the list when a new version is out, or remove it.</p>}
       {err && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</p>}
       {r?.error && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{r.error}</p>}
 

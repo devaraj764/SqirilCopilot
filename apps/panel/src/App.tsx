@@ -1,3 +1,4 @@
+import { FeedNotices } from "@/components/feed-notices"
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { LucideIcon } from "lucide-react"
 import { LayoutGrid, ArrowLeft, ArrowUpCircle, CalendarClock, Database, HeartPulse, Plug, Blocks, BarChart3, Bot, Brain, FlaskConical, Settings2, KeyRound, FolderOpen, LayoutDashboard, Package, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react"
@@ -162,6 +163,7 @@ export default function App() {
       <main className="aurora min-w-0 flex-1 overflow-auto">
       {/* one notice at a time: the Chrome extension one (it blocks things) wins over "a new version is out" */}
       <div className="[&>*:nth-child(n+2)]:hidden"><ExtensionBanner /><UpdateBanner ready={conn.core} /></div>
+      <FeedNotices />
       {TABS[PARENT[page] ?? page] && (
         <div className="mx-auto flex w-full max-w-4xl gap-1 px-8 pt-6" role="tablist">
           {TABS[PARENT[page] ?? page].map((t) => (

@@ -202,3 +202,25 @@ test("the list says which apps are tool packs and which are Coming soon; a bad C
   await apps.registryList({ fresh: true })
   assert.deepEqual(await apps.registrySoon(), [])
 })
+
+test("a version the site withdrew is switched off with the reason shown, cannot be switched back on, and is never removed", async () => {
+  const id = index().apps[0].id, version = index().apps[0].version
+  await apps.registryList({ fresh: true })
+  const r = await apps.install({ registry: id }, { folders: [docs] })
+  assert.equal(r.app.on, true, "installed and on")
+  assert.deepEqual(apps.enforceWithdrawn([{ kind: "app", id: "something-else", version, note: "not this one" }, { kind: "app", id, version: "9.9.9", note: "another version" }]), [], "only the installed version counts")
+  assert.equal(apps.list().find((a) => a.id === id).on, true)
+
+  assert.deepEqual(apps.enforceWithdrawn([{ kind: "app", id, version, note: "It could read files outside its folders." }]), [id])
+  const row = apps.list().find((a) => a.id === id)
+  assert.equal(row.on, false); assert.equal(row.installed, true, "still installed: nothing is removed")
+  assert.equal(row.withdrawn, "It could read files outside its folders.")
+  assert.throws(() => apps.setOn(id, true), /withdrawn/)
+  assert.deepEqual(apps.enforceWithdrawn([{ kind: "app", id, version, note: "It could read files outside its folders." }]), [], "already off: nothing more to do")
+
+  apps.enforceWithdrawn([])                               // the site no longer lists it: the note goes, it does not switch itself back on
+  const after = apps.list().find((a) => a.id === id)
+  assert.equal(after.withdrawn, ""); assert.equal(after.on, false)
+  assert.equal(apps.setOn(id, true).on, true, "the person can switch it on again")
+  await apps.remove(id)
+})

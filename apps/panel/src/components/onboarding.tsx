@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { useFeed } from "@/components/feed-notices"
 import { InstallAgent } from "@/components/install-agent"
 import { PROVIDERS, ModelApiCard, isLocalUrl } from "@/components/settings-panel"
 import { ExtensionsPageArt, FolderPickerArt, PinArt, ToolbarMenuArt, guessOS } from "@/components/setup-visuals"
@@ -221,6 +222,7 @@ function AgentStep({ onReady, auto }: { onReady: (ok: boolean) => void; auto: Au
 }
 
 function Ready({ chrome, agent, linked }: { chrome: boolean; agent: boolean; linked: string[] }) {
+  const feed = useFeed()
   const desktop = "__TAURI_INTERNALS__" in window
   const [login, setLogin] = useState<boolean | null>(null)
   useEffect(() => { if (desktop) import("@/lib/desktop").then((d) => d.autostart.get()).then(setLogin).catch(() => {}) }, [desktop])
@@ -254,7 +256,7 @@ function Ready({ chrome, agent, linked }: { chrome: boolean; agent: boolean; lin
       <div className="grid gap-2">
         <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="size-4 text-primary" />Try asking</div>
         <ul className="flex flex-wrap gap-2">
-          {["Summarize this page", "Find a vegetarian recipe for 4 and save the ingredients", "Every Monday, check my GitHub notifications"].map((t) => <li key={t} className="rounded-lg bg-muted px-2.5 py-1 text-xs">{t}</li>)}
+          {(feed?.tryAsking?.length ? feed.tryAsking : ["Summarize this page", "Find a vegetarian recipe for 4 and save the ingredients", "Every Monday, check my GitHub notifications"]).map((t) => <li key={t} className="rounded-lg bg-muted px-2.5 py-1 text-xs">{t}</li>)}
         </ul>
       </div>
     </div>
