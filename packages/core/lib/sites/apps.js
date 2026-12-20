@@ -371,6 +371,13 @@ export function setOn(id, on) {
   return list().find((a) => a.id === id);
 }
 
+/** Whether an installed app's folders hold this file (a real path): true, or false. */
+export function reaches(id, file) {
+  const rec = readRecords()[id];
+  const p = real(String(file || ''));
+  return !!rec && (Array.isArray(rec.folders) ? rec.folders : []).some((f) => inside(real(f), p));
+}
+
 /** The screen of an installed app that is switched on: { id, name, dir (the real path of its web files), entry, opens, serverId, tools }, or a plain sentence saying why not. */
 export function screenOf(id) {
   const recs = readRecords(), rec = recs[id];

@@ -46,6 +46,19 @@ pub fn new_token() -> Option<String> {
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
+/// Whether a window the control panel asks for (an app's own window) is one Sqiril allows: the panel's own address on this computer, path
+/// /app/<id> where <id> is an app id (lower-case letters, digits and dashes), and nothing else: no other host or port, no sign-in in the address,
+/// no other path. Anything else is refused, so a page cannot make the app open an arbitrary address in a window with Sqiril's name on it.
+pub fn is_app_window(scheme: &str, host: Option<&str>, port: Option<u16>, user: &str, path: &str, panel_port: u16) -> bool {
+    if scheme != "http" || host != Some("127.0.0.1") || port != Some(panel_port) || !user.is_empty() {
+        return false;
+    }
+    let Some(id) = path.strip_prefix("/app/") else { return false };
+    (1..=40).contains(&id.len())
+        && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && !id.starts_with('-')
+}
+
 pub fn valid_token(t: &str) -> bool {
     t.len() >= 32 && t.bytes().all(|c| c.is_ascii_alphanumeric())
 }
@@ -120,6 +133,28 @@ pub fn resolve_token(vault: &dyn Vault, file_token: Option<String>) -> Option<St
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn only_an_apps_own_page_on_this_computer_may_open_in_a_window() {
+        let ok = |s: &str, h: Option<&str>, p: Option<u16>, u: &str, path: &str| is_app_window(s, h, p, u, path, 17871);
+        assert!(ok("http", Some("127.0.0.1"), Some(17871), "", "/app/sheets"));
+        assert!(ok("http", Some("127.0.0.1"), Some(17871), "", "/app/file-tools"));
+        // another address, port or scheme
+        assert!(!ok("https", Some("127.0.0.1"), Some(17871), "", "/app/sheets"));
+        assert!(!ok("http", Some("localhost"), Some(17871), "", "/app/sheets"));
+        assert!(!ok("http", Some("evil.example"), Some(17871), "", "/app/sheets"));
+        assert!(!ok("http", Some("127.0.0.1"), Some(8080), "", "/app/sheets"));
+        assert!(!ok("http", Some("127.0.0.1"), None, "", "/app/sheets"));
+        assert!(!ok("http", None, Some(17871), "", "/app/sheets"));
+        // a sign-in in the address (http://127.0.0.1@evil is a different host, but never take the chance)
+        assert!(!ok("http", Some("127.0.0.1"), Some(17871), "user", "/app/sheets"));
+        // other paths, and ids that are not app ids
+        for bad in ["/", "/files", "/app", "/app/", "/apps/sheets", "/app/sheets/x", "/app/../files", "/app/Sheets", "/app/-x", "/app/a_b", "/app/a%2fb", "/app/a b", "//app/sheets", "/app/sheets?x=1", ""] {
+            assert!(!ok("http", Some("127.0.0.1"), Some(17871), "", bad), "{bad}");
+        }
+        assert!(!ok("http", Some("127.0.0.1"), Some(17871), "", &format!("/app/{}", "a".repeat(41))));
+        assert!(ok("http", Some("127.0.0.1"), Some(17871), "", &format!("/app/{}", "a".repeat(40))));
+    }
 
     #[test]
     fn backoff_grows_then_gives_up() {

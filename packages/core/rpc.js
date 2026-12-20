@@ -486,7 +486,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:remove": (id) => apps.remove(String(id || "")),
     // The screen of an app (an editor) shown in the window, and its tools called from that screen. See lib/sites/app-screens.js.
-    "apps:screen": (id) => { try { return { ok: true, ...appScreens.open(id) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:screen": (id, ref) => { try { return { ok: true, ...appScreens.open(id, ref) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:screen-call": (id, tool, args) => appScreens.call(id, tool, args),
     "tasks:timeline": (id) => timeline.get(String(id || "")),
     "tasks:recent": (n) => timeline.recent(n),

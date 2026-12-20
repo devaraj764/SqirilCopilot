@@ -52,6 +52,17 @@ export function add(chatId, list) {
   return { ok: files.length > 0, files, errors };
 }
 
+/** Where one chat's file is on disk (attached, or made by the Copilot), for an app that opens it, or null. Only a file of this chat, found by its id. */
+export function pathOf(chatId, id) {
+  if (!okChat(chatId) || !/^[\w-]{36}$/.test(String(id))) return null;
+  try {
+    const name = fs.readdirSync(dirOf(chatId)).find((n) => n.startsWith(id + '-'));
+    if (!name) return null;
+    const p = path.join(dirOf(chatId), name);
+    return fs.statSync(p).isFile() ? { path: fs.realpathSync(p), name: name.slice(id.length + 1) } : null;
+  } catch { return null; }
+}
+
 /** The bytes of one attached file, for showing it in the chat again. Only a file of this chat, found by its id. */
 export function read(chatId, id) {
   if (!okChat(chatId) || !/^[\w-]{36}$/.test(String(id))) return { ok: false, error: 'No such file.' };

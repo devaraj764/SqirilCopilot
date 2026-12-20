@@ -35,6 +35,14 @@ const view = (f) => ({ id: f.id, inBrain: !!f.kbId, label: f.label, note: f.note
 
 export const list = () => read().map(view);
 
+/** Where one stored file is on disk, for an app that opens it, or null. The id must be one of the stored files: no path comes from outside. */
+export function pathOf(id) {
+  const f = read().find((x) => x.id === String(id));
+  if (!f) return null;
+  const p = path.join(dir(), f.stored);
+  try { return fs.statSync(p).isFile() ? { path: fs.realpathSync(p), name: f.name } : null; } catch { return null; }
+}
+
 /** The bytes of one stored file, for the viewer in the control panel. The id must be one of the stored files: no path comes from outside. */
 export function readFile(id) {
   const f = read().find((x) => x.id === String(id));

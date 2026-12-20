@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
 import { AppScreen } from "@/components/app-screen"
+import { openAppWindow } from "@/lib/app-window"
 import { cn } from "@/lib/utils"
 
 // The Apps page, laid out like an app store: a grid of apps (installed first, then what can be installed), and a page for each app with
@@ -257,7 +258,7 @@ export function AppsPage() {
   // After an install the app moves from the list to "Installed", and its page follows it there by id.
   const current = open && (open.folder ?? [...installed, ...available].find((i) => i.key === open.key))
   if (screen) return <AppScreen id={screen.id} name={screen.name} back={() => setScreen(null)} />
-  if (open && current) return <AppPage key={`${current.key}:${!!current.row}`} it={current} getNow={open.get} back={() => setOpen(null)} say={setMsg} changed={changed} installedAs={(id) => setOpen({ key: id, get: false })} openScreen={() => current.row && setScreen({ id: current.row.id, name: current.row.name })} />
+  if (open && current) return <AppPage key={`${current.key}:${!!current.row}`} it={current} getNow={open.get} back={() => setOpen(null)} say={setMsg} changed={changed} installedAs={(id) => setOpen({ key: id, get: false })} openScreen={() => { const r = current.row; if (r && !openAppWindow(r.id)) setScreen({ id: r.id, name: r.name }) }} />
 
   const match = (it: Item) => !q.trim() || `${it.name} ${it.description} ${it.author}`.toLowerCase().includes(q.trim().toLowerCase())
   const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)

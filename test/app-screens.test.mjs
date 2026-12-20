@@ -28,10 +28,10 @@ rl.on("line", (l) => { const m = JSON.parse(l);
 });`
 
 /** An app folder with a screen (unless `screen` is null), installed from a folder. */
-async function makeApp(id, screen = { dir: "ui", entry: "index.html", opens: [".xlsx", ".XLSM"] }) {
+async function makeApp(id, screen = { dir: "ui", entry: "index.html", opens: [".xlsx", ".XLSM"] }, folders = null) {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-editor-")); made.push(src)
   const tools = [{ name: "cell_get", does: "Read a cell", changes: false }, { name: "cell_set", does: "Write a cell", changes: true }]
-  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id, name: `Editor ${id}`, version: "0.1.0", run: { command: "node", args: ["main.cjs"] }, tools, ...(screen ? { screen } : {}) }))
+  fs.writeFileSync(path.join(src, "app.json"), JSON.stringify({ id, name: `Editor ${id}`, version: "0.1.0", run: { command: "node", args: ["main.cjs"] }, tools, ...(folders ? { folders: true } : {}), ...(screen ? { screen } : {}) }))
   fs.writeFileSync(path.join(src, "main.cjs"), server(id))
   fs.writeFileSync(path.join(src, "secret.txt"), "not for the screen")
   if (screen) {
@@ -41,7 +41,7 @@ async function makeApp(id, screen = { dir: "ui", entry: "index.html", opens: [".
     fs.writeFileSync(path.join(src, "ui", "sub", "x.css"), "body{}")
     fs.writeFileSync(path.join(src, "ui", "notes.cjs"), "not a served kind")
   }
-  await apps.install({ folder: src }, {})
+  await apps.install({ folder: src }, folders ? { folders } : {})
   apps.setOn(id, true)
   return src
 }
@@ -142,4 +142,26 @@ rl.on("line", (l) => { const m = JSON.parse(l);
   await apps.install({ folder: src }, { folders: [docs] })
   assert.equal((await mcp.callDirect("app-onefolder", "where", {})).text, `saved in ${docs}/x.xlsx`)
   assert.match(await mcp.call("mcp_app_onefolder_where", {}), new RegExp(`saved in ${docs.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/x\\.xlsx`), "and the Copilot's own call sees the real path too")
+})
+
+test("opening a file of the Files page: the screen is told which file; an app that cannot reach it, or does not open it, says so plainly", async () => {
+  const myfiles = await import("../packages/core/lib/brain/myfiles.js")
+  const chatfiles = await import("../packages/core/lib/brain/chatfiles.js")
+  const data = fs.realpathSync(process.env.SQIRIL_DATA)
+  const own = apps.defaultFolders().filter((f) => f.startsWith(data))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-ref-")); made.push(tmp)
+  fs.writeFileSync(path.join(tmp, "Budget.xlsx"), "x"); fs.writeFileSync(path.join(tmp, "list.csv"), "a,b")
+  const mine = myfiles.add(path.join(tmp, "Budget.xlsx")), csv = myfiles.add(path.join(tmp, "list.csv"))
+  const madeFile = chatfiles.add("made-files", [{ name: "Plan.xlsx", data: Buffer.from("y").toString("base64") }]).files[0]
+  await makeApp("reach1", undefined, own); await makeApp("nofold")
+  const o = screens.open("reach1", `my:${mine.id}`)
+  assert.equal(o.file.name, "Budget.xlsx"); assert.equal(fs.readFileSync(o.file.path, "utf8"), "x"); assert.ok(o.file.path.startsWith(path.join(data, "my-files")), "the stored copy in My files")
+  assert.equal(screens.open("reach1", `chat:made-files/${madeFile.id}`).file.name, "Plan.xlsx", "a file the Copilot made too")
+  assert.equal("file" in screens.open("reach1"), false, "no file asked for: none given")
+  assert.throws(() => screens.open("nofold", `my:${mine.id}`), /Editor nofold cannot reach this file yet.*"My files"/, "an app without the folder says what to add")
+  assert.throws(() => screens.open("reach1", `my:${csv.id}`), /does not open \.csv files/)
+  for (const bad of ["/etc/passwd", "../x", "my:../x", "my:nope", `my:${mine.id}/../x`, "chat:abc/def", `chat:made-files/${madeFile.id}/..`, "chat:made-files/00000000-0000-0000-0000-000000000000", ""]) {
+    if (bad === "") { assert.equal("file" in screens.open("reach1", bad), false); continue } // no ref at all is "no file"
+    assert.throws(() => screens.open("reach1", bad), /not there any more/, bad)
+  }
 })

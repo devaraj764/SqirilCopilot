@@ -2,7 +2,8 @@
 // one thing outside itself: ask the panel to call that app's own tools (through `call` below). So an app's screen cannot see the panel's sign-in,
 // reach the network, open other pages, or call another app: it is its own files plus a mailbox to its own tools.
 //
-//   open(id)            -> { url, name, opens, tools }   a link only this window can use: /app-screen/<random>/<page>; it lapses after 8 hours
+//   open(id, ref?)      -> { url, name, opens, tools, file? }   a link only this window can use: /app-screen/<random>/<page>; it lapses after 8 hours.
+//                          With `ref` (my:<id> or chat:<chat>/<id>, a file of the Files page) the screen is also told which file to open: { path, name }
 //   serve(token, path)  -> { body, headers } | null      one file of the screen folder (never anything outside it)
 //   call(id, tool, args)-> { ok, text, isError } | { ok:false, error }   a tool of this app that is switched on
 import crypto from 'node:crypto';
@@ -10,6 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as apps from './apps.js';
 import * as mcpServers from './mcp-servers.js';
+import * as myfiles from '../brain/myfiles.js';
+import * as chatfiles from '../brain/chatfiles.js';
 
 const TTL = 8 * 3600 * 1000, MAX_LINKS = 20, RECHECK = 5000, MAX_FILE = 30 * 1024 * 1024, MAX_ARGS = 5 * 1024 * 1024;
 const links = new Map(); // token -> { id, until, checked, screen }
@@ -27,15 +30,33 @@ const CSP = [
   "connect-src 'self' data: blob:", "worker-src 'self' blob:", "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'", 'sandbox allow-scripts',
 ].join('; ');
 
+/**
+ * The file of the Files page that a ref names, for an app to open: { path, name }, or a plain sentence (thrown) saying why it cannot be.
+ * The ref is one of Sqiril's own (my:<id>, chat:<chat>/<id>), never a path, so a screen cannot be pointed at any other file; and the app must be
+ * one that opens this kind of file and has been given the folder the file is in.
+ */
+export function fileFor(screen, ref) {
+  const my = /^my:([\w-]{1,40})$/.exec(String(ref)), ch = /^chat:([\w-]{8,64})\/([\w-]{36})$/.exec(String(ref));
+  const f = my ? myfiles.pathOf(my[1]) : ch ? chatfiles.pathOf(ch[1], ch[2]) : null;
+  if (!f) throw new Error('That file is not there any more.');
+  const ext = path.extname(f.name).toLowerCase();
+  if (!screen.opens.includes(ext)) throw new Error(`${screen.name} does not open ${ext || 'this kind of'} files.`);
+  if (!apps.reaches(screen.id, f.path)) {
+    throw new Error(`${screen.name} cannot reach this file yet. Open its page under Apps, choose Folders, and add ${my ? '"My files"' : '"Made by the Copilot"'}${my ? '' : ' (the Copilot\'s files) or the folder the file is in'}.`);
+  }
+  return { path: f.path, name: f.name };
+}
+
 /** A link to the screen of an installed app that is switched on, or a plain sentence saying why there is none. */
-export function open(id) {
+export function open(id, ref) {
   const screen = apps.screenOf(String(id || ''));
+  const file = ref ? fileFor(screen, ref) : undefined;
   const now = Date.now();
   for (const [t, l] of links) if (l.until < now) links.delete(t);
   while (links.size >= MAX_LINKS) links.delete(links.keys().next().value);
   const token = crypto.randomBytes(24).toString('hex');
   links.set(token, { id: screen.id, until: now + TTL, checked: now, screen });
-  return { url: `/app-screen/${token}/${screen.entry}`, name: screen.name, opens: screen.opens, tools: screen.tools };
+  return { url: `/app-screen/${token}/${screen.entry}`, name: screen.name, opens: screen.opens, tools: screen.tools, ...(file ? { file } : {}) };
 }
 
 /** One file of the screen folder for this link. Null for anything else: a lapsed link, a path out of the folder, a folder, a kind of file not served. */

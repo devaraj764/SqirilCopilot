@@ -15,11 +15,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use sqiril_native::{resolve_token, valid_token, Backoff, OsVault};
+use sqiril_native::{is_app_window, resolve_token, valid_token, Backoff, OsVault};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -231,11 +232,47 @@ fn show_panel(app: &AppHandle) {
         eprintln!("The core did not start; see {}/core.log", data_dir().display());
         return;
     };
+    let opener = app.clone();
     let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
         .title("Sqiril Copilot")
         .inner_size(1200.0, 800.0)
         .min_inner_size(900.0, 600.0)
+        // An app's editor opens in a window of its own (the panel asks with window.open). Only the panel's /app/<id> page is allowed; anything else is refused.
+        .on_new_window(move |url, features| open_app_window(&opener, url, features))
         .build();
+}
+
+/// A window the panel asked for: allowed only for /app/<id> on the panel's own address (see `is_app_window`), and kept to that address once open.
+fn open_app_window(app: &AppHandle, url: Url, features: tauri::webview::NewWindowFeatures) -> NewWindowResponse<tauri::Wry> {
+    if !is_app_window(url.scheme(), url.host_str(), url.port(), url.username(), url.path(), PORT) {
+        return NewWindowResponse::Deny;
+    }
+    // One window per app and file: asking again for the same page brings the window forward instead of making a second.
+    let key: String = url.as_str().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)).to_string();
+    let label = format!("app-{key}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return NewWindowResponse::Deny;
+    }
+    let first_party = move |u: &Url| u.as_str() == "about:blank" || (u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT));
+    match WebviewWindowBuilder::new(app, label, WebviewUrl::External("about:blank".parse().unwrap()))
+        .window_features(features)
+        .title("Sqiril Copilot")
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(700.0, 500.0)
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(&title);
+        })
+        .on_navigation(first_party)
+        .build()
+    {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(e) => {
+            eprintln!("could not open the app window: {e}");
+            NewWindowResponse::Deny
+        }
+    }
 }
 
 fn stop_core(app: &AppHandle) {
@@ -374,10 +411,13 @@ fn main() {
             Ok(())
         })
         // Closing the window hides it; the core keeps working (reminders, watchers) until Quit.
+        // (an app's own window is a different thing: closing it closes it)
         .on_window_event(|w, e| {
             if let WindowEvent::CloseRequested { api, .. } = e {
-                api.prevent_close();
-                let _ = w.hide();
+                if w.label() == "main" {
+                    api.prevent_close();
+                    let _ = w.hide();
+                }
             }
         })
         .build(tauri::generate_context!())

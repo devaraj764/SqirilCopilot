@@ -3,15 +3,18 @@ import { createRoot } from "react-dom/client"
 
 import "./index.css"
 import App from "./App.tsx"
+import { AppWindow } from "@/components/app-window.tsx"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 
 // Desktop app only: native notifications for approvals (a separate chunk, never loaded in a browser)
-if ("__TAURI_INTERNALS__" in window) import("./lib/desktop").then((d) => d.watchApprovals())
+// (the main window only: an app's own window would show every notification a second time)
+const isAppWindow = location.pathname.startsWith("/app/")
+if ("__TAURI_INTERNALS__" in window && !isAppWindow) import("./lib/desktop").then((d) => d.watchApprovals())
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider>
-      <App />
+      {isAppWindow ? <AppWindow /> : <App />}
     </ThemeProvider>
   </StrictMode>
 )

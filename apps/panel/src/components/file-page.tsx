@@ -3,7 +3,7 @@
 //   /files/my/<id>              a file from My files
 //   /files/chat/<chat>/<id>     a file attached in a chat, or one the Copilot made (chat is "made-files")
 // A file in the chat opens here (the chat is a narrow side panel), and so does one clicked in the list.
-import { ArrowLeft, FolderOpen, Trash2 } from "lucide-react"
+import { ArrowLeft, ExternalLink, FolderOpen, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -11,10 +11,29 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { FileViewer, type ConvertTo, type ViewFile } from "@/components/file-viewer"
 import { ConfirmDelete, FileManager } from "@/components/file-manager"
 import { PageShell } from "@/components/page-shell"
+import { appWindowUrl, openAppWindow } from "@/lib/app-window"
+import { core } from "@/lib/core"
 import { navigate, segs } from "@/lib/route"
 
 type Loaded = { ok: boolean; error?: string; name?: string; size?: number; mime?: string; data?: string; preview?: string; doc?: ViewFile["doc"] }
 type Target = { kind: "my"; id: string } | { kind: "chat"; chat: string; id: string }
+type Opener = { id: string; name: string }
+
+/** The installed apps, switched on, that open this kind of file (an editor with a screen), for the "Open in" buttons. */
+function useOpeners(name: string | undefined) {
+  const [list, setList] = useState<Opener[]>([])
+  useEffect(() => {
+    const ext = /\.[^./\\]+$/.exec(name ?? "")?.[0].toLowerCase()
+    if (!ext) { setList([]); return }
+    let live = true
+    type Row = { id: string; name: string; on: boolean; error?: string; withdrawn?: string; screen?: { opens: string[] } | null }
+    ;(core.rpc("apps:list", [], true) as Promise<Row[]>)
+      .then((rows) => live && setList(rows.filter((a) => a.on && !a.error && !a.withdrawn && a.screen?.opens.includes(ext)).map((a) => ({ id: a.id, name: a.name }))))
+      .catch(() => live && setList([]))
+    return () => { live = false }
+  }, [name])
+  return list
+}
 
 const targetOf = (): Target | null => {
   const s = segs()
@@ -72,6 +91,9 @@ function FilePage({ target }: { target: Target }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = target.kind === "my" ? `my:${target.id}` : `chat:${target.chat}/${target.id}`
+  const openers = useOpeners(file?.name)
+  // The app's own window, with this file open in it; where a window cannot be made (a blocked pop-up) it takes this one over, and Back comes here.
+  const openIn = (a: Opener) => { if (!openAppWindow(a.id, ref)) window.location.assign(appWindowUrl(a.id, ref)) }
   const remove = async () => {
     setBusy(true)
     await window.sqiril.filesDelete([ref]).catch(() => {})
@@ -82,6 +104,7 @@ function FilePage({ target }: { target: Target }) {
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="sm" onClick={() => navigate("/files")}><ArrowLeft />Files</Button>
         <span className="flex-1" />
+        {openers.map((a) => <Button key={a.id} variant="outline" size="sm" className="rounded-full" onClick={() => openIn(a)}><ExternalLink />Open in {a.name}</Button>)}
         {file && <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setAsking(true)}><Trash2 />Delete</Button>}
       </div>
       {asking && file && <ConfirmDelete names={[file.name]} mine={target.kind === "my" ? 1 : 0} busy={busy} onCancel={() => setAsking(false)} onConfirm={() => { void remove() }} />}
