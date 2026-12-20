@@ -33,8 +33,19 @@ function serverOf(dir, entry) {
   return { command: c.command, args: c.args, env: c.env };
 }
 
+/** A plugin that is only a pointer carries its server on the list, so there is nothing to download: { entry, server }, checked by the same rules as a zip's. */
+async function pointer(kind, id) {
+  if (kind !== 'plugin') return null;
+  const entry = (await registry.list({ kind })).find((x) => x.id === id);
+  if (!entry?.server) return null;
+  const s = entry.server.url ? { url: mcpServers.checkUrl(entry.server.url) } : (() => { const c = mcpServers.checkCommand({ command: entry.server.command, args: entry.server.args }); return { command: c.command, args: c.args, env: {} }; })();
+  return { entry, s };
+}
+
 /** Download an item and look inside, without adding it: for a plugin what it connects to, for a guide its site and what it teaches. */
 export async function preview(kind, id) {
+  const p = await pointer(kind, String(id || ''));
+  if (p) return { kind, id: p.entry.id, name: p.entry.name, version: p.entry.version, url: p.s.url || '', command: p.s.command ? lineOf(p.s) : '', envNames: [], exists: mcpServers.list().some((x) => x.id === p.entry.id) };
   const d = await registry.download(String(id || ''), { kind });
   try {
     if (kind === 'plugin') {
@@ -48,16 +59,12 @@ export async function preview(kind, id) {
 
 /** Download an item, check it, and add it. Returns { kind, id, name, where } with `where` the page that now shows it. */
 export async function install(kind, id) {
+  const p = await pointer(kind, String(id || ''));
+  if (p) return addPlugin(p.entry, p.s);
   const d = await registry.download(String(id || ''), { kind });
   try {
     if (kind === 'plugin') {
-      const s = serverOf(d.dir, d.entry);
-      // The same server again (an update) is fine; another server already using the name is not replaced.
-      const prev = mcpServers.list().find((x) => x.id === d.entry.id);
-      if (prev && (s.url ? prev.url !== s.url : prev.command !== lineOf(s))) throw new Error(`You already have an MCP server named ${d.entry.id} that connects somewhere else. Remove it on the MCP servers page first.`);
-      // Variable values already saved for this server (keys the person filled in) are kept on an update.
-      mcpServers.save({ id: d.entry.id, name: d.entry.name, ...(s.url ? { url: s.url } : { command: s.command, args: s.args, env: prev ? undefined : s.env }) });
-      return { kind, id: d.entry.id, name: d.entry.name, where: 'MCP servers' };
+      return addPlugin(d.entry, serverOf(d.dir, d.entry));
     }
     if (kind === 'guide') {
       const r = sitePacks.importGuide(d.dir, d.entry.id);
@@ -65,4 +72,14 @@ export async function install(kind, id) {
     }
     throw new Error('There is no such kind of item.');
   } finally { d.cleanup(); }
+}
+
+/** Add a plugin's server to the MCP servers, with every tool off. */
+function addPlugin(entry, s) {
+  // The same server again (an update) is fine; another server already using the name is not replaced.
+  const prev = mcpServers.list().find((x) => x.id === entry.id);
+  if (prev && (s.url ? prev.url !== s.url : prev.command !== lineOf(s))) throw new Error(`You already have an MCP server named ${entry.id} that connects somewhere else. Remove it on the MCP servers page first.`);
+  // Variable values already saved for this server (keys the person filled in) are kept on an update.
+  mcpServers.save({ id: entry.id, name: entry.name, ...(s.url ? { url: s.url } : { command: s.command, args: s.args, env: prev ? undefined : s.env }) });
+  return { kind: 'plugin', id: entry.id, name: entry.name, where: 'MCP servers' };
 }

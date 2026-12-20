@@ -105,3 +105,29 @@ test("the Sqiril site status: live when its apps list answers, offline with what
     assert.match(down.affects.join(" "), /cannot list what you can get/); assert.match(down.affects.join(" "), /keeps working/)
   } finally { if (keep === undefined) delete process.env.SQIRIL_CLOUD_API; else process.env.SQIRIL_CLOUD_API = keep; srv.close() }
 })
+
+test("a plugin that is only a pointer on the list needs no zip: it previews and is added with its tools off, by the same rules", async () => {
+  files.set("/plugins-index.json", enc({ plugins: [
+    { kind: "plugin", id: "pointer-web", name: "Pointer web", version: "1.0.0", description: "d", server: { url: "https://docs.example.com/mcp" } },
+    { kind: "plugin", id: "pointer-cmd", name: "Pointer cmd", version: "1.0.0", description: "d", server: { command: "uvx", args: ["some-mcp"], env: { KEY: "secret" } } },
+    { kind: "plugin", id: "pointer-sh", name: "Pointer sh", version: "1.0.0", description: "d", server: { command: "bash", args: ["-c", "echo hi"] } },
+    { kind: "plugin", id: "pointer-http", name: "Pointer http", version: "1.0.0", description: "d", server: { url: "http://plain.example.com/mcp" } },
+    { kind: "plugin", id: "pointer-none", name: "Pointer none", version: "1.0.0", description: "d", server: {} },
+  ] }))
+  const items = await catalog.list("plugin", { fresh: true })
+  assert.deepEqual(items.map((x) => x.id).sort(), ["pointer-cmd", "pointer-sh", "pointer-web"], "an http address or an empty server is not listed")
+  assert.equal(items.find((x) => x.id === "pointer-web").url, undefined, "no download address")
+  const w = await catalog.preview("plugin", "pointer-web")
+  assert.equal(w.url, "https://docs.example.com/mcp"); assert.equal(w.exists, false)
+  const c = await catalog.preview("plugin", "pointer-cmd")
+  assert.equal(c.command, "uvx some-mcp"); assert.deepEqual(c.envNames, [], "an environment value on the list is dropped")
+  assert.equal((await catalog.install("plugin", "pointer-web")).where, "MCP servers")
+  assert.equal((await catalog.install("plugin", "pointer-cmd")).where, "MCP servers")
+  const have = mcp.list()
+  assert.equal(have.find((x) => x.id === "pointer-web").url, "https://docs.example.com/mcp")
+  assert.equal(have.find((x) => x.id === "pointer-cmd").command, "uvx some-mcp")
+  assert.deepEqual(have.find((x) => x.id === "pointer-cmd").env ?? {}, {}, "no variable came with it")
+  assert.equal(have.find((x) => x.id === "pointer-web").tools.filter((t) => t.on).length, 0, "every tool is off")
+  await catalog.install("plugin", "pointer-web") // again: an update
+  await assert.rejects(catalog.install("plugin", "pointer-sh"), /not a shell/)
+})

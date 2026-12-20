@@ -58,23 +58,36 @@ async function getBytes(url, max, what) {
   return Buffer.concat(chunks);
 }
 
-/** The list's entries, cleaned: anything malformed is left out. A returned `url` always lies on the same site as the list. */
+/** A plugin's `server` from the list, kept to what it can hold: { url } (https) or { command, args }, with no environment values. null if it is neither. The
+ *  full rules (no shell, no loader variables) are applied when it is previewed or added (catalog.js). */
+function serverOf(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (typeof v.url === 'string' && !v.command) return /^https:\/\/[^\s"'<>]{3,300}$/.test(v.url.trim()) ? { url: v.url.trim() } : null;
+  if (typeof v.command !== 'string' || !v.command.trim() || v.command.length > 200) return null;
+  const args = Array.isArray(v.args) ? v.args.slice(0, 20).map((a) => String(a).slice(0, 300)) : [];
+  return { command: v.command.trim(), args };
+}
+
+/** The list's entries, cleaned: anything malformed is left out. A returned `url` always lies on the same site as the list. A plugin that is only a pointer
+ *  carries its `server` instead of a download (no url, sha256 or size). */
 export function cleanIndex(raw, base, kind = 'app') {
   const K = kindOf(kind), out = [], seen = new Set();
   for (const e of (Array.isArray(raw?.[K.plural]) ? raw[K.plural] : []).slice(0, LIMITS.apps)) {
     try {
       const id = String(e?.id ?? ''), version = String(e?.version ?? '');
       if (!K.idRe.test(id) || !VERSION_RE.test(version) || seen.has(id)) continue;
-      const sha256 = String(e?.sha256 ?? '').toLowerCase();
-      if (!/^[0-9a-f]{64}$/.test(sha256)) continue;
-      const url = new URL(String(e?.url ?? ''), base);
-      if (url.host !== new URL(base).host || url.protocol !== new URL(base).protocol || url.username || url.password) continue;
-      const size = Number(e?.size) || 0;
+      const server = kind === 'plugin' && e?.server !== undefined ? serverOf(e.server) : null;
+      if (kind === 'plugin' && e?.server !== undefined && !server) continue;
+      const sha256 = server ? '' : String(e?.sha256 ?? '').toLowerCase();
+      if (!server && !/^[0-9a-f]{64}$/.test(sha256)) continue;
+      const url = server ? new URL(base) : new URL(String(e?.url ?? ''), base);
+      if (!server && (url.host !== new URL(base).host || url.protocol !== new URL(base).protocol || url.username || url.password)) continue;
+      const size = server ? 0 : Number(e?.size) || 0;
       if (size < 0 || size > LIMITS.zip) continue;
       let icon = ''; try { icon = e.icon ? iconFromDataUrl(e.icon) : ''; } catch { icon = ''; }
       const home = String(e?.homepage ?? '').trim();
       seen.add(id);
-      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, url: url.toString(), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '', ...(e?.toolsOnly === true ? { toolsOnly: true } : {}), ...(opensOf(e?.opens).length ? { opens: opensOf(e.opens) } : {}) });
+      out.push({ id, name: cut(e?.name, 60) || id, version, description: cut(e?.description, 300), author: cut(e?.author, 60), license: cut(e?.license, 40), homepage: /^https:\/\/[^\s"'<>]{3,200}$/.test(home) ? home : '', icon, ...(server ? { server } : { url: url.toString() }), sha256, size, minSqirilVersion: VERSION_RE.test(String(e?.minSqirilVersion ?? '')) ? String(e.minSqirilVersion) : '', ...(e?.toolsOnly === true ? { toolsOnly: true } : {}), ...(opensOf(e?.opens).length ? { opens: opensOf(e.opens) } : {}) });
     } catch { /* a malformed entry is left out */ }
   }
   return out;
