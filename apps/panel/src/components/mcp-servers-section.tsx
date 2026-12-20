@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from "react"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { FolderChooser } from "@/components/folder-chooser"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
+import { TOOL_PACKS } from "@/lib/tool-packs"
 
 type Tool = { name: string; description: string; readOnly: boolean; enabled: boolean }
 type Server = { id: string; name: string; kind: "remote" | "local"; url: string; command: string; envNames: string[]; hasToken: boolean; signedIn: boolean; needsSignIn: boolean; hasClientId: boolean; readOnlyAuto: boolean; checked: string; error: string; tools: Tool[]; truncated?: boolean }
@@ -150,17 +152,25 @@ function ServerCard({ s, onChange, say }: { s: Server; onChange: () => void; say
 }
 
 /** Other MCP servers (remote, over https or on this computer): their tools, once switched on, are offered next to Sqiril's own. */
-type Pack = { id: string; name: string; description: string; version: string; installed: boolean; tooOld?: boolean }
-type PackReply = { ok: boolean; error?: string; apps?: Pack[]; preview?: { name: string; defaultFolders: string[]; needsFolders: boolean; tools: unknown[] } }
+type Pack = { id: string; name: string; description: string; version: string; installed: boolean; tooOld?: boolean; folders?: string[] }
+type PackReply = { ok: boolean; error?: string; apps?: Pack[]; preview?: { name: string; defaultFolders: string[]; needsFolders: boolean } }
 
-/** Tool packs Sqiril recommends, from the Sqiril site: one click installs one, in your Documents and Downloads folders to start.
- *  They are the same thing as the Apps page lists (an installed one is managed there), so this only saves a trip. */
-const RECOMMENDED = ["file-tools"]
+/** Tool packs from the Sqiril site (File tools to start): one click installs one, in your Documents and Downloads folders to start.
+ *  Once installed, its folders and removal are here too; the Apps page leaves tool packs out. */
 function Recommended({ say }: { say: (m: string) => void }) {
   const [packs, setPacks] = useState<Pack[] | null>(null)
   const [offline, setOffline] = useState(false)
   const [busy, setBusy] = useState("")
-  const load = useCallback((fresh = false) => rpc<PackReply>("apps:registry", fresh).then((r) => { setOffline(!r.ok); setPacks((r.apps ?? []).filter((a) => RECOMMENDED.includes(a.id))) }).catch(() => { setOffline(true); setPacks([]) }), [])
+  const [editing, setEditing] = useState("")
+  const load = useCallback(async (fresh = false) => {
+    const [mine, site] = await Promise.all([rpc<Pack[]>("apps:list").catch(() => [] as Pack[]), rpc<PackReply>("apps:registry", fresh).catch(() => ({ ok: false }) as PackReply)])
+    setOffline(!site.ok)
+    // What the site lists, plus an installed one the site no longer lists (or cannot be reached for), so it can always be managed.
+    const byId = new Map<string, Pack>()
+    for (const a of site.apps ?? []) if (TOOL_PACKS.includes(a.id)) byId.set(a.id, a)
+    for (const m of mine) if (TOOL_PACKS.includes(m.id) && m.installed) byId.set(m.id, { ...byId.get(m.id), ...m, installed: true })
+    setPacks([...byId.values()])
+  }, [])
   useEffect(() => { void load() }, [load])
   const install = async (a: Pack) => {
     setBusy(a.id)
@@ -168,13 +178,23 @@ function Recommended({ say }: { say: (m: string) => void }) {
       const pv = await rpc<PackReply>("apps:preview", { registry: a.id })
       if (!pv.ok || !pv.preview) { say(pv.error ?? "Could not read this tool pack."); return }
       const folders = pv.preview.needsFolders ? pv.preview.defaultFolders : []
-      if (pv.preview.needsFolders && !folders.length) { say("Open the Apps page to choose a folder for it: your Documents and Downloads folders were not found."); return }
+      if (pv.preview.needsFolders && !folders.length) { say("Your Documents and Downloads folders were not found. Install it from the Apps page's From a folder, or create one of them first."); return }
       // It can open and change files, so say where before it is switched on.
-      if (!window.confirm(`Install ${pv.preview.name}?\n\nThe Copilot will be able to open and change files in ${folders.length ? folders.join(" and ") : "no folders"}.\nDeleted files go to a "Deleted by Sqiril" folder. You can change the folders any time on the Apps page.`)) return
+      if (!window.confirm(`Install ${pv.preview.name}?\n\nThe Copilot will be able to open and change files in ${folders.length ? folders.join(" and ") : "no folders"}.\nDeleted files go to a "Deleted by Sqiril" folder. You can change the folders after it is installed.`)) return
       const r = await rpc<PackReply>("apps:install", { registry: a.id }, folders)
-      say(r.ok ? `${pv.preview.name} is installed and switched on. Manage it on the Apps page.` : r.error ?? "That did not work.")
+      say(r.ok ? `${pv.preview.name} is installed and switched on.` : r.error ?? "That did not work.")
       await load()
     } finally { setBusy("") }
+  }
+  const saveFolders = async (a: Pack, next: string[]) => {
+    if (!next.length) { say("Keep at least one folder, or remove it."); return }
+    setBusy(a.id)
+    try { const r = await rpc<PackReply>("apps:folders", a.id, next); say(r.ok ? "Folders saved." : r.error ?? "That did not work."); await load() } finally { setBusy("") }
+  }
+  const remove = async (a: Pack) => {
+    if (!window.confirm(`Remove ${a.name}? Files it made stay in your folders.`)) return
+    setBusy(a.id)
+    try { await rpc("apps:remove", a.id); say(`${a.name} was removed.`); setEditing(""); await load() } finally { setBusy("") }
   }
   if (packs === null) return null
   if (!packs.length) return offline ? <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">The Sqiril site is offline, so recommended tool packs can't be listed. Servers you added by hand work as usual.</p> : null
@@ -182,15 +202,28 @@ function Recommended({ say }: { say: (m: string) => void }) {
     <div className="grid gap-2">
       <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Recommended</h2>
       {packs.map((a) => (
-        <Card key={a.id} size="sm"><CardContent className="flex flex-wrap items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><FolderOpen className="size-4" /></span>
-          <div className="grid min-w-0 flex-1 gap-0.5">
-            <span className="text-sm font-medium">{a.name} <span className="font-normal text-muted-foreground">v{a.version}</span></span>
-            <span className="text-xs text-muted-foreground">{a.description}</span>
+        <Card key={a.id} size="sm"><CardContent className="grid gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><FolderOpen className="size-4" /></span>
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              <span className="text-sm font-medium">{a.name} <span className="font-normal text-muted-foreground">v{a.version}</span></span>
+              <span className="text-xs text-muted-foreground">{a.description}</span>
+            </div>
+            {a.installed ? (
+              <div className="flex items-center gap-2">
+                <span className="flex items-center gap-1.5 text-xs text-emerald-600"><CircleCheck className="size-4" />Installed</span>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setEditing(editing === a.id ? "" : a.id)}>Folders</Button>
+                <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void remove(a)}><Trash2 />Remove</Button>
+              </div>
+            ) : <Button size="sm" disabled={!!busy || a.tooOld} onClick={() => void install(a)}>{busy === a.id ? <Loader2 className="animate-spin" /> : <Download />}{a.tooOld ? "Needs a newer Sqiril" : "Install"}</Button>}
           </div>
-          {a.installed
-            ? <span className="flex items-center gap-1.5 text-xs text-emerald-600"><CircleCheck className="size-4" />Installed · manage on the Apps page</span>
-            : <Button size="sm" disabled={!!busy || a.tooOld} onClick={() => void install(a)}>{busy === a.id ? <Loader2 className="animate-spin" /> : <Download />}{a.tooOld ? "Needs a newer Sqiril" : "Install"}</Button>}
+          {a.installed && editing === a.id && (
+            <div className="grid gap-1.5 border-t pt-3">
+              <span className="text-xs font-medium">Folders it may use</span>
+              <span className="text-[11px] text-muted-foreground">It can only open files inside these folders. Changes save as you make them.</span>
+              <FolderChooser value={a.folders ?? []} onChange={(n) => void saveFolders(a, n)} disabled={!!busy} />
+            </div>
+          )}
         </CardContent></Card>
       ))}
     </div>

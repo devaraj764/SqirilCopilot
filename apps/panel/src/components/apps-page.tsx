@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { core } from "@/lib/core"
+import { COMING_SOON, TOOL_PACKS } from "@/lib/tool-packs"
 import { cn } from "@/lib/utils"
 
 // The Apps page, laid out like an app store: a grid of apps (installed first, then what can be installed), and a page for each app with
@@ -238,13 +239,13 @@ export function AppsPage() {
   const { installed, available } = useMemo(() => {
     const onList = new Map((listed ?? []).map((a) => [a.id, a]))
     const builtIn = new Set(rows.filter((r) => r.source === "catalog").map((r) => r.id))
-    const installed: Item[] = rows.filter((r) => r.installed).map((r) => {
+    const installed: Item[] = rows.filter((r) => r.installed && !TOOL_PACKS.includes(r.id)).map((r) => {
       const l = onList.get(r.id)
       return { ...r, key: r.id, size: l?.size, src: (r.source === "registry" ? { registry: r.id } : { id: r.id }) as Src, row: r, update: r.updateAvailable ? r.version : l?.updateAvailable ? l.version : undefined }
     })
     const available: Item[] = [
-      ...rows.filter((r) => !r.installed && r.source === "catalog").map((r) => ({ ...r, key: r.id, src: { id: r.id } as Src })),
-      ...(listed ?? []).filter((a) => !a.installed && !builtIn.has(a.id)).map((a) => ({ ...a, key: a.id, src: { registry: a.id } as Src })),
+      ...rows.filter((r) => !r.installed && r.source === "catalog" && !TOOL_PACKS.includes(r.id)).map((r) => ({ ...r, key: r.id, src: { id: r.id } as Src })),
+      ...(listed ?? []).filter((a) => !a.installed && !builtIn.has(a.id) && !TOOL_PACKS.includes(a.id)).map((a) => ({ ...a, key: a.id, src: { registry: a.id } as Src })),
     ]
     return { installed, available }
   }, [rows, listed])
@@ -257,7 +258,7 @@ export function AppsPage() {
   const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)
   const show = (it: Item, get: boolean) => { setMsg(""); setOpen({ key: it.key, get }) }
   return (
-    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, like previewing and editing your Word, Excel, PowerPoint and PDF files, plus site guides and plugins. You choose which folders an app may use, and anything that changes a file asks you first."
+    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons that give the Copilot new abilities, with a screen of their own, plus site guides and plugins. Tool packs without a screen, like File tools, are on the MCP servers page. You choose which folders an app may use, and anything that changes a file asks you first."
       actions={<div className="flex items-center gap-2"><CloudPill {...cloud} /><div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search apps, guides and plugins" className="h-8 w-48 pl-8 text-xs" /></div></div>}>
       {msg && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{msg}</p>}
       <CloudOfflineNote {...cloud} />
@@ -276,6 +277,26 @@ export function AppsPage() {
         {listed !== null && !listErr && !shownAvailable.length && <p className="text-xs text-muted-foreground">{q.trim() ? "No app on the list matches." : "You have every app on the list."}</p>}
         <p className="text-[11px] text-muted-foreground">Each app is built in its own public repository. Sqiril downloads it, checks it against its fingerprint, and shows you what it can do before anything is installed. <button type="button" className="underline" onClick={() => void loadList(true)}>Refresh the list</button></p>
       </Section>
+
+      {(() => {
+        const soon = COMING_SOON.filter((a) => !q.trim() || `${a.name} ${a.description}`.toLowerCase().includes(q.trim().toLowerCase()))
+        return soon.length > 0 && (
+          <Section title="Coming soon">
+            <div className={GRID}>{soon.map((a) => (
+              <div key={a.id} className="flex items-center gap-3 rounded-2xl border border-dashed bg-card/50 p-3">
+                <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-muted text-lg font-semibold text-muted-foreground">{a.name[0]}</span>
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="truncate text-sm font-semibold">{a.name}</span>
+                  <span className="line-clamp-2 text-xs text-muted-foreground">{a.description}</span>
+                  <a href={a.repo} target="_blank" rel="noreferrer" className="w-fit text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Follow on GitHub</a>
+                </span>
+                <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">Coming soon</span>
+              </div>
+            ))}</div>
+            <p className="text-[11px] text-muted-foreground">These are planned. Nothing is installed from them yet; each will appear above, ready to get, when it is released.</p>
+          </Section>
+        )
+      })()}
 
       <CatalogSection kind="guide" q={q} grid={GRID} say={setMsg} />
       <CatalogSection kind="plugin" q={q} grid={GRID} say={setMsg} />
