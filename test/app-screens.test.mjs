@@ -184,3 +184,10 @@ test("an app that was installed without the Files page's folder can be given it 
   assert.equal(screens.open("grantme", `my:${mine.id}`).file.name, "G.xlsx", "now it opens")
   assert.ok(apps.list().find((a) => a.id === "grantme").folders.some((f) => f === fs.realpathSync(tmp)), "the folder it had stays")
 })
+
+test("an installed app with no screen is a tool pack from the first read of the list, with or without the mark in its install record", () => {
+  const row = (id) => apps.list().find((a) => a.id === id)
+  assert.equal(row("plain").toolsOnly, true, "no screen: it belongs on the MCP servers page")
+  assert.equal(row("grantme").toolsOnly, undefined, "a screen: it stays on the Apps page")
+  assert.equal(apps.list().find((a) => a.source === "catalog" && !a.screen)?.toolsOnly, undefined, "a built-in app is never hidden this way")
+})

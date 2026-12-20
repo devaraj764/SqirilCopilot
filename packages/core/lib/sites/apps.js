@@ -247,7 +247,9 @@ export function list() {
     const gone = rec.source === 'catalog' ? (REPLACED[id] ?? 'Sqiril no longer comes with this app. Remove it.') : 'This app\'s files are damaged. Remove it and install it again.';
     try { if (rec.source === 'catalog') throw new Error('gone'); rows.push(view({ ...readManifest(installDir(id)), source: rec.source }, rec, servers.get(serverId(id)))); } catch { rows.push({ id, name: rec.name || id, version: rec.version, description: '', about: '', author: '', homepage: '', license: '', icon: '', needsFolders: false, source: rec.source, installed: true, installedVersion: rec.version, updateAvailable: false, on: false, folders: rec.folders || [], error: gone, tools: [] }); }
   }
-  return rows.map((r) => (recs[r.id]?.toolsOnly ? { ...r, toolsOnly: true } : r));
+  // A tool pack is an installed app with no screen of its own (File tools): it belongs on the MCP servers page, not here. Decided from the app itself, so a pack
+  // installed before the install record carried the mark is hidden at once, not only after the site's list has been read.
+  return rows.map((r) => (recs[r.id]?.toolsOnly || (r.installed && r.source !== 'catalog' && r.screen === null) ? { ...r, toolsOnly: true } : r));
 }
 
 // The source of an install: { id } for a catalog app, { folder } for a folder on this computer, { registry } for an app on the apps list.
