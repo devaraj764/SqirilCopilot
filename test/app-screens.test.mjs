@@ -48,7 +48,7 @@ async function makeApp(id, screen = { dir: "ui", entry: "index.html", opens: [".
 const token = (url) => /^\/app-screen\/([a-f0-9]{48})\/(.+)$/.exec(url)
 
 test("app.json 'screen': a folder name, an html page that exists and a short list of file types; anything else is refused", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-app-")); made.push(dir)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-screen-src-")); made.push(dir)
   fs.mkdirSync(path.join(dir, "ui")); fs.writeFileSync(path.join(dir, "ui", "index.html"), "x"); fs.writeFileSync(path.join(dir, "main.js"), "")
   const base = { id: "x-app", name: "X", version: "1.0.0", run: { command: "node", args: ["main.js"] }, tools: [{ name: "t", does: "d", changes: false }] }
   const put = (screen) => fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify({ ...base, ...(screen === undefined ? {} : { screen }) }))
