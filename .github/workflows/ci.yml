@@ -1,0 +1,24 @@
+# Checks every push to main and every pull request: the type-check, the tests (with the replay set) and the Rust tests, the same ones the
+# release workflow (desktop.yml) runs before it builds. A release should never be the first time they run.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: cargo build --release --manifest-path apps/desktop/host/Cargo.toml
+      - run: npm test
+      - run: cargo test --manifest-path apps/desktop/native/Cargo.toml
