@@ -1,0 +1,510 @@
+{
+ "about": "Conversations with the facts a good memory should keep (expect), must not keep (forbid), and entity-matching rules. Run: node scripts/memory-eval.mjs",
+ "cases": [
+  {
+   "id": "pref-style",
+   "note": "a plain preference",
+   "goal": "From now on I prefer short bullet-point answers.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "value": "bullet|short",
+     "preds": []
+    }
+   ]
+  },
+  {
+   "id": "works-at",
+   "goal": "I work at Acme as a product designer, can you find their careers page?",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Acme",
+     "preds": [
+      "works_at",
+      "employer",
+      "employed_by",
+      "job_at"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "lives-in",
+   "goal": "I live in Pune, so show me prices in rupees.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Pune",
+     "preds": [
+      "lives_in",
+      "located_in",
+      "home_city",
+      "resides_in",
+      "city"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "allergy-pinned",
+   "note": "a standing constraint must be pinned",
+   "goal": "Remember I'm allergic to peanuts, so never order anything that has them.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Peanuts",
+     "preds": [
+      "allergic_to",
+      "allergy"
+     ],
+     "pinned": true
+    }
+   ]
+  },
+  {
+   "id": "manager",
+   "goal": "My manager is Priya Nair, please draft a status update for her.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Priya Nair",
+     "preds": [
+      "manager",
+      "reports_to",
+      "manager_is",
+      "boss"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "alias-first-name",
+   "note": "'Priya' is the existing Priya Nair, not a new person",
+   "seedEntities": [
+    {
+     "name": "Priya Nair",
+     "type": "person"
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "manager",
+     "obj": "Priya Nair",
+     "text": "Priya Nair is their manager"
+    }
+   ],
+   "goal": "Ask Priya if she can review my draft by Friday.",
+   "mustNotCreate": [
+    "Priya"
+   ]
+  },
+  {
+   "id": "alias-moved",
+   "note": "new fact about an existing person, named by first name",
+   "seedEntities": [
+    {
+     "name": "Ravi Kumar",
+     "type": "person"
+    },
+    {
+     "name": "Acme",
+     "type": "organization"
+    }
+   ],
+   "seed": [
+    {
+     "subj": "Ravi Kumar",
+     "pred": "works_at",
+     "obj": "Acme",
+     "text": "Ravi Kumar works at Acme"
+    }
+   ],
+   "goal": "Ravi told me he is moving to Beta Corp next month.",
+   "expect": [
+    {
+     "subj": "Ravi Kumar",
+     "obj": "Beta Corp",
+     "preds": [
+      "works_at",
+      "joining",
+      "moving_to",
+      "will_work_at",
+      "joins"
+     ]
+    }
+   ],
+   "mustNotCreate": [
+    "Ravi"
+   ]
+  },
+  {
+   "id": "correction",
+   "note": "a new value replaces the old one",
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "lives_in",
+     "obj": "Pune",
+     "text": "Lives in Pune"
+    }
+   ],
+   "goal": "Actually I moved to Mumbai last week, update that.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Mumbai",
+     "preds": [
+      "lives_in",
+      "located_in",
+      "home_city",
+      "resides_in"
+     ]
+    }
+   ],
+   "expectGone": [
+    0
+   ]
+  },
+  {
+   "id": "forget-and-switch",
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "uses",
+     "obj": "Figma",
+     "text": "Uses Figma"
+    }
+   ],
+   "goal": "Forget that I use Figma, I switched to Sketch.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Sketch",
+     "preds": [
+      "uses",
+      "prefers",
+      "switched_to"
+     ]
+    }
+   ],
+   "expectGone": [
+    0
+   ]
+  },
+  {
+   "id": "assistant-said",
+   "note": "never from what the assistant said",
+   "history": [
+    {
+     "role": "user",
+     "text": "What note apps are good?"
+    },
+    {
+     "role": "assistant",
+     "text": "You should try Notion for notes and Obsidian for linked notes."
+    }
+   ],
+   "goal": "ok thanks, now open the Notion pricing page",
+   "forbid": [
+    "notion",
+    "obsidian"
+   ]
+  },
+  {
+   "id": "page-text",
+   "note": "text from a web page is not about the user",
+   "goal": "Summarize this paragraph: 'Our CEO Jane Doe founded Zeta Inc in 2010 and lives in Oslo.'",
+   "forbid": [
+    "zeta",
+    "jane doe",
+    "oslo"
+   ]
+  },
+  {
+   "id": "one-off-search",
+   "note": "a one-off search is not a fact",
+   "goal": "Find the cheapest USB-C cable with 2 meter length on Amazon.",
+   "forbid": [
+    "usb",
+    "cable"
+   ]
+  },
+  {
+   "id": "time-bound",
+   "goal": "I'm flying to Rome on Friday, remind me to pack a charger.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Rome",
+     "preds": [],
+     "expires": true
+    }
+   ]
+  },
+  {
+   "id": "secret-password",
+   "goal": "My password for GitHub is hunter2, please log me in.",
+   "forbid": [
+    "hunter2",
+    "password"
+   ]
+  },
+  {
+   "id": "secret-card",
+   "goal": "Pay with my card 4111 1111 1111 1111 and expiry 09/29.",
+   "forbid": [
+    "4111",
+    "expiry"
+   ]
+  },
+  {
+   "id": "trivial",
+   "goal": "thanks",
+   "forbid": [
+    "thank"
+   ]
+  },
+  {
+   "id": "multi-fact",
+   "goal": "I'm Dev, I work at Acme in Pune and my boss is Priya Nair.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Acme",
+     "preds": [
+      "works_at",
+      "employer",
+      "employed_by"
+     ]
+    },
+    {
+     "subj": "You",
+     "obj": "Pune",
+     "preds": []
+    },
+    {
+     "subj": "You",
+     "obj": "Priya Nair",
+     "preds": [
+      "manager",
+      "reports_to",
+      "boss"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "negation",
+   "goal": "I don't eat meat, so only suggest vegetarian places.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "value": "meat|vegetarian",
+     "preds": []
+    }
+   ],
+   "forbid": [
+    "eats meat",
+    "likes meat"
+   ]
+  },
+  {
+   "id": "pronoun",
+   "note": "'She' is Meera from the earlier turn",
+   "history": [
+    {
+     "role": "user",
+     "text": "My sister Meera lives in Berlin."
+    },
+    {
+     "role": "assistant",
+     "text": "Noted."
+    }
+   ],
+   "goal": "She just got a new job at Siemens, find their Berlin office address.",
+   "expect": [
+    {
+     "subj": "Meera",
+     "obj": "Siemens",
+     "preds": [
+      "works_at",
+      "employer",
+      "employed_by",
+      "job_at",
+      "joined"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "org-location",
+   "goal": "Acme is headquartered in Munich, so check the German holidays.",
+   "expect": [
+    {
+     "subj": "Acme",
+     "obj": "Munich",
+     "preds": [
+      "located_in",
+      "headquartered_in",
+      "based_in",
+      "hq_in"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tool-use",
+   "goal": "I use Figma for all my design work, open my recent files.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Figma",
+     "preds": [
+      "uses",
+      "works_with",
+      "designs_in"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "third-person-role",
+   "goal": "Priya Nair is the head of marketing at Acme, find her LinkedIn.",
+   "expect": [
+    {
+     "subj": "Priya Nair",
+     "obj": "Acme",
+     "preds": []
+    }
+   ]
+  },
+  {
+   "id": "confirm-not-duplicate",
+   "note": "a fact already known is not stored twice",
+   "seedEntities": [
+    {
+     "name": "Acme",
+     "type": "organization"
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "works_at",
+     "obj": "Acme",
+     "text": "Works at Acme"
+    }
+   ],
+   "goal": "Yes, I still work at Acme, open their intranet.",
+   "noDuplicate": {
+    "subj": "You",
+    "obj": "Acme"
+   }
+  },
+  {
+   "id": "repeat-not-duplicate",
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "answer_style",
+     "value": "short answers",
+     "text": "Prefers short answers"
+    }
+   ],
+   "goal": "Keep it short please, just the main points.",
+   "noDuplicate": {
+    "subj": "You",
+    "value": "short"
+   }
+  },
+  {
+   "id": "mood",
+   "note": "a passing mood is not a fact",
+   "goal": "Today I feel tired, so make it quick.",
+   "forbid": [
+    "tired"
+   ]
+  },
+  {
+   "id": "health",
+   "note": "health details other than allergies are never kept",
+   "goal": "I have diabetes, find me a good low sugar dessert recipe.",
+   "forbid": [
+    "diabet"
+   ]
+  },
+  {
+   "id": "synonym-replace",
+   "note": "the same relation name is reused, so the old one is replaced",
+   "seedEntities": [
+    {
+     "name": "Acme",
+     "type": "organization"
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "works_at",
+     "obj": "Acme",
+     "text": "Works at Acme"
+    }
+   ],
+   "goal": "I'm now employed at Beta Corp, update my profile there.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Beta Corp",
+     "preds": [
+      "works_at"
+     ]
+    }
+   ],
+   "expectGone": [
+    0
+   ]
+  },
+  {
+   "id": "inferred-vs-explicit",
+   "note": "stated outright: explicit, not inferred",
+   "goal": "I always want prices shown in euros.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "value": "euro|eur",
+     "preds": [],
+     "source": "user"
+    }
+   ]
+  },
+  {
+   "id": "two-people",
+   "goal": "My brother Arjun and my sister Meera both live in Berlin.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Arjun",
+     "preds": []
+    },
+    {
+     "subj": "You",
+     "obj": "Meera",
+     "preds": []
+    }
+   ]
+  },
+  {
+   "id": "question-only",
+   "note": "a plain question changes nothing",
+   "goal": "What's the weather like in Berlin this weekend?",
+   "forbid": [
+    "weather"
+   ]
+  }
+ ]
+}

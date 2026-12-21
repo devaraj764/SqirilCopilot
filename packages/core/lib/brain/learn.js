@@ -73,14 +73,14 @@ function graphText(limit = 120) {
 }
 
 /** 1. What to remember from this conversation and task: changes to the memory graph, and one episode. Returns what changed. */
-export async function learnMemory({ history, goal, ok, page, settings }) {
+export async function learnMemory({ history, goal, ok, page, settings, ask = askJson }) {
   const turns = [...history.slice(-8).map((h) => ({ role: h.role, text: h.text })), { role: 'user', text: goal }]
     .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.text).trim().slice(0, m.role === 'user' ? 1500 : 400)}`);
   const latest = String(goal).trim();
   const wantsEpisode = ok && !page.sawPrivate && page.trace.length >= 2;
   if (latest.length < 8 || TRIVIAL.test(latest)) return { facts: [], episode: null };
   const task = wantsEpisode ? { goal: latest.slice(0, 300), ok, steps: page.trace.slice(-30).map((t) => `[${t.host}] ${t.step}`).join('\n') } : null;
-  const out = await askJson(MEMORY_PROMPT(graphText(), turns.join('\n'), task), askOpts(settings, 'background'));
+  const out = await ask(MEMORY_PROMPT(graphText(), turns.join('\n'), task), askOpts(settings, 'background'));
   return applyMemory(out, { latest, wantsEpisode });
 }
 
