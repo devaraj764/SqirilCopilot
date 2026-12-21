@@ -133,3 +133,27 @@ test('the reader program is started with the file as an argument, and its output
   await assert.rejects(facts.readFile(file, { bin: '' }).catch((e) => { if (!facts.readerPath()) throw e; throw new Error('not installed'); }), /not installed/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the Copilot is offered read_file_facts only when the reader program is there, and the tool says what it added', { skip: process.platform === 'win32' }, async () => {
+  reset();
+  const { toolList } = await import('../packages/core/lib/agent/mcp-server.js');
+  const { runFileTool } = await import('../packages/core/lib/agent/file-tools.js');
+  const { AGENTS } = await import('../packages/core/lib/agent/agents.js');
+  const had = process.env.SQIRIL_ONTOLOGY_BIN;
+  try {
+    delete process.env.SQIRIL_ONTOLOGY_BIN;
+    assert.ok(!toolList(false).some((t) => t.name === 'read_file_facts'), 'no reader, no tool: the model is not shown what it cannot use');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-facts-tool-'));
+    const bin = path.join(dir, 'fake-reader');
+    fs.writeFileSync(bin, `#!/usr/bin/env node\nconst a = process.argv.slice(2);\nrequire('node:fs').copyFileSync(${JSON.stringify(path.join(FIX, 'review.ics.json'))}, a[a.indexOf('-o') + 1]);\n`, { mode: 0o755 });
+    process.env.SQIRIL_ONTOLOGY_BIN = bin;
+    assert.ok(toolList(false).some((t) => t.name === 'read_file_facts'));
+    assert.ok(!toolList(false, { deny: AGENTS.research.deny }).some((t) => t.name === 'read_file_facts'), 'a read-only agent cannot write memory from a file');
+    const file = path.join(dir, 'review.ics'); fs.writeFileSync(file, 'x');
+    const said = await runFileTool('read_file_facts', { path: file }, {});
+    assert.match(said, /Read "review.ics": 4 people, places or things and 6 facts/);
+    assert.match(await runFileTool('read_file_facts', { path: file }, {}), /already in the user's memory/);
+    await assert.rejects(runFileTool('read_file_facts', { path: path.join(dir, 'nope.ics') }, {}), /No file at/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  } finally { if (had === undefined) delete process.env.SQIRIL_ONTOLOGY_BIN; else process.env.SQIRIL_ONTOLOGY_BIN = had; }
+});

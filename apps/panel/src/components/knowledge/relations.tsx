@@ -25,7 +25,7 @@ export function RelationRow({ r, onOpen, onChanged, onMsg, hideSubject }: { r: M
   const [editing, setEditing] = useState<string | null>(null)
   const [past, setPast] = useState<{ id: number; text: string; created: number }[] | null>(null)
   const save = async () => { if (editing === null) return; const x = await window.sqiril.memEditRelation(r.id, editing); if (x.ok) { setEditing(null); onChanged() } else onMsg(x.error ?? "Could not save") }
-  const how = r.source === "inferred" ? "Guessed from how you work" : "You said"
+  const how = r.source === "inferred" ? "Guessed from how you work" : r.source === "file" ? "Read from a file" : "You said"
   const info = [how, r.use_count ? `used ${r.use_count}×${r.last_used ? `, last ${ago(r.last_used)}` : ""}` : "not used yet", r.expires ? `until ${new Date(r.expires).toLocaleDateString()}` : ""].filter(Boolean).join(" · ")
   const menu: CtxItem[] = [
     { label: "Edit", icon: Pencil, onSelect: () => setEditing(r.text) },
@@ -45,6 +45,7 @@ export function RelationRow({ r, onOpen, onChanged, onMsg, hideSubject }: { r: M
               {r.obj ? <EntityTag id={r.obj} name={r.obj_name ?? ""} type={r.obj_type} onOpen={onOpen} /> : <span className="truncate text-muted-foreground">“{r.value}”</span>}
             </div>
             <span className="text-sm">{r.text}</span>
+            {r.source === "file" && (r.evidence || r.locator) && <span className="truncate text-[11px] text-muted-foreground" title={r.evidence}>{[r.locator, r.evidence && `“${r.evidence}”`].filter(Boolean).join(" · ")}</span>}
             <span className="text-[11px] text-muted-foreground/80">{ago(r.updated)} · {info}</span>
           </div>
           {!!r.pinned && <Tip label="Always used"><Pin className="mt-1 size-3.5 shrink-0 fill-current text-amber-500" /></Tip>}

@@ -248,7 +248,7 @@ export const resumeTools = () => { stopped = false; setPaused(false); };
 let sawWeb = false;
 const apiAllowed = new Set();
 const mcpAllowed = new Set(); // servers the user has approved after this task read web pages
-const NOT_WEB = new Set(['list_mcp_servers', 'add_mcp_server', 'manage_permissions', 'find_api', 'list_connectors', 'connector_guide', 'connect_service', 'api_request', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'write_file', 'edit_file', 'edit_mode', 'document_tools', 'convert_file', 'check_file', 'show_file', 'list_recordings', 'flow_progress', 'flow_report', 'wait', 'command_status', 'plan', 'hand_over']);
+const NOT_WEB = new Set(['list_mcp_servers', 'add_mcp_server', 'manage_permissions', 'find_api', 'list_connectors', 'connector_guide', 'connect_service', 'api_request', 'ask_user', 'confirm_with_user', 'remember', 'search_knowledge', 'read_knowledge', 'list_my_files', 'write_file', 'edit_file', 'edit_mode', 'document_tools', 'convert_file', 'check_file', 'read_file_facts', 'show_file', 'list_recordings', 'flow_progress', 'flow_report', 'wait', 'command_status', 'plan', 'hand_over']);
 const BATCHABLE = new Set(['navigate', 'click', 'type', 'press_key', 'select_option', 'fill_form', 'scroll', 'back', 'wait']);
 // Loop guard. A site that is hard to work with (a canvas app, a page that ignores the clicks, a layout that keeps shifting) makes the
 // AI repeat itself for minutes. After the same action fails or changes nothing twice it is told to stop and ask the user; a third
@@ -543,7 +543,7 @@ async function runToolInner(name, i, { page, confirm, noSnap, emit }) {
       const { width, height } = img.getSize();
       return `Screenshot saved (${width}x${height}): ${file}.${note}\nEmbed it in a document with ![description](${pathToFileURL(file).href})`;
     }
-    case 'document_tools': case 'convert_file': case 'check_file': case 'show_file': case 'write_file': case 'edit_file': case 'edit_mode': return runFileTool(name, i, { confirm, emit });
+    case 'document_tools': case 'convert_file': case 'check_file': case 'read_file_facts': case 'show_file': case 'write_file': case 'edit_file': case 'edit_mode': return runFileTool(name, i, { confirm, emit });
     case 'save_document': {
       if (page.isPrivate) return 'Not saved: this is a private tab, so nothing is kept.';
       const name = String(i.filename || '').split(/[\\/]/).pop().replace(/[^\w .()-]+/g, '_').trim().slice(0, 100) || 'document.md';

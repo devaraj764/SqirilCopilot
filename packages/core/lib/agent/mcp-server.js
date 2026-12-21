@@ -34,7 +34,7 @@ const QUIT_TOOL = { name: 'quit_browser', description: 'Close Sqiril Browser (de
 const SHOW_TOOL = { name: 'show_browser', description: 'Show the Sqiril Browser window (development mode only), or hide it again with visible=false. It starts hidden when your agent started it; show it when the user wants to watch, and before visual checks ("to look like"), which need a visible window.', inputSchema: { type: 'object', properties: { visible: { type: 'boolean', description: 'true (default) shows the window, false hides it' } } } };
 
 /** The tools an MCP client sees, in development mode or not. */
-export const toolList = (dev, { quit = true, show = true, deny = [] } = {}) => [...TOOLS, ...TEST_TOOLS].filter((t) => !(dev && DEV_BLOCKED.has(t.name)) && !deny.includes(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })).concat(dev && quit ? [QUIT_TOOL] : [], dev && show ? [SHOW_TOOL] : []);
+export const toolList = (dev, { quit = true, show = true, deny = [] } = {}) => [...TOOLS, ...TEST_TOOLS].filter((t) => !(dev && DEV_BLOCKED.has(t.name)) && !deny.includes(t.name) && (!t.when || t.when())).map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })).concat(dev && quit ? [QUIT_TOOL] : [], dev && show ? [SHOW_TOOL] : []);
 
 // Compares in constant time, so the token cannot be guessed a character at a time from how long a refusal takes.
 const sameSecret = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
