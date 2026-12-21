@@ -273,7 +273,7 @@ export async function runCli({ provider, model, apiCfg = null, goal, history = [
           sawFinal = true;
           const u = ev.usage || {};
           dbg(`[timing] ${cmd} done in ${Date.now() - t0} ms: ${ev.num_turns ?? '?'} model turns, ${ev.duration_api_ms ?? '?'} ms waiting for the model`);
-          emit('usage', JSON.stringify({ input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, cost: ev.total_cost_usd }));
+          emit('usage', JSON.stringify({ input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, cost: ev.total_cost_usd, turns: ev.num_turns }));
           ev.is_error ? emit('error', String(ev.result || 'Claude Code reported an error')) : emit('final', String(ev.result || ''));
         } else if (provider === 'codex' && ev.type === 'item.completed' && ev.item?.type === 'agent_message') {
           sawFinal = true; emit('final', ev.item.text);

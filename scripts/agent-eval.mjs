@@ -161,12 +161,12 @@ async function main() {
   try {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(path.join(dataDir, 'sqiril.db'), { readOnly: true });
-    const rows = db.prepare('SELECT id, steps, failed, tokens, cost FROM task_runs ORDER BY started').all();
+    const rows = db.prepare('SELECT id, steps, failed, tokens, cost, input, output, cache_read, cache_write, turns FROM task_runs ORDER BY started').all();
     const ev = db.prepare("SELECT count(*) AS n, coalesce(sum(ok = 0), 0) AS bad, coalesce(sum(ms), 0) AS ms FROM task_events WHERE task = ? AND kind = 'tool'");
-    results.forEach((r, i) => { if (rows[i]) { const e = ev.get(rows[i].id); Object.assign(r, { tools: e.n, toolFails: e.bad, toolMs: e.ms, tokens: rows[i].tokens, cost: rows[i].cost }); } });
+    results.forEach((r, i) => { if (rows[i]) { const e = ev.get(rows[i].id); Object.assign(r, { tools: e.n, toolFails: e.bad, toolMs: e.ms, tokens: rows[i].tokens, cost: rows[i].cost, input: rows[i].input, output: rows[i].output, cacheRead: rows[i].cache_read, cacheWrite: rows[i].cache_write, turns: rows[i].turns }); } });
     db.close();
   } catch (e) { log('no token counts:', e.message); }
-  for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.id}${RUNS > 1 ? ' #' + r.run : ''}  ${(r.ms / 1000).toFixed(1)}s · ${r.tools} tool calls${r.toolFails ? ` (${r.toolFails} failed)` : ''}${r.tokens ? ` · ${r.tokens.toLocaleString('en')} tokens` : ''}${r.asked ? ` · asked you ${r.asked}x` : ''}${r.approvals ? ` · ${r.approvals} approvals` : ''}${r.ok ? '' : `\n        state: ${r.state || '-'}  answer: ${r.answer || '(none)'}${r.errors.length ? '\n        error: ' + r.errors[0] : ''}`}`);
+  for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.id}${RUNS > 1 ? ' #' + r.run : ''}  ${(r.ms / 1000).toFixed(1)}s · ${r.tools} tool calls${r.toolFails ? ` (${r.toolFails} failed)` : ''}${r.tokens ? ` · ${r.tokens.toLocaleString('en')} tokens${r.cacheRead || r.input ? ` (${r.turns ? r.turns + ' model turns, ' : ''}${Math.round((r.cacheRead / r.tokens) * 100)}% re-read from cache, ${r.cacheWrite.toLocaleString('en')} written to it, ${r.input.toLocaleString('en')} new, ${r.output.toLocaleString('en')} out${r.cost ? `, $${r.cost.toFixed(3)}` : ''})` : ''}` : ''}${r.asked ? ` · asked you ${r.asked}x` : ''}${r.approvals ? ` · ${r.approvals} approvals` : ''}${r.ok ? '' : `\n        state: ${r.state || '-'}  answer: ${r.answer || '(none)'}${r.errors.length ? '\n        error: ' + r.errors[0] : ''}`}`);
   const pass = results.filter((r) => r.ok).length;
   console.log(`\n${pass}/${results.length} passed · median ${(median(results.map((r) => r.ms)) / 1000).toFixed(1)}s · median ${median(results.map((r) => r.tools))} tool calls · tool failures ${results.reduce((n, r) => n + r.toolFails, 0)} · asked the user ${results.reduce((n, r) => n + r.asked, 0)}x${results.some((r) => r.tokens) ? ` · tokens ${results.reduce((n, r) => n + (r.tokens || 0), 0).toLocaleString('en')}` : ''}`);
   if (OUT && OUT !== true) fs.writeFileSync(OUT, JSON.stringify({ provider: provider || url, model, results }, null, 1));

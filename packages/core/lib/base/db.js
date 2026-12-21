@@ -186,6 +186,13 @@ const MIGRATIONS = [
   // Trigger words are gone: finding what a task needs is done by names, role words, the open site and a check by the model (verify.js), and
   // a measurement showed the words added nothing. Dropping the table drops the words already stored; nothing else read them.
   `DROP TABLE IF EXISTS keywords;`,
+  // What a run's tokens were made of, and how many times the model was called: new text read, text re-read from the cache, text written to
+  // the cache, text written back, and the model turns. `tokens` stays the sum. Runs before this have zeros.
+  `ALTER TABLE task_runs ADD COLUMN input INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE task_runs ADD COLUMN output INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE task_runs ADD COLUMN cache_read INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE task_runs ADD COLUMN cache_write INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE task_runs ADD COLUMN turns INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function getDb() {

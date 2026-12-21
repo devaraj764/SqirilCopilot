@@ -25,9 +25,12 @@ export function add(id, kind, text = '', { ms = 0, ok = true } = {}) {
   if (kind === 'tool') db.prepare('UPDATE task_runs SET steps = steps + 1, failed = failed + ? WHERE id = ?').run(ok ? 0 : 1, id);
 }
 
-export function usage(id, tokens = 0, cost = 0) {
+/** Add what one AI call used to the run. `parts` is optional: {input, output, cacheRead, cacheWrite, turns}, kept so the run shows what its tokens were. */
+export function usage(id, tokens = 0, cost = 0, parts = {}) {
   if (!id) return;
-  getDb().prepare('UPDATE task_runs SET tokens = tokens + ?, cost = cost + ? WHERE id = ?').run(Math.max(0, Math.round(tokens) || 0), Number(cost) || 0, id);
+  const n = (v) => Math.max(0, Math.round(Number(v)) || 0);
+  getDb().prepare('UPDATE task_runs SET tokens = tokens + ?, cost = cost + ?, input = input + ?, output = output + ?, cache_read = cache_read + ?, cache_write = cache_write + ?, turns = turns + ? WHERE id = ?')
+    .run(n(tokens), Number(cost) || 0, n(parts.input), n(parts.output), n(parts.cacheRead), n(parts.cacheWrite), n(parts.turns), id);
 }
 
 export function end(id, state, reason = '') {

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 
 // The run timeline of one task (core: lib/base/timeline.js): where the time went, each step and card in order, and why it ended.
 
-type Run = { id: string; goal: string; started: number; ended: number; state: string; reason: string; steps: number; failed: number; tokens: number; cost: number }
+type Run = { id: string; goal: string; started: number; ended: number; state: string; reason: string; steps: number; failed: number; tokens: number; cost: number; input?: number; output?: number; cache_read?: number; cache_write?: number; turns?: number }
 type Ev = { seq: number; at: number; kind: string; text: string; ms: number; ok: boolean }
 
 const LABEL: Record<string, string> = { state: "State", tool: "Step", card: "Card", answer: "Answer", msg: "Message", final: "Answer", error: "Error", status: "Note", thinking: "Thinking", file: "File", plan: "Plan" }
@@ -31,7 +31,7 @@ export function TimelineDialog({ task, onClose }: { task: string; onClose: () =>
             <span className={cn("font-semibold", run.state === "done" ? "text-emerald-600 dark:text-emerald-400" : run.state === "not_done" ? "text-destructive" : "")}>{END[run.state] ?? run.state}{run.reason ? `: ${run.reason}` : ""}</span>
             <span>{secs(took)}</span>
             <span>{run.steps} steps{run.failed ? `, ${run.failed} failed` : ""}</span>
-            {run.tokens ? <span>{run.tokens.toLocaleString()} tokens</span> : null}
+            {run.tokens ? <span title={run.turns ? `${(run.input ?? 0).toLocaleString()} new, ${(run.cache_read ?? 0).toLocaleString()} read again from the cache (about a tenth of the price), ${(run.cache_write ?? 0).toLocaleString()} written to the cache, ${(run.output ?? 0).toLocaleString()} written back` : undefined}>{run.tokens.toLocaleString()} tokens{run.turns ? ` over ${run.turns} model turns` : ""}</span> : null}
           </div>
         )}
         {data?.events?.length ? (

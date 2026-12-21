@@ -69,7 +69,7 @@ export function createRunner({ callExt, broadcast, facts = taskFacts }) {
     if (m.kind === 'approval') { const a = JSON.parse(t); timeline.add(id, 'card', `${a.card || (a.question ? 'question' : a.command ? 'command' : 'approve')}: ${a.action}${a.steps?.length ? ' · ' + a.steps.join(' / ') : ''}`); }
     else if (m.kind === 'approval-done') { const a = JSON.parse(t); timeline.add(id, 'answer', /private/.test(a.decision) ? 'Answered (kept private)' : a.decision); }
     else if (m.kind === 'state') { const s = JSON.parse(t); if (!['done', 'not_done', 'stopped'].includes(s.state)) timeline.add(id, 'state', s.state + (s.reason ? `: ${s.reason}` : '')); }
-    else if (m.kind === 'usage') { const u = JSON.parse(t); timeline.usage(id, (u.input || 0) + (u.output || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0), u.cost || 0); }
+    else if (m.kind === 'usage') { const u = JSON.parse(t); timeline.usage(id, (u.input || 0) + (u.output || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0), u.cost || 0, u); }
     else if (m.kind === 'file') { const f = JSON.parse(t); timeline.add(id, 'file', f.name || ''); }
     else if (['final', 'error', 'status', 'thinking', 'msg', 'plan-step'].includes(m.kind)) timeline.add(id, m.kind === 'plan-step' ? 'plan' : m.kind, t);
   };
