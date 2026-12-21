@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { core } from "@/lib/core"
 
-// Site guides and plugins from the Sqiril site. Each is shown on the page it belongs to: guides on Site packs, plugins on MCP servers (the Apps
+// Site guides and MCP servers from the Sqiril site (the site calls the latter "plugin", an internal name; the screen says MCP servers). Each is shown on the page it belongs to: guides on Site packs, plugins on MCP servers (the Apps
 // page has only apps). A guide is added to Site packs; a plugin is added to MCP servers with every tool off. Before either is added, a dialog shows what is inside: the site a guide is for, or the address
 // or program a plugin connects to.
 
@@ -41,8 +41,8 @@ function Tile({ entry, size, Icon }: { entry: Entry; size: number; Icon: typeof 
 const TEXT = {
   guide: { title: "Site guides", none: "No site guide is on the list yet.", page: "/packs", pageName: "Site packs", icon: BookOpen,
     about: "A site guide teaches the Copilot how to use one website: where things are and the steps for common tasks. It is added to Site packs." },
-  plugin: { title: "Plugins", none: "No plugin is on the list yet.", page: "/mcpservers", pageName: "MCP servers", icon: Plug,
-    about: "A plugin connects the Copilot to another service through MCP. It is added to MCP servers with every tool off; you turn on the tools you want there." },
+  plugin: { title: "Recommended MCP servers", none: "No recommended MCP server is on the list yet.", page: "/mcpservers", pageName: "MCP servers", icon: Plug,
+    about: "Ready-made MCP servers that connect the Copilot to another service. One is added to your MCP servers with every tool off; you turn on the tools you want there." },
 }
 
 export function CatalogSection({ kind, q, grid, say, onAdded }: { kind: Kind; q: string; grid: string; say: (m: string) => void; onAdded?: () => void }) {
