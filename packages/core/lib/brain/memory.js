@@ -23,7 +23,7 @@ export const keyOf = (t) => String(t || '').toLowerCase().replace(/^www\./, '').
 const clip = (t, n) => String(t ?? '').trim().replace(/\s+/g, ' ').slice(0, n);
 const predOf = (p) => String(p || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'note';
 export const said = (p) => predOf(p).replace(/_/g, ' ');
-const ME = new Set(['you', 'me', 'i', 'user', 'the user', 'myself']);
+export const ME = new Set(['you', 'me', 'i', 'user', 'the user', 'myself']);
 
 function ensureYou() {
   const db = getDb();
@@ -257,7 +257,7 @@ export function remember({ text, relation, object, objectType, keywords: kw, sou
 }
 
 const SELECT = `SELECT r.id, r.subj, s.name AS subj_name, s.type AS subj_type, r.pred, r.obj, o.name AS obj_name, o.type AS obj_type, r.value, r.text,
-  r.source, r.confidence, r.pinned, r.shelved, r.expires, r.superseded_by, r.created, r.updated, r.use_count, r.last_used
+  r.source, r.confidence, r.pinned, r.shelved, r.expires, r.superseded_by, r.created, r.updated, r.use_count, r.last_used, r.src, r.evidence, r.locator
   FROM relations r JOIN entities s ON s.id = r.subj LEFT JOIN entities o ON o.id = r.obj`;
 
 /** Current relations, newest first; only those of one entity when eid is given. */
