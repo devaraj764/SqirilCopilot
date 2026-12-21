@@ -59,6 +59,15 @@ pub fn is_app_window(scheme: &str, host: Option<&str>, port: Option<u16>, user: 
         && !id.starts_with('-')
 }
 
+/// The app a shortcut asks for: the id after `--app` in the program's arguments (lower-case letters, digits and dashes, 1 to 40, not starting with a dash,
+/// the same shape `is_app_window` allows). `--app` with nothing after it, or with anything else, asks for nothing, so a shortcut file that was edited cannot
+/// make the program open anything but the page of an app.
+pub fn app_id_arg<S: AsRef<str>>(args: &[S]) -> Option<String> {
+    let i = args.iter().position(|a| a.as_ref() == "--app")?;
+    let id = args.get(i + 1)?.as_ref();
+    ((1..=40).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') && !id.starts_with('-')).then(|| id.to_string())
+}
+
 pub fn valid_token(t: &str) -> bool {
     t.len() >= 32 && t.bytes().all(|c| c.is_ascii_alphanumeric())
 }
@@ -235,5 +244,16 @@ mod tests {
     fn a_broken_or_forgetful_vault_means_no_vaulted_token() {
         assert_eq!(resolve_token(&Mem { broken: true, ..Default::default() }, None), None);
         assert_eq!(resolve_token(&Mem { lossy: true, ..Default::default() }, None), None);
+    }
+
+    #[test]
+    fn a_shortcut_asks_for_an_app_by_its_id_and_for_nothing_else() {
+        assert_eq!(app_id_arg(&["sqiril-copilot", "--app", "sheets"]), Some("sheets".into()));
+        assert_eq!(app_id_arg(&["x", "--hidden", "--app", "pdf-notes-2"]), Some("pdf-notes-2".into()));
+        for bad in [vec!["x"], vec!["x", "--app"], vec!["x", "--app", ""], vec!["x", "--app", "-x"], vec!["x", "--app", "Sheets"], vec!["x", "--app", "a/b"], vec!["x", "--app", "..%2f"], vec!["x", "--app", "a b"], vec!["x", "--apps", "sheets"]] {
+            assert_eq!(app_id_arg(&bad), None, "{bad:?}");
+        }
+        assert_eq!(app_id_arg(&["x", "--app", &"a".repeat(41)]), None);
+        assert_eq!(app_id_arg(&["x", "--app", &"a".repeat(40)]), Some("a".repeat(40)));
     }
 }

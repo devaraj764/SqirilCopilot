@@ -43,9 +43,16 @@ function sqirilFolderOf(ref) {
   return null;
 }
 
+/** A file the app's own page showed in its file manager: at:<full path>. The app must already reach it (the check below), so this names nothing the app was not given. */
+function fileAt(ref) {
+  const p = String(ref).slice(3);
+  if (!p || p.length > 4096 || /\0/.test(p) || !path.isAbsolute(p)) return null;
+  try { const r = fs.realpathSync(p); return fs.statSync(r).isFile() ? { path: r, name: path.basename(r) } : null; } catch { return null; }
+}
+
 export function fileFor(screen, ref) {
   const my = /^my:([\w-]{1,40})$/.exec(String(ref)), ch = /^chat:([\w-]{8,64})\/([\w-]{36})$/.exec(String(ref));
-  const f = my ? myfiles.pathOf(my[1]) : ch ? chatfiles.pathOf(ch[1], ch[2]) : null;
+  const f = my ? myfiles.pathOf(my[1]) : ch ? chatfiles.pathOf(ch[1], ch[2]) : /^at:/.test(String(ref)) ? fileAt(ref) : null;
   if (!f) throw new Error('That file is not there any more.');
   const ext = path.extname(f.name).toLowerCase();
   if (!screen.opens.includes(ext)) throw new Error(`${screen.name} does not open ${ext || 'this kind of'} files.`);

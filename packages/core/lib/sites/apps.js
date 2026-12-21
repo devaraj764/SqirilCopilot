@@ -47,13 +47,15 @@ const CODE_ROOT = path.resolve(SHIPPED_CATALOG, '..', '..', '..'); // the reposi
 /** What an installed app's program may touch: { read, write } of full paths, or null when it is not installed. */
 const pending = new Map(); // server id -> sandbox, while an install or a folder change starts the app before its record is saved
 const codeOf = (id, source) => (source === 'catalog' ? [CATALOG_DIR, path.join(CODE_ROOT, 'packages', 'core'), path.join(CODE_ROOT, 'node_modules')] : [installDir(id)]);
+/** The folders of a record that the app may only read (a subset of its folders): Node's permission model then refuses any write there. */
+const readOnlyOf = (rec) => { const f = Array.isArray(rec?.folders) ? rec.folders : []; return (Array.isArray(rec?.readonly) ? rec.readonly : []).filter((p) => f.includes(p)); };
 export function sandboxOf(sid) {
   if (pending.has(sid)) return pending.get(sid);
   const recs = readRecords();
   const id = Object.keys(recs).find((k) => serverId(k) === sid);
   if (!id) return null;
-  const rec = recs[id], folders = Array.isArray(rec.folders) ? rec.folders : [];
-  return { read: codeOf(id, rec.source), write: folders };
+  const rec = recs[id], folders = Array.isArray(rec.folders) ? rec.folders : [], ro = readOnlyOf(rec);
+  return { read: [...codeOf(id, rec.source), ...ro], write: folders.filter((f) => !ro.includes(f)) };
 }
 mcpServers.useAppSandbox(sandboxOf);
 
@@ -231,7 +233,7 @@ const view = (m, rec, srv) => ({
   screen: m.screen ? { opens: m.screen.opens } : null,
   source: rec?.source ?? m.source ?? 'catalog', installed: !!rec, installedVersion: rec?.version ?? '',
   updateAvailable: !!rec && rec.source === 'catalog' && rec.version !== m.version, on: !!rec && !!srv && srv.tools.some((t) => t.enabled),
-  folders: rec?.folders ?? [], error: srv?.error ?? '', withdrawn: rec?.withdrawn ?? '',
+  folders: rec?.folders ?? [], readonly: readOnlyOf(rec), error: srv?.error ?? '', withdrawn: rec?.withdrawn ?? '',
   tools: m.tools.map((t) => ({ ...t, enabled: !!srv?.tools.find((x) => x.name === t.name)?.enabled, access: accessFor(t, srv?.tools.find((x) => x.name === t.name)?.access) })),
 });
 
@@ -306,12 +308,12 @@ function copyApp(from, to, { files: maxFiles = LIMITS.files, bytes: maxBytes = L
   walk(from, to);
 }
 
-async function connect(m, id, folders, source) {
+async function connect(m, id, folders, source, readonly = []) {
   const sid = serverId(id);
   const before = new Map((mcpServers.list().find((s) => s.id === sid)?.tools || []).map((t) => [t.name, t.access])); // what the person chose, kept across an update
-  const env = folders.length ? { SQIRIL_APP_FOLDERS: folders.join(path.delimiter) } : {};
+  const env = folders.length ? { SQIRIL_APP_FOLDERS: folders.join(path.delimiter), ...(readonly.length ? { SQIRIL_APP_READONLY: readonly.join(path.delimiter) } : {}) } : {};
   mcpServers.save({ id: sid, name: m.name, command: process.execPath, args: [m.entry], env, readOnlyAuto: source === 'catalog', _app: true });
-  pending.set(sid, { read: codeOf(id, source), write: folders });
+  pending.set(sid, { read: [...codeOf(id, source), ...readonly], write: folders.filter((f) => !readonly.includes(f)) });
   let row; try { row = await mcpServers.refresh(sid); } finally { pending.delete(sid); }
   if (row.error) { mcpServers.remove(sid); throw new Error(`The app did not start: ${row.error}`); }
   const have = new Set(row.tools.map((t) => t.name)), declared = new Set(m.tools.map((t) => t.name));
@@ -322,13 +324,17 @@ async function connect(m, id, folders, source) {
 }
 
 /** Install (or update) an app. `folders` are the folders it may use. Returns { app, notes }. */
-export async function install(src, { folders } = {}) {
+export async function install(src, { folders, readonly } = {}) {
   const m = await resolveSource(src);
-  try { return await installResolved(m, folders); } finally { m.cleanup(); }
+  try { return await installResolved(m, folders, readonly); } finally { m.cleanup(); }
 }
 
-async function installResolved(m, folders) {
+/** The read-only choice as real paths: only folders the app was given, and only ones that exist. */
+const checkReadOnly = (readonly, granted) => checkFolders(readonly).filter((f) => granted.includes(f));
+
+async function installResolved(m, folders, readonly) {
   const granted = m.folders ? checkFolders(folders) : [];
+  const ro = m.folders && Array.isArray(readonly) && readonly.length ? checkReadOnly(readonly, granted) : [];
   if (m.folders && !granted.length) throw new Error('Choose at least one folder for this app to work in.');
   const recs = readRecords(), prev = recs[m.id];
   if (prev && prev.source !== m.source) throw new Error(`An app called ${m.id} is already installed from another source. Remove it first.`);
@@ -341,9 +347,9 @@ async function installResolved(m, folders) {
     run = { ...readManifest(dest) };
   }
   let notes;
-  try { notes = await connect(run, m.id, granted, m.source); }
+  try { notes = await connect(run, m.id, granted, m.source, ro); }
   catch (e) { if (m.source !== 'catalog' && !prev) fs.rmSync(installDir(m.id), { recursive: true, force: true }); throw e; }
-  recs[m.id] = { name: m.name, version: m.version, source: m.source, folders: granted, ...(m.sha256 ? { sha256: m.sha256 } : {}), ...(m.toolsOnly ? { toolsOnly: true } : {}), installed: new Date().toISOString() };
+  recs[m.id] = { name: m.name, version: m.version, source: m.source, folders: granted, ...(ro.length ? { readonly: ro } : {}), ...(m.sha256 ? { sha256: m.sha256 } : {}), ...(m.toolsOnly ? { toolsOnly: true } : {}), installed: new Date().toISOString() };
   writeRecords(recs);
   return { app: list().find((a) => a.id === m.id), notes: [...notes.missing.map((n) => `The app does not offer ${n}.`), ...notes.extra.map((n) => `The app also has a tool called ${n} that it did not list, so it stays off.`)] };
 }
@@ -351,17 +357,19 @@ async function installResolved(m, folders) {
 const manifestOf = (id, rec) => (rec.source === 'catalog' ? catalogApps().find((a) => a.id === id) : { ...readManifest(installDir(id)) });
 
 /** Change the folders an installed app may use. */
-export async function setFolders(id, folders) {
+export async function setFolders(id, folders, readonly) {
   const recs = readRecords(), rec = recs[id];
   if (!rec) throw new Error('That app is not installed.');
   const m = manifestOf(id, rec); if (!m) throw new Error('That app is no longer in the catalog. Remove it.');
   if (!m.folders) throw new Error('This app does not use folders.');
   const granted = checkFolders(folders);
   if (!granted.length) throw new Error('Choose at least one folder.');
+  const ro = Array.isArray(readonly) && readonly.length ? checkReadOnly(readonly, granted) : [];
   const was = list().find((a) => a.id === id)?.on;
-  await connect(m, id, granted, rec.source);
+  await connect(m, id, granted, rec.source, ro);
   if (was === false) mcpServers.setTools(serverId(id), []);
-  recs[id] = { ...rec, folders: granted }; writeRecords(recs);
+  const { readonly: _gone, ...rest } = rec;
+  recs[id] = { ...rest, folders: granted, ...(ro.length ? { readonly: ro } : {}) }; writeRecords(recs);
   return list().find((a) => a.id === id);
 }
 
@@ -398,6 +406,74 @@ export function reaches(id, file) {
   const rec = readRecords()[id];
   const p = real(String(file || ''));
   return !!rec && (Array.isArray(rec.folders) ? rec.folders : []).some((f) => inside(real(f), p));
+}
+
+/**
+ * The file manager on an app's page: what is inside the folders the app may use. With no `dir`, the folders themselves; with one, what is in it.
+ * Only inside a folder the app was given (real paths, so a link out of it shows nothing), never hidden files. `readonly` says whether the app may change things there.
+ */
+export function files(id, dir) {
+  const rec = readRecords()[id];
+  if (!rec) throw new Error('That app is not installed.');
+  const roots = (Array.isArray(rec.folders) ? rec.folders : []).map(real), ro = readOnlyOf(rec).map(real);
+  const isDir = (f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
+  if (dir === undefined || dir === null || dir === '') return { roots: roots.map((f) => ({ path: f, name: path.basename(f) || f, readonly: ro.includes(f), exists: isDir(f) })) };
+  const at = folderOf(rec, dir);
+  const root = roots.find((r) => inside(r, at));
+  let opens = []; try { opens = manifestOf(id, rec)?.screen?.opens ?? []; } catch { /* no screen */ }
+  const out = [];
+  let names = []; try { names = fs.readdirSync(at, { withFileTypes: true }); } catch { /* not readable: shown empty */ }
+  for (const d of names) {
+    if (d.name.startsWith('.')) continue;
+    const full = path.join(at, d.name);
+    let st; try { st = fs.statSync(full); } catch { continue; }
+    if (d.isSymbolicLink() && !inside(root, real(full))) continue; // a link that leads out of the folder is not shown
+    out.push({ name: d.name, path: full, folder: st.isDirectory(), size: st.isDirectory() ? 0 : st.size, modified: Math.round(st.mtimeMs), opens: !st.isDirectory() && opens.includes(path.extname(d.name).toLowerCase()) });
+  }
+  out.sort((a, b) => (a.folder === b.folder ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.folder ? -1 : 1));
+  return { path: at, name: path.basename(at) || at, root, parent: at === root ? '' : path.dirname(at), readonly: ro.includes(root), entries: out.slice(0, 500), truncated: out.length > 500 };
+}
+
+/** A real folder inside the folders the app was given, or a sentence saying why not. */
+function folderOf(rec, dir) {
+  const d = String(dir ?? '');
+  if (/\0/.test(d) || !path.isAbsolute(d)) throw new Error('That is not a folder path.');
+  let at; try { at = fs.realpathSync(d); if (!fs.statSync(at).isDirectory()) throw new Error('x'); } catch { throw new Error('That folder is not there.'); }
+  if (!(Array.isArray(rec.folders) ? rec.folders : []).some((r) => inside(real(r), at))) throw new Error('That folder is not one this app was given.');
+  return at;
+}
+const cleanName = (name) => {
+  const n = String(name ?? '').trim();
+  if (!n || n.length > 120 || /[\\/\0]/.test(n) || n === '.' || n === '..' || n.startsWith('.')) throw new Error('Use a plain name, with no slashes, and not starting with a dot.');
+  return n;
+};
+/** The folder where the person may change things for this app: inside one it was given and may write to. */
+function writableDir(rec, dir) {
+  const at = folderOf(rec, dir);
+  const root = (Array.isArray(rec.folders) ? rec.folders : []).map(real).find((r) => inside(r, at));
+  if (readOnlyOf(rec).map(real).includes(root)) throw new Error('This folder is read-only for the app, so nothing is changed here. Make it "Read and change" first.');
+  return at;
+}
+/** Make a folder inside a folder the app may change. */
+export function makeFolder(id, dir, name) {
+  const rec = readRecords()[id]; if (!rec) throw new Error('That app is not installed.');
+  const at = writableDir(rec, dir), n = cleanName(name), to = path.join(at, n);
+  if (fs.existsSync(to)) throw new Error(`${n} is already there.`);
+  fs.mkdirSync(to);
+  return files(id, at);
+}
+/** Rename a file or folder inside a folder the app may change (not one of the app's own folders). */
+export function renameIn(id, file, name) {
+  const rec = readRecords()[id]; if (!rec) throw new Error('That app is not installed.');
+  const f = String(file ?? '');
+  if (/\0/.test(f) || !path.isAbsolute(f)) throw new Error('That is not a path.');
+  const at = writableDir(rec, path.dirname(f)), n = cleanName(name);
+  const from = path.join(at, path.basename(f)), to = path.join(at, n);
+  if ((Array.isArray(rec.folders) ? rec.folders : []).some((r) => real(r) === real(from))) throw new Error('This is one of the folders given to the app: change it under Folders.');
+  if (!fs.existsSync(from)) throw new Error('That is not there any more.');
+  if (fs.existsSync(to)) throw new Error(`${n} is already there.`);
+  fs.renameSync(from, to);
+  return files(id, at);
 }
 
 /** The screen of an installed app that is switched on: { id, name, dir (the real path of its web files), entry, opens, serverId, tools }, or a plain sentence saying why not. */

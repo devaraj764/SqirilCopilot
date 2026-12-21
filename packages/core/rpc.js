@@ -16,6 +16,7 @@ import * as connectors from "./lib/sites/connectors.js";
 import * as mcpServers from "./lib/sites/mcp-servers.js";
 import * as apps from "./lib/sites/apps.js";
 import * as appScreens from "./lib/sites/app-screens.js";
+import * as shortcuts from "./lib/sites/app-shortcuts.js";
 import * as catalog from "./lib/sites/catalog.js";
 import * as cloud from "./lib/sites/cloud.js";
 import * as timeline from "./lib/base/timeline.js";
@@ -483,11 +484,19 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "apps:list": () => apps.list(),
     "apps:registry": async () => { try { return { ok: true, ...(await apps.registryAll()) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:preview": async (src) => { try { return { ok: true, preview: await apps.preview(src && typeof src === "object" ? src : {}) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
-    "apps:install": async (src, folders) => { try { return { ok: true, ...(await apps.install(src && typeof src === "object" ? src : {}, { folders })) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
-    "apps:folders": async (id, folders) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:install": async (src, folders, readonly) => { try { return { ok: true, ...(await apps.install(src && typeof src === "object" ? src : {}, { folders, readonly })) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:folders": async (id, folders, readonly) => { try { return { ok: true, app: await apps.setFolders(String(id || ""), folders, readonly) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:access": (id, changes) => { try { return { ok: true, app: apps.setAccess(String(id || ""), changes) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     "apps:on": (id, on) => { try { return { ok: true, app: apps.setOn(String(id || ""), !!on) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
-    "apps:remove": (id) => apps.remove(String(id || "")),
+    "apps:remove": (id) => { try { shortcuts.remove(String(id || "")); } catch { /* no shortcut to take away */ } return apps.remove(String(id || "")); },
+    // A shortcut to an app's window (desktop and applications menu); see lib/sites/app-shortcuts.js.
+    "apps:shortcut-state": (id) => { try { return { ok: true, ...shortcuts.state(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:shortcut": (id) => { try { return { ok: true, ...shortcuts.create(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:shortcut-remove": (id) => { try { return { ok: true, ...shortcuts.remove(String(id || "")) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    // The file manager on an app's page: the folders the app was given and what is in them. Only inside those folders; see apps.files.
+    "apps:files": (id, dir) => { try { return { ok: true, ...apps.files(String(id || ""), dir) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:mkdir": (id, dir, name) => { try { return { ok: true, ...apps.makeFolder(String(id || ""), dir, name) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
+    "apps:rename": (id, file, name) => { try { return { ok: true, ...apps.renameIn(String(id || ""), file, name) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     // The screen of an app (an editor) shown in the window, and its tools called from that screen. See lib/sites/app-screens.js.
     // Opening a file of the Files page in an app is the person's own click on "Open in <app>", so an app that was installed before the Files page's folders were
     // offered by default is given the folder the file is in (My files, or the files the Copilot made), once, and the file opens. A chat's attachment is not added.

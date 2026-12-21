@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use sqiril_native::{is_app_window, resolve_token, valid_token, Backoff, OsVault};
+use sqiril_native::{app_id_arg, is_app_window, resolve_token, valid_token, Backoff, OsVault};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -93,6 +93,10 @@ fn start_core(app: &AppHandle) -> Result<(Events, CommandChild), String> {
         .map_err(|e| e.to_string())?
         .args([script.to_string_lossy().as_ref(), "--no-open", "--port", &PORT.to_string()])
         .env("SQIRIL_BACKGROUND", "1");
+    // Where this program is, so the core can make shortcuts to an app's window that start it (see packages/core/lib/sites/app-shortcuts.js).
+    if let Ok(exe) = std::env::current_exe() {
+        cmd = cmd.env("SQIRIL_DESKTOP_EXE", exe.to_string_lossy().to_string());
+    }
     if let Some(t) = app.state::<Core>().token.lock().unwrap().as_ref() {
         cmd = cmd.env("SQIRIL_TOKEN", t);
     }
@@ -284,16 +288,25 @@ fn open_app_window(app: &AppHandle, url: Url, features: tauri::webview::NewWindo
         return NewWindowResponse::Deny;
     }
     // One window per app and file: asking again for the same page brings the window forward instead of making a second.
-    let key: String = url.as_str().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)).to_string();
-    let label = format!("app-{key}");
+    let label = app_window_label(url.as_str());
     if let Some(w) = app.get_webview_window(&label) {
         let _ = w.show();
         let _ = w.set_focus();
         return NewWindowResponse::Deny;
     }
+    match app_window_builder(app, &label, WebviewUrl::External("about:blank".parse().unwrap())).window_features(features).build() {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(e) => {
+            eprintln!("could not open the app window: {e}");
+            NewWindowResponse::Deny
+        }
+    }
+}
+
+/// The window an app opens in: the app's page and the Copilot beside it, kept to the panel's own address.
+fn app_window_builder<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let first_party = move |u: &Url| u.as_str() == "about:blank" || (u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT));
-    match WebviewWindowBuilder::new(app, label, WebviewUrl::External("about:blank".parse().unwrap()))
-        .window_features(features)
+    WebviewWindowBuilder::new(app, label.to_string(), url)
         .title("Sqiril Copilot")
         .inner_size(1280.0, 860.0)
         .min_inner_size(700.0, 500.0)
@@ -301,13 +314,50 @@ fn open_app_window(app: &AppHandle, url: Url, features: tauri::webview::NewWindo
             let _ = w.set_title(&title);
         })
         .on_navigation(first_party)
-        .build()
-    {
-        Ok(window) => NewWindowResponse::Create { window },
-        Err(e) => {
-            eprintln!("could not open the app window: {e}");
-            NewWindowResponse::Deny
+}
+
+/// One window per app and file: the label comes from the address.
+fn app_window_label(url: &str) -> String {
+    let key: String = url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)).to_string();
+    format!("app-{key}")
+}
+
+/// A shortcut asked for an app (`--app <id>`): open that app's window straight away, starting nothing else on screen. The core may still be starting, so wait for it
+/// like show_panel does; an app that is not installed shows the page's own "that app is not installed" message.
+fn open_app_by_id(app: &AppHandle, id: &str) {
+    let label = app_window_label(&format!("http://127.0.0.1:{PORT}/app/{id}"));
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    note(app, "Sqiril Copilot: starting…");
+    let mut url = None;
+    for _ in 0..160 {
+        url = panel_url(app);
+        if url.is_some() {
+            break;
         }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    note(app, "Sqiril Copilot");
+    // panel_url is http://127.0.0.1:<port>/?code=<one-time code>: the same code opens the app's page.
+    let Some(code) = url.as_deref().and_then(|u| u.split("code=").nth(1)).filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_alphanumeric())) else {
+        show_panel(app); // the core did not answer: show_panel says why
+        return;
+    };
+    let target = format!("http://127.0.0.1:{PORT}/app/{id}?code={code}");
+    if let Err(e) = app_window_builder(app, &label, WebviewUrl::External(target.parse().unwrap())).build() {
+        eprintln!("could not open the app window: {e}");
+        show_panel(app);
+    }
+}
+
+/// What a start of the program asks for: an app's window (a shortcut), or the control panel.
+fn open_for(app: &AppHandle, args: &[String]) {
+    match app_id_arg(args) {
+        Some(id) => open_app_by_id(app, &id),
+        None => show_panel(app),
     }
 }
 
@@ -390,9 +440,9 @@ fn quick_prompt(app: &AppHandle) {
 fn main() {
     let app = tauri::Builder::default()
         // A second launch (a click on the icon, a deep link) shows the window of the one that runs.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let h = app.clone();
-            std::thread::spawn(move || show_panel(&h));
+            std::thread::spawn(move || open_for(&h, &args));
         }))
         .plugin(tauri_plugin_shell::init())
         .plugin(
@@ -441,8 +491,10 @@ fn main() {
                 eprintln!("The hotkey could not be set: {e}");
             }
             check_for_update(handle.clone(), false);
-            if !std::env::args().any(|a| a == "--hidden") {
-                std::thread::spawn(move || show_panel(&handle));
+            // A shortcut starts the program as `--app <id>`: that app's window opens, and the control panel stays in the tray. Start at login (`--hidden`) opens nothing.
+            let args: Vec<String> = std::env::args().collect();
+            if app_id_arg(&args).is_some() || !args.iter().any(|a| a == "--hidden") {
+                std::thread::spawn(move || open_for(&handle, &args));
             }
             Ok(())
         })
