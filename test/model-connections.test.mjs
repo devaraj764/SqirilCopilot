@@ -112,3 +112,58 @@ test('Ollama on this computer lists the models it has downloaded with their size
     assert.equal(typeof d.running, 'boolean'); assert.equal(d.url, 'http://localhost:11434/v1'); assert.ok(Array.isArray(d.models));
   } finally { ollama.srv.close(); lm.srv.close(); }
 });
+
+test('Ollama says what each model can do: how much it reads, whether it calls tools, and that an embedding model is not for chat', async () => {
+  const shows = [];
+  const srv = http.createServer((req, res) => {
+    let body = ''; req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [
+        { model: 'qwen3:8b', size: 5_200_000_000, details: { parameter_size: '8.2B', quantization_level: 'Q4_K_M', family: 'qwen3' } },
+        { model: 'gemma:2b', size: 1_700_000_000, details: { family: 'gemma' } },
+        { model: 'nomic-embed-text', size: 274_000_000, details: { family: 'nomic-bert' } },
+        { model: 'old-model', size: 1_000_000_000, details: { family: 'llama' } }] }));
+      if (req.url === '/api/show') {
+        const m = JSON.parse(body).model; shows.push(m);
+        if (m === 'qwen3:8b') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: { 'qwen3.context_length': 40960, 'general.architecture': 'qwen3' } }));
+        if (m === 'gemma:2b') return res.end(JSON.stringify({ capabilities: ['completion'], model_info: { 'gemma.context_length': 8192 } }));
+        if (m === 'nomic-embed-text') return res.end(JSON.stringify({ capabilities: ['embedding'], model_info: { 'nomic-bert.context_length': 2048 } }));
+        res.statusCode = 404; return res.end('{}'); // an older Ollama: says nothing about it
+      }
+      res.statusCode = 404; res.end('{}');
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}/v1`;
+  try {
+    const l = await ollamaModels(base);
+    const by = Object.fromEntries(l.map((m) => [m.id, m]));
+    assert.equal(by['qwen3:8b'].note, '5.2 GB · 8.2B · Q4_K_M · 40K context · tools'); assert.equal(by['qwen3:8b'].tools, true); assert.equal(by['qwen3:8b'].context, 40960);
+    assert.equal(by['gemma:2b'].tools, false); assert.match(by['gemma:2b'].note, /8K context · no tool calling$/);
+    assert.equal(by['nomic-embed-text'].chat, false); assert.equal(by['nomic-embed-text'].tools, null, 'no tool verdict for a model that is not for chat');
+    assert.deepEqual([by['old-model'].tools, by['old-model'].context, by['old-model'].chat], [null, 0, true], 'what Ollama does not say is left unknown, not guessed');
+    assert.equal(by['old-model'].note, '1.0 GB');
+    const asked = shows.length; await ollamaModels(base);
+    assert.equal(shows.length, asked + 1, 'what Ollama said is kept: only the one it did not answer is asked again');
+  } finally { srv.close(); }
+});
+
+test('a hosted server’s /models list gives its context size, tool support and price when it says so, and nothing when it does not', async () => {
+  const srv = await serve({ '/v1/models': { data: [
+    { id: 'anthropic/claude-x', context_length: 200000, supported_parameters: ['tools', 'tool_choice', 'temperature'], pricing: { prompt: '0.000003', completion: '0.000015' } },
+    { id: 'tiny/no-tools', context_length: 4096, supported_parameters: ['temperature'], pricing: { prompt: '0', completion: '0' } },
+    { id: 'groq/llama', context_window: 131072 },
+    { id: 'lmstudio/model', max_context_length: 32768, capabilities: ['tool_use'] },
+    { id: 'plain/model' }] } });
+  try {
+    reset();
+    await settings.save({ apiConnections: [{ id: 'h', name: 'Hosted', url: `${srv.base}/v1` }] });
+    const l = Object.fromEntries((await models.listConnection('h')).map((m) => [m.id, m]));
+    assert.equal(l['anthropic/claude-x'].note, '200K context · tools · $3 in · $15 out per M tokens'); assert.equal(l['anthropic/claude-x'].tools, true);
+    assert.equal(l['tiny/no-tools'].note, '4K context · no tool calling · free'); assert.equal(l['tiny/no-tools'].tools, false);
+    assert.equal(l['groq/llama'].note, '128K context'); assert.equal(l['groq/llama'].tools, null);
+    assert.equal(l['lmstudio/model'].note, '32K context · tools');
+    assert.deepEqual([l['plain/model'].note, l['plain/model'].tools, l['plain/model'].context], ['', null, 0]);
+  } finally { srv.srv.close(); }
+});

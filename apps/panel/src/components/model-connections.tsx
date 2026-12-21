@@ -110,11 +110,12 @@ export function OllamaCard({ s, onSaved, onUsed }: { s: PublicSettings; onSaved:
               className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 disabled:hover:bg-transparent", m.id === usingModel && "bg-primary/10")}>
               <span className="grid size-4 place-items-center">{m.id === usingModel && <Check className="size-3.5 text-primary" />}</span>
               <span className="min-w-0 flex-1 truncate text-sm">{m.name}</span>
-              <span className="shrink-0 text-muted-foreground">{m.chat === false ? `For search, not chat · ${m.note}` : m.note}</span>
+              <span className={cn("shrink-0", m.tools === false ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>{m.chat === false ? `For search, not chat · ${m.note}` : m.note}</span>
             </button>
           ))}
         </div>
       )}
+      {st.models.find((m) => m.id === usingModel)?.tools === false && <p className="text-xs text-amber-700 dark:text-amber-400">{usingModel} can't call tools, so it can't drive the browser. Pick another for the main choice; it still works for background work.</p>}
       {error && <span className="text-xs text-destructive">{error}</span>}
       <p className={hint}>Everything stays on this computer. Pick a model that supports tool calling; small ones often click the wrong thing, so try an 8B model or larger.</p>
     </CardContent></Card>

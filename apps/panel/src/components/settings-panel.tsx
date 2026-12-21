@@ -70,9 +70,10 @@ export function ModelApiCard({ s, mode, onSaved }: { s: PublicSettings; mode: "h
             {models.map((m) => (
               <button type="button" key={m.id} role="option" aria-selected={m.id === model} onClick={() => { setModel(m.id); setMsg(null) }}
                 className={cn("flex items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted", m.id === model && "bg-primary/10")}>
-                <span className="truncate">{m.id}</span><span className="shrink-0 text-muted-foreground">{m.note}</span>
+                <span className="truncate">{m.id}</span><span className={cn("shrink-0", m.tools === false ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>{m.note}</span>
               </button>))}
-          </div>)}</div>
+          </div>)}
+        {models.find((m) => m.id === model.trim())?.tools === false && <p className="text-xs text-amber-700 dark:text-amber-400">{model.trim()} can't call tools, so it can't drive the browser. Pick another for the main choice; it still works for background work.</p>}</div>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy || !url.trim() || !model.trim()} onClick={() => save(key ? { apiKey: key } : {})}>Save</Button>
         <Button size="sm" variant="outline" disabled={busy || !url.trim()} onClick={load}>Find models</Button>

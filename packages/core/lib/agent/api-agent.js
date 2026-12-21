@@ -114,21 +114,62 @@ export async function askApi(prompt, cfg) {
 const isLocal = (base) => { try { return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(base).hostname); } catch { return false; } };
 const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : '');
 
-/** The models Ollama has downloaded, with their size, from its own list (/api/tags). null when this is not Ollama or it did not answer. */
+const posNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
+const kTokens = (n) => (n >= 1048576 && n % 1048576 === 0 ? `${n / 1048576}M` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1024 && n % 1024 === 0 ? `${n / 1024}K` : n >= 1000 ? `${Math.round(n / 1000)}K` : `${n}`); // 8192 is 8K, 131072 is 128K, 200000 is 200K
+const money = (perToken) => { const n = Number(perToken) * 1e6; return Number.isFinite(n) && n >= 0 ? (n === 0 ? 'free' : `$${+n.toFixed(n < 1 ? 3 : 2)}`) : ''; };
+
+/** What a /models entry says about a model, only if it says so: how much it can read (context), whether it can call tools (null when unknown), and the price. */
+export function modelFacts(m) {
+  const context = posNum(m?.context_length ?? m?.context_window ?? m?.max_context_length ?? m?.max_model_len ?? m?.top_provider?.context_length);
+  const caps = [...(Array.isArray(m?.capabilities) ? m.capabilities : []), ...(Array.isArray(m?.supported_parameters) ? m.supported_parameters : [])].map((c) => String(c).toLowerCase());
+  const tools = caps.length ? caps.some((c) => /^tools?$|tool_use|tool_choice|function_calling/.test(c)) : null;
+  const inP = money(m?.pricing?.prompt), outP = money(m?.pricing?.completion);
+  const price = inP && outP ? (inP === 'free' && outP === 'free' ? 'free' : `${inP} in · ${outP} out per M tokens`) : '';
+  return { context, tools, price };
+}
+/** The facts as one short line for a list: "128K context · tools · $3 in · $15 out per M tokens". */
+const factsLine = (f) => [f.context ? `${kTokens(f.context)} context` : '', f.tools === true ? 'tools' : f.tools === false ? 'no tool calling' : '', f.price].filter(Boolean).join(' · ');
+
+const shown = new Map(); // what Ollama said about a model, kept while it is the same download: ollama address | model | size -> facts
+async function ollamaShow(origin, id, size, timeoutMs) {
+  const key = `${origin}|${id}|${size}`;
+  if (shown.has(key)) return shown.get(key);
+  let out = { context: 0, tools: null, chat: null };
+  try {
+    const res = await fetch(`${origin}/api/show`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: id }), signal: AbortSignal.timeout(timeoutMs) });
+    if (res.ok) {
+      const j = await res.json();
+      const caps = Array.isArray(j?.capabilities) ? j.capabilities.map((c) => String(c).toLowerCase()) : null; // older Ollama does not say
+      const ctxKey = Object.keys(j?.model_info || {}).find((k) => k.endsWith('.context_length'));
+      out = { context: posNum(ctxKey ? j.model_info[ctxKey] : 0), tools: caps ? caps.includes('tools') : null, chat: caps ? caps.includes('completion') : null };
+      shown.set(key, out);
+    }
+  } catch { /* not answered: the list shows the model without these facts */ }
+  return out;
+}
+
+/** The models Ollama has downloaded, with their size and what it says each can do (/api/tags, then /api/show). null when this is not Ollama or it did not answer. */
 export async function ollamaModels(base, { timeoutMs = 3000 } = {}) {
   if (!base || !isLocal(base)) return null;
   try {
-    const res = await fetch(`${new URL(base).origin}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
+    const origin = new URL(base).origin;
+    const res = await fetch(`${origin}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
     const j = await res.json();
     if (!Array.isArray(j?.models)) return null;
-    return j.models.map((m) => ({ id: String(m.model || m.name || ''), size: Number(m.size) || 0, params: String(m.details?.parameter_size || ''), quant: String(m.details?.quantization_level || ''), family: String(m.details?.family || '') }))
-      .filter((m) => /^[\w.:/@\[\]-]{1,120}$/.test(m.id)).slice(0, 400)
-      .map((m) => ({ id: m.id, name: m.id, note: [gb(m.size), m.params, m.quant].filter(Boolean).join(' · '), size: m.size, chat: !(/bert/i.test(m.family) || /embed/i.test(m.id)) })); // an embedding model turns text into numbers for search; it cannot answer
+    const list = j.models.map((m) => ({ id: String(m.model || m.name || ''), size: Number(m.size) || 0, params: String(m.details?.parameter_size || ''), quant: String(m.details?.quantization_level || ''), family: String(m.details?.family || '') }))
+      .filter((m) => /^[\w.:/@\[\]-]{1,120}$/.test(m.id)).slice(0, 400);
+    const facts = await Promise.all(list.map((m, i) => (i < 40 ? ollamaShow(origin, m.id, m.size, timeoutMs) : { context: 0, tools: null, chat: null }))); // asked together, for the first 40
+    return list.map((m, i) => {
+      const f = facts[i];
+      const chat = f.chat ?? !(/bert/i.test(m.family) || /embed/i.test(m.id)); // what Ollama says; else a guess from the family and name: an embedding model cannot answer
+      const note = [gb(m.size), m.params, m.quant, f.context ? `${kTokens(f.context)} context` : '', chat && f.tools === true ? 'tools' : chat && f.tools === false ? 'no tool calling' : ''].filter(Boolean).join(' · ');
+      return { id: m.id, name: m.id, note, size: m.size, chat, context: f.context, tools: chat ? f.tools : null };
+    });
   } catch { return null; }
 }
 
-/** The models a Model API connection offers. Ollama on this computer answers with the models it has downloaded and their sizes; any other server with its /models list. */
+/** The models a Model API connection offers. Ollama on this computer answers with the models it has downloaded; any other server with its /models list, and the facts that list gives. */
 export async function listApiModels(cfg) {
   const base = cleanApiUrl(cfg.apiUrl); if (!base) return [];
   const own = await ollamaModels(base); if (own) return own;
@@ -136,6 +177,7 @@ export async function listApiModels(cfg) {
     const res = await fetch(`${base}/models`, { headers: apiHeaders(cfg.apiKey), signal: AbortSignal.timeout(10000) });
     if (!res.ok) return [];
     const j = await res.json();
-    return (j.data || j.models || []).map((m) => String(m.id || m.name || m.model || '')).filter((s) => /^[\w.:/@\[\]-]{1,120}$/.test(s)).slice(0, 400).map((s) => ({ id: s, name: s, note: '' }));
+    return (j.data || j.models || []).map((m) => ({ id: String(m?.id || m?.name || m?.model || ''), facts: modelFacts(m) })).filter((m) => /^[\w.:/@\[\]-]{1,120}$/.test(m.id)).slice(0, 400)
+      .map((m) => ({ id: m.id, name: m.id, note: factsLine(m.facts), context: m.facts.context, tools: m.facts.tools }));
   } catch { return []; }
 }

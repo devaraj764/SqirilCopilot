@@ -11,7 +11,7 @@ export type Provider = 'claude-code' | 'codex' | 'antigravity' | 'opencode' | 'g
 export type RoleId = 'research' | 'work' | 'teach' | 'background'
 export interface RoleChoice { provider: Provider; model: string; connection: string }
 export interface ApiConnection { id: string; name: string; url: string; model: string; keySet: boolean }
-export interface ModelInfo { id: string; name: string; note: string; size?: number; chat?: boolean }
+export interface ModelInfo { id: string; name: string; note: string; size?: number; chat?: boolean; context?: number; tools?: boolean | null }
 export interface OllamaStatus { running: boolean; url: string; models: ModelInfo[] }
 export interface PublicSettings {
   provider: Provider
