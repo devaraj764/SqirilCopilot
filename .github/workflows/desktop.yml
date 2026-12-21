@@ -104,6 +104,9 @@ jobs:
     needs: [build, apps]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write # to prove to the Sqiril site which repo and tag this is (no secret is stored)
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -111,3 +114,11 @@ jobs:
           id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name==\"$GITHUB_REF_NAME\") | .id" | head -1)"
           test -n "$id"
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=true > /dev/null
+      # Then list it on the Sqiril site's Updates page: its version and date, and its notes when docs/releases/<version>.json exists. The release is
+      # already public, so a site that is down only makes this step fail (a warning), never the release.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: List the release on the Updates page
+        continue-on-error: true
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME"

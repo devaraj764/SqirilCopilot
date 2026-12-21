@@ -6,6 +6,7 @@ Releases are published on GitHub by one workflow, `.github/workflows/desktop.yml
 
 1. Set the same version in three places and commit: `package.json`, `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/src-tauri/Cargo.toml` (for example `0.1.0-beta.5`).
 2. If anything in `apps/extension/` changed, raise `apps/extension/manifest.json` `version` too (see Versions below).
+2b. Add `docs/releases/<version>.json` with the release's notes (see `docs/releases/README.md`), in the same commit as the version bump. When the release is public, the workflow lists it on the site's Updates page with them.
 3. Push a tag that matches, with a leading `v`:
    ```sh
    git tag v0.1.0-beta.4
