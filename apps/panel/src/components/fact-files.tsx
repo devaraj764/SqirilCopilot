@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ago } from "@/components/knowledge/shared"
 import type { FactsStatus } from "@/env"
 
-/** Facts the Copilot read from your files (calendars, contacts, chats), each kept with the line it came from. Forgetting a file removes its facts. */
+/** Facts the Copilot read from your files, each kept with the line or sentence it came from: calendars, contacts and chats by a small program here, documents and notes by your background model. Forgetting a file removes its facts. */
 export function FactFiles() {
   const [st, setSt] = useState<FactsStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -29,14 +29,14 @@ export function FactFiles() {
       <div className="flex items-start gap-3">
         <div className="grid flex-1 gap-0.5">
           <span className="text-sm font-medium">Facts from your files</span>
-          <span className="text-xs text-muted-foreground">Ask the Copilot to learn from a calendar, contacts or chat file. It reads the file on this computer with no AI call, and keeps each fact with the line and quote it came from.</span>
+          <span className="text-xs text-muted-foreground">Ask the Copilot to learn from a file, and it keeps each fact with the line or sentence it came from. Documents and notes are read by your background model, and it asks you first because their text goes to that model. Calendars, contacts and chats are read on this computer with no AI call, by a small program you can install here.</span>
         </div>
         {!st.reader.installed && (st.reader.available
-          ? <Button size="sm" onClick={install} disabled={busy}>{busy && <Loader2 className="animate-spin" />}Install the reader</Button>
+          ? <Button size="sm" variant="outline" onClick={install} disabled={busy}>{busy && <Loader2 className="animate-spin" />}Install the calendar and contacts reader</Button>
           : <span className="text-xs text-muted-foreground">Not available on this computer</span>)}
       </div>
       {msg && <div className="rounded-lg bg-muted px-3 py-2 text-xs text-destructive">{msg}</div>}
-      {st.reader.installed && st.sources.length === 0 && <span className="text-xs text-muted-foreground">Nothing read yet. Ask the Copilot, for example, “learn from my contacts file”.</span>}
+      {st.sources.length === 0 && <span className="text-xs text-muted-foreground">Nothing read yet. Ask the Copilot, for example, “learn from my meeting notes file”.</span>}
       {st.sources.map((s) => (
         <div key={s.id} className="flex items-center gap-3 rounded-lg border px-3 py-2">
           <FileText className="size-4 shrink-0 text-muted-foreground" />

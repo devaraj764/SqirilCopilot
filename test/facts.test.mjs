@@ -134,7 +134,7 @@ test('the reader program is started with the file as an argument, and its output
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('the Copilot is offered read_file_facts only when the reader program is there, and the tool says what it added', { skip: process.platform === 'win32' }, async () => {
+test('read_file_facts: a structured file needs the reader program and says plainly when it is missing; with it, the tool says what it added', { skip: process.platform === 'win32' }, async () => {
   reset();
   const { toolList } = await import('../packages/core/lib/agent/mcp-server.js');
   const { runFileTool } = await import('../packages/core/lib/agent/file-tools.js');
@@ -142,12 +142,13 @@ test('the Copilot is offered read_file_facts only when the reader program is the
   const had = process.env.SQIRIL_ONTOLOGY_BIN;
   try {
     delete process.env.SQIRIL_ONTOLOGY_BIN;
-    assert.ok(!toolList(false).some((t) => t.name === 'read_file_facts'), 'no reader, no tool: the model is not shown what it cannot use');
+    assert.ok(toolList(false).some((t) => t.name === 'read_file_facts'), 'offered always now: documents need no program');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-facts-tool-'));
     const bin = path.join(dir, 'fake-reader');
     fs.writeFileSync(bin, `#!/usr/bin/env node\nconst a = process.argv.slice(2);\nrequire('node:fs').copyFileSync(${JSON.stringify(path.join(FIX, 'review.ics.json'))}, a[a.indexOf('-o') + 1]);\n`, { mode: 0o755 });
+    const file0 = path.join(dir, 'review.ics'); fs.writeFileSync(file0, 'x');
+    assert.match(await runFileTool('read_file_facts', { path: file0 }, {}), /reader program .* is not installed/, 'no reader: it says so and where to install it');
     process.env.SQIRIL_ONTOLOGY_BIN = bin;
-    assert.ok(toolList(false).some((t) => t.name === 'read_file_facts'));
     assert.ok(!toolList(false, { deny: AGENTS.research.deny }).some((t) => t.name === 'read_file_facts'), 'a read-only agent cannot write memory from a file');
     const file = path.join(dir, 'review.ics'); fs.writeFileSync(file, 'x');
     const said = await runFileTool('read_file_facts', { path: file }, {});

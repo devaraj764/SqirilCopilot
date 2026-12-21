@@ -6,6 +6,9 @@ import * as doctools from '../brain/doctools.js';
 import * as inspect from '../brain/inspect.js';
 import * as converter from '../brain/convert.js';
 import * as facts from '../brain/facts.js';
+import * as prose from '../brain/prose-facts.js';
+import * as settings from '../base/settings.js';
+import { choose } from './route.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -16,7 +19,7 @@ export const FILE_TOOLS = [
   { name: 'document_tools', description: "Get the tools for real edits of PDF, Word, Excel and PowerPoint files: a private Python with python-docx, openpyxl, python-pptx and PyMuPDF, kept in Sqiril's own folder. Call it when edit_file and write_file are not enough: editing text inside a PDF itself, changes that need formatting, tables, formulas, charts or new slides. If the tools are not set up it ASKS THE USER first (and says plainly what it will download) and sets them up only if they agree; if Python is missing or too old it tells you what the user must install. It returns the Python program to run scripts with (use run_command with it, and write every result into the folder named in <made_files_folder>), and you finish with show_file.", input_schema: { type: 'object', properties: {} } },
   { name: 'convert_file', description: "Turn a Word (.docx), web page (.html), Markdown or text file into another format: docx (Word, editable), pdf, md (Markdown), txt (plain text) or html (web page); with LibreOffice installed, Excel, PowerPoint, OpenDocument and older Office files too (to pdf or html). It keeps the look: a web page or Markdown becomes a PDF drawn by Chrome exactly as it looks (CSS, colours, fonts, layout), and Office files are converted by LibreOffice with their formatting; it says when only the text could be kept. Always use it for these conversions, never run_command. Saved as a NEW file in Sqiril's folder and shown as a card; the original is never changed. Use it when the user asks to convert, export or download a file as another type. A PDF cannot be converted: read its text and write_file a .docx or .md instead. Give the full path.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file to convert (an attached file, a My files file, or a file you made).' }, to: { type: 'string', enum: ['docx', 'pdf', 'md', 'txt', 'html'], description: 'The format to make.' } }, required: ['path', 'to'] } },
   { name: 'check_file', description: "Read a Word, Excel or PowerPoint file back the way the viewer shows it: each paragraph with its heading level, alignment (left/center/right) and bold, the first rows of each sheet with the formula count, or each slide's title and text. Use it after any change to confirm the change is really in the saved file (a centered name says 'aligned center'). edit_file and show_file already attach a short check; call this when you need more, or to look before you change something.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file' } }, required: ['path'] } },
-  { name: 'read_file_facts', when: () => !!facts.readerPath(), description: "Learn who and what a file is about and keep it in the user's memory: the people, organizations, places and events in a calendar (.ics), contacts (.vcf), a chat export, a spreadsheet or a similar structured file, and how they relate, each fact with the line it came from. It runs a small program on this computer with no AI call, and it never changes the file. Use it when the user asks you to remember, learn from or add a file such as their contacts or calendar to their memory. It is not for reading a document aloud (use check_file) and not for code. The file is one the user added: an attachment or in My files.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'The file: its name or full path, as in list_my_files or an attachment' } }, required: ['path'] } },
+  { name: 'read_file_facts', description: "Learn who and what a file is about and keep it in the user's memory: the people, organizations, places, projects and events in it, and how they relate, each fact with the sentence or line it came from. Structured files (a calendar .ics, contacts .vcf, a chat export, a spreadsheet) are read by a small program on this computer with no AI call. Documents and notes (.docx, .pdf, .pptx, .md, .txt, .html) are read by the model the user chose for background work, so the text goes to that model: the user is asked first, once per file. It never changes the file. Use it when the user asks you to remember, learn from or add a file to their memory. It is not for reading a document aloud (use check_file) and not for code. The file is one the user added: an attachment or in My files.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'The file: its name or full path, as in list_my_files or an attachment' } }, required: ['path'] } },
   { name: 'show_file', description: "Show a file your script wrote as a card in the chat, so the user can open it. The file must be inside the folder named in <made_files_folder>. Call it after every script that makes or changes a document, then tell the user it is a new copy.", input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of the file in that folder' }, replaces: { type: 'string', description: 'Only after edit_mode said so: the full path of the original this result replaces' } }, required: ['path'] } },
 ];
 
@@ -78,9 +81,19 @@ export async function runFileTool(name, i, { confirm, emit }) {
   case 'read_file_facts': {
     const src = myfiles.findPath(i.path);
     if (src.error) throw new Error(src.error);
-    const r = await facts.readFile(src.path);
+    let r;
+    if (prose.isProse(src.name)) {
+      const cfg = settings.load(), route = choose(cfg, 'background');
+      const via = route.provider === 'api' ? `${cfg.apiConnections.find((c) => c.url === route.api?.apiUrl)?.name || 'your Model API'} (${route.model || 'its default model'})` : `${route.provider}${route.model ? ` (${route.model})` : ''}`;
+      const ok = await confirm(`To learn from "${src.name}" I will send its text (the first ${prose.MAX_CHARS.toLocaleString('en')} characters at most) to your background model: ${via}. Nothing else is sent, and the facts it finds are kept on this computer, each with the sentence it came from. Do you want that?`);
+      if (!ok) return 'denied: the user did not want this file read by a model. Do not ask again for this file; say what you could do without it (read it with check_file and answer from it).';
+      r = await prose.readProse(src.path);
+    } else {
+      if (!facts.readerPath()) return 'The reader program that learns from calendars, contacts, chats and spreadsheets is not installed. Tell the user they can install it on the Memory page, under "Facts from your files".';
+      r = await facts.readFile(src.path);
+    }
     if (r.unchanged) return `"${src.name}" was read before and has not changed, so its facts are already in the user's memory.`;
-    return `Read "${src.name}": ${r.entities} people, places or things and ${r.relations} facts are now in the user's memory, each with the line it came from (${r.skipped} items were left out: chat messages, code, or anything the file does not show). The user can see and remove them on the Brain page. Tell them plainly what was added.`;
+    return `Read "${src.name}": ${r.entities} people, places or things and ${r.relations} facts are now in the user's memory, each with where it came from (${r.skipped} items were left out: chat messages, code, or anything the file does not show).${r.truncated ? ' Only the first part of the file was read.' : ''}${r.held ? ` ${r.held} facts the model proposed were dropped because their sentence is not in the file.` : ''} The user can see and remove them on the Brain page. Tell them plainly what was added.`;
   }
   case 'show_file': {
     if (i.replaces) {
