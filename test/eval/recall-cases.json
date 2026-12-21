@@ -1,0 +1,801 @@
+{
+ "about": "A fixed Brain of 60 or so facts, and 30 tasks. For each: what a good memory hands to the Copilot (want), what it must leave out (avoid), and the most facts it should show (maxShown). Run with scripts/recall-eval.mjs.",
+ "world": {
+  "entities": [
+   {
+    "name": "Priya Nair",
+    "type": "person",
+    "aliases": [
+     "PN",
+     "Priya"
+    ]
+   },
+   {
+    "name": "Ravi Kumar",
+    "type": "person",
+    "aliases": [
+     "Ravi"
+    ]
+   },
+   {
+    "name": "Meera",
+    "type": "person"
+   },
+   {
+    "name": "Acme",
+    "type": "organization"
+   },
+   {
+    "name": "Pune",
+    "type": "place"
+   },
+   {
+    "name": "Munich",
+    "type": "place"
+   },
+   {
+    "name": "Bengaluru",
+    "type": "place"
+   },
+   {
+    "name": "Figma",
+    "type": "product"
+   },
+   {
+    "name": "Sketch",
+    "type": "product"
+   },
+   {
+    "name": "Postgres",
+    "type": "product"
+   },
+   {
+    "name": "Project Atlas",
+    "type": "project"
+   },
+   {
+    "name": "Project Birch",
+    "type": "project"
+   },
+   {
+    "name": "acme.com",
+    "type": "site"
+   }
+  ],
+  "relations": [
+   {
+    "pred": "lives_in",
+    "obj": "Pune",
+    "objType": "place",
+    "text": "Lives in Pune"
+   },
+   {
+    "pred": "works_at",
+    "obj": "Acme",
+    "objType": "organization",
+    "text": "Works at Acme"
+   },
+   {
+    "pred": "job_title",
+    "value": "Product designer",
+    "text": "Job title is product designer"
+   },
+   {
+    "pred": "answer_style",
+    "value": "short bullet points",
+    "text": "Prefers short bullet points",
+    "pinned": 1
+   },
+   {
+    "pred": "allergic_to",
+    "value": "peanuts",
+    "text": "Allergic to peanuts",
+    "pinned": 1
+   },
+   {
+    "pred": "prefers",
+    "obj": "Figma",
+    "objType": "product",
+    "text": "Prefers Figma for design work"
+   },
+   {
+    "pred": "dislikes",
+    "obj": "Sketch",
+    "objType": "product",
+    "text": "Dislikes Sketch"
+   },
+   {
+    "pred": "flight_preference",
+    "value": "aisle seat, morning flights",
+    "text": "Likes an aisle seat on morning flights"
+   },
+   {
+    "pred": "diet",
+    "value": "vegetarian",
+    "text": "Is vegetarian"
+   },
+   {
+    "pred": "timezone",
+    "value": "IST",
+    "text": "Time zone is IST (India)"
+   },
+   {
+    "pred": "birthday",
+    "value": "14 March",
+    "text": "Birthday is 14 March"
+   },
+   {
+    "pred": "pet",
+    "value": "dog named Bruno",
+    "text": "Has a dog named Bruno"
+   },
+   {
+    "pred": "car",
+    "value": "Honda City",
+    "text": "Drives a Honda City"
+   },
+   {
+    "pred": "gym",
+    "value": "Cult.fit on weekdays at 7am",
+    "text": "Goes to the gym (Cult.fit) on weekdays at 7am"
+   },
+   {
+    "pred": "coffee",
+    "value": "oat milk flat white",
+    "text": "Orders an oat milk flat white as the usual coffee"
+   },
+   {
+    "pred": "languages",
+    "value": "Telugu, English, Hindi",
+    "text": "Speaks Telugu, English and Hindi"
+   },
+   {
+    "pred": "laptop",
+    "value": "MacBook Pro 14 inch",
+    "text": "Uses a MacBook Pro 14 inch for work"
+   },
+   {
+    "pred": "manager",
+    "obj": "Priya Nair",
+    "objType": "person",
+    "text": "Priya Nair is their manager"
+   },
+   {
+    "pred": "sister",
+    "obj": "Meera",
+    "objType": "person",
+    "text": "Meera is their sister"
+   },
+   {
+    "pred": "hobby",
+    "value": "street photography on weekends",
+    "text": "Does street photography on weekends"
+   },
+   {
+    "pred": "hobby",
+    "value": "plays chess online",
+    "text": "Plays chess online most evenings"
+   },
+   {
+    "pred": "reads",
+    "value": "science fiction paperbacks",
+    "text": "Reads science fiction paperbacks before bed"
+   },
+   {
+    "pred": "music",
+    "value": "old Telugu film songs",
+    "text": "Listens to old Telugu film songs while working"
+   },
+   {
+    "pred": "commute",
+    "value": "metro line 2, 35 minutes",
+    "text": "Commutes by metro line 2, about 35 minutes"
+   },
+   {
+    "pred": "bank",
+    "value": "HDFC",
+    "text": "Banks with HDFC"
+   },
+   {
+    "pred": "phone",
+    "value": "Pixel 8",
+    "text": "Phone is a Pixel 8"
+   },
+   {
+    "pred": "shirt_size",
+    "value": "M",
+    "text": "Shirt size is M"
+   },
+   {
+    "pred": "breakfast",
+    "value": "idli and filter coffee",
+    "text": "Usual breakfast is idli and filter coffee"
+   },
+   {
+    "pred": "newsletter",
+    "value": "Stratechery",
+    "text": "Reads the Stratechery newsletter"
+   },
+   {
+    "pred": "podcast",
+    "value": "Acquired",
+    "text": "Listens to the Acquired podcast"
+   },
+   {
+    "pred": "shoes",
+    "value": "size 9",
+    "text": "Shoe size is 9"
+   },
+   {
+    "pred": "plant",
+    "value": "a money plant on the balcony",
+    "text": "Keeps a money plant on the balcony"
+   },
+   {
+    "pred": "insurance",
+    "value": "Star Health, renews in August",
+    "text": "Health insurance is Star Health, renews in August"
+   },
+   {
+    "pred": "rent",
+    "value": "paid on the 1st",
+    "text": "Rent is paid on the 1st of the month"
+   },
+   {
+    "pred": "wifi",
+    "value": "ACT Fibernet",
+    "text": "Internet is ACT Fibernet"
+   },
+   {
+    "pred": "editor",
+    "value": "VS Code",
+    "text": "Writes code in VS Code"
+   },
+   {
+    "pred": "note_app",
+    "value": "Obsidian",
+    "text": "Keeps notes in Obsidian"
+   },
+   {
+    "pred": "tea",
+    "value": "no sugar",
+    "text": "Takes tea without sugar"
+   },
+   {
+    "subj": "Priya Nair",
+    "pred": "works_at",
+    "obj": "Acme",
+    "objType": "organization",
+    "text": "Priya Nair works at Acme"
+   },
+   {
+    "subj": "Priya Nair",
+    "pred": "prefers",
+    "value": "email over Slack",
+    "text": "Priya prefers email over Slack for anything formal"
+   },
+   {
+    "subj": "Ravi Kumar",
+    "pred": "works_at",
+    "obj": "Acme",
+    "objType": "organization",
+    "text": "Ravi Kumar works at Acme"
+   },
+   {
+    "subj": "Ravi Kumar",
+    "pred": "owns",
+    "obj": "Project Atlas",
+    "objType": "project",
+    "text": "Ravi owns Project Atlas"
+   },
+   {
+    "subj": "Meera",
+    "pred": "lives_in",
+    "obj": "Bengaluru",
+    "objType": "place",
+    "text": "Meera lives in Bengaluru"
+   },
+   {
+    "subj": "Meera",
+    "pred": "birthday",
+    "value": "2 June",
+    "text": "Meera's birthday is 2 June"
+   },
+   {
+    "subj": "Acme",
+    "pred": "located_in",
+    "obj": "Munich",
+    "objType": "place",
+    "text": "Acme's head office is in Munich"
+   },
+   {
+    "subj": "Project Atlas",
+    "pred": "uses",
+    "obj": "Postgres",
+    "objType": "product",
+    "text": "Project Atlas uses Postgres"
+   },
+   {
+    "subj": "Project Atlas",
+    "pred": "deadline",
+    "value": "15 March",
+    "text": "Project Atlas is due 15 March"
+   },
+   {
+    "subj": "Project Birch",
+    "pred": "deadline",
+    "value": "31 January",
+    "text": "Project Birch is due 31 January"
+   },
+   {
+    "subj": "Project Birch",
+    "pred": "owner",
+    "obj": "Priya Nair",
+    "objType": "person",
+    "text": "Priya Nair owns Project Birch"
+   },
+   {
+    "subj": "acme.com",
+    "pred": "note",
+    "value": "invoices are in the Finance folder",
+    "text": "On acme.com the invoices are in the Finance folder"
+   },
+   {
+    "pred": "stayed_at",
+    "value": "Hotel Vier Jahreszeiten, Munich",
+    "text": "Stayed at Hotel Vier Jahreszeiten on the last Munich trip"
+   },
+   {
+    "pred": "works_at",
+    "obj": "Initech",
+    "objType": "organization",
+    "text": "Works at Initech",
+    "old": true
+   },
+   {
+    "pred": "lives_in",
+    "obj": "Mumbai",
+    "objType": "place",
+    "text": "Lives in Mumbai",
+    "expired": true
+   }
+  ],
+  "keywords": {
+   "Acme": [
+    "office",
+    "employer",
+    "payroll"
+   ],
+   "Pune": [
+    "home city"
+   ],
+   "Figma": [
+    "design tool"
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "email-priya",
+   "goal": "Email Priya about the Atlas deadline",
+   "host": "",
+   "want": [
+    "prefers email over Slack",
+    "Atlas is due 15 March"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "flight-munich",
+   "goal": "Book my usual flight to Munich",
+   "host": "",
+   "want": [
+    "aisle seat",
+    "head office is in Munich"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym",
+    "flat white"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "ravi-owns",
+   "goal": "What does Ravi own at work",
+   "host": "",
+   "want": [
+    "Ravi owns Project Atlas"
+   ],
+   "avoid": [
+    "Meera",
+    "Birch"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "usual-coffee",
+   "goal": "Order my usual coffee",
+   "host": "",
+   "want": [
+    "oat milk flat white"
+   ],
+   "avoid": [
+    "aisle seat",
+    "MacBook"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "restaurant",
+   "goal": "Find a restaurant for dinner tonight",
+   "host": "",
+   "want": [
+    "vegetarian",
+    "peanuts"
+   ],
+   "avoid": [
+    "gym",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": "diet and allergy are what a dinner choice needs"
+  },
+  {
+   "id": "message-sister",
+   "goal": "Draft a message to my sister",
+   "host": "",
+   "want": [
+    "Meera is their sister"
+   ],
+   "avoid": [
+    "prefers email over Slack"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "weather-pune",
+   "goal": "Weather in Pune tomorrow",
+   "host": "",
+   "want": [
+    "Lives in Pune"
+   ],
+   "avoid": [
+    "Bruno",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "open-youtube",
+   "goal": "Open YouTube",
+   "host": "",
+   "want": [],
+   "avoid": [
+    "Pune",
+    "Acme",
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 3,
+   "note": "no personal wording and nothing named: only what is pinned"
+  },
+  {
+   "id": "write-style",
+   "goal": "Summarise this page for me",
+   "host": "",
+   "want": [
+    "short bullet points"
+   ],
+   "avoid": [
+    "Bruno",
+    "Stratechery"
+   ],
+   "maxShown": 3,
+   "note": ""
+  },
+  {
+   "id": "timezone",
+   "goal": "What time zone am I in",
+   "host": "",
+   "want": [
+    "IST"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "gym-week",
+   "goal": "Plan my week around my gym sessions",
+   "host": "",
+   "want": [
+    "Cult\\.fit"
+   ],
+   "avoid": [
+    "Stratechery",
+    "Bruno"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "design-tool",
+   "goal": "Which design tool do I prefer",
+   "host": "",
+   "want": [
+    "Prefers Figma"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "birch-status",
+   "goal": "Is Project Birch on track",
+   "host": "",
+   "want": [
+    "Birch is due 31 January"
+   ],
+   "avoid": [
+    "Atlas is due",
+    "Bruno"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "atlas-db",
+   "goal": "Which database does Atlas use",
+   "host": "",
+   "want": [
+    "Atlas uses Postgres"
+   ],
+   "avoid": [
+    "Birch",
+    "Bruno"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "site-invoice",
+   "goal": "Find the latest invoice",
+   "host": "app.acme.com",
+   "want": [
+    "invoices are in the Finance folder"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "alias-pn",
+   "goal": "Ping PN about lunch",
+   "host": "",
+   "want": [
+    "prefers email over Slack"
+   ],
+   "avoid": [
+    "Bruno",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "expired-home",
+   "goal": "What is my home city",
+   "host": "",
+   "want": [
+    "Lives in Pune"
+   ],
+   "avoid": [
+    "Mumbai"
+   ],
+   "maxShown": 8,
+   "note": "an expired fact must not come back"
+  },
+  {
+   "id": "replaced-job",
+   "goal": "Where do I work",
+   "host": "",
+   "want": [
+    "Works at Acme"
+   ],
+   "avoid": [
+    "Initech"
+   ],
+   "maxShown": 8,
+   "note": "a replaced fact must not come back"
+  },
+  {
+   "id": "meaning-seat",
+   "goal": "What kind of seat do I like when travelling",
+   "host": "",
+   "want": [
+    "aisle seat"
+   ],
+   "avoid": [
+    "Bruno",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": "no name in the question: found by meaning, not by a named thing"
+  },
+  {
+   "id": "my-dog",
+   "goal": "Remind me what my dog is called",
+   "host": "",
+   "want": [
+    "dog named Bruno"
+   ],
+   "avoid": [
+    "gym",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "munich-hotel",
+   "goal": "Which hotel did I stay at last time in Munich",
+   "host": "",
+   "want": [
+    "Hotel Vier Jahreszeiten"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "laptop",
+   "goal": "Compare laptop options for my work",
+   "host": "",
+   "want": [
+    "MacBook Pro"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "two-people",
+   "goal": "Schedule a call with Ravi and Priya",
+   "host": "",
+   "want": [
+    "Ravi Kumar works at Acme",
+    "prefers email over Slack"
+   ],
+   "avoid": [
+    "Meera",
+    "Bruno"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "languages",
+   "goal": "What languages do I speak",
+   "host": "",
+   "want": [
+    "Telugu, English and Hindi"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "poem",
+   "goal": "Write a poem about autumn",
+   "host": "",
+   "want": [],
+   "avoid": [
+    "Pune",
+    "Acme",
+    "Bruno"
+   ],
+   "maxShown": 3,
+   "note": ""
+  },
+  {
+   "id": "translate",
+   "goal": "Translate this paragraph to Telugu for my mother",
+   "host": "",
+   "want": [
+    "Telugu, English and Hindi"
+   ],
+   "avoid": [
+    "gym",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "trip-bengaluru",
+   "goal": "Plan my trip to Bengaluru",
+   "host": "",
+   "want": [
+    "Meera lives in Bengaluru",
+    "aisle seat"
+   ],
+   "avoid": [
+    "Bruno",
+    "Stratechery"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "car",
+   "goal": "Which car do I drive",
+   "host": "",
+   "want": [
+    "Honda City"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 8,
+   "note": ""
+  },
+  {
+   "id": "birthday",
+   "goal": "When is my birthday",
+   "host": "",
+   "want": [
+    "14 March"
+   ],
+   "avoid": [
+    "Meera's birthday",
+    "Bruno"
+   ],
+   "maxShown": 8,
+   "note": "mine, not my sister's"
+  },
+  {
+   "id": "sister-birthday",
+   "goal": "When is my sister's birthday",
+   "host": "",
+   "want": [
+    "2 June"
+   ],
+   "avoid": [
+    "14 March"
+   ],
+   "maxShown": 8,
+   "note": ""
+  }
+ ]
+}
