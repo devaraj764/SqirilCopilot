@@ -7,6 +7,7 @@
 // Sources are only the user's messages and Sqiril's own step log. Page text is never used to write a fact or a tip.
 import path from 'node:path';
 import { askJson } from '../agent/llm.js';
+import { askOpts } from '../agent/route.js';
 import { getDb } from '../base/db.js';
 import * as kb from './knowledge.js';
 import * as mem from './memory.js';
@@ -79,7 +80,7 @@ export async function learnMemory({ history, goal, ok, page, settings }) {
   const wantsEpisode = ok && !page.sawPrivate && page.trace.length >= 2;
   if (latest.length < 8 || TRIVIAL.test(latest)) return { facts: [], episode: null };
   const task = wantsEpisode ? { goal: latest.slice(0, 300), ok, steps: page.trace.slice(-30).map((t) => `[${t.host}] ${t.step}`).join('\n') } : null;
-  const out = await askJson(MEMORY_PROMPT(graphText(), turns.join('\n'), task), { provider: settings.provider });
+  const out = await askJson(MEMORY_PROMPT(graphText(), turns.join('\n'), task), askOpts(settings, 'background'));
   return applyMemory(out, { latest, wantsEpisode });
 }
 
@@ -137,7 +138,7 @@ Task: ${goal.slice(0, 300)}
 Steps:
 ${steps}
 
-Reply with ONLY JSON: {"tips":[{"site":"hostname","text":"..."}]}`, { provider: settings.provider });
+Reply with ONLY JSON: {"tips":[{"site":"hostname","text":"..."}]}`, askOpts(settings, 'background'));
   const done = new Set();
   for (const t of (Array.isArray(out.tips) ? out.tips : []).slice(0, 3)) {
     const text = clean(t?.text, 160), site = clean(t?.site, 100).toLowerCase();
@@ -204,7 +205,7 @@ Task: ${String(goal || '').slice(0, 300)}
 ${defang(steps)}
 </task_steps>
 
-Reply with ONLY JSON: {"operation": null} or {"operation": {"name": "", "use_when": "", "inputs": [{"name": "", "note": ""}], "start": "", "steps": [""], "done_when": "", "ask_first": "", "if_wrong": [""]}}`, { provider: settings.provider });
+Reply with ONLY JSON: {"operation": null} or {"operation": {"name": "", "use_when": "", "inputs": [{"name": "", "note": ""}], "start": "", "steps": [""], "done_when": "", "ask_first": "", "if_wrong": [""]}}`, askOpts(settings, 'background'));
   const op = out?.operation;
   if (!op || typeof op !== 'object' || SECRET.test(JSON.stringify(op))) return null;
   // The same run, written as a map, when everything it did can be repeated by code (page-tools.js says so) and every typed value has an input. Otherwise the suggestion stands without one.
@@ -229,7 +230,7 @@ Reply with ONLY JSON: {"summary":"1-2 plain sentences on what the page is about"
 
 Title: ${e.title}
 Text:
-${e.content.slice(0, 4000)}`, { provider: settings.provider });
+${e.content.slice(0, 4000)}`, askOpts(settings, 'background'));
   const summary = clean(out.summary, 400);
   const words = (Array.isArray(out.keywords) ? out.keywords : []).map((k) => clean(String(k), 40)).filter(Boolean).slice(0, 12);
   if (summary) kb.setSummary(id, `${summary}\nKeywords: ${words.join(', ')}`);
@@ -265,7 +266,7 @@ Do four things:
 3. "habits": a lasting preference clearly shown by AT LEAST THREE earlier tasks (not one-offs) that is not already a relation. Usually none.
 4. Leave everything else alone.
 
-Reply with ONLY JSON: {"join":[{"ids":[4,9],"name":"Acme"}],"merge":[{"ids":[3,9],"text":"..."}],"habits":[{"relation":"prefers","value":"...","text":"..."}]}`, { provider: settings.provider });
+Reply with ONLY JSON: {"join":[{"ids":[4,9],"name":"Acme"}],"merge":[{"ids":[3,9],"text":"..."}],"habits":[{"relation":"prefers","value":"...","text":"..."}]}`, askOpts(settings, 'background'));
     const entIds = new Set(ents.map((e) => e.id));
     for (const j of (Array.isArray(out.join) ? out.join : []).slice(0, 20)) {
       const ids = (Array.isArray(j?.ids) ? j.ids : []).map(Number).filter((i) => entIds.has(i));

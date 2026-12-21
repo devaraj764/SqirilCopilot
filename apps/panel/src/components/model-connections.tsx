@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import type { ApiConnection, ModelInfo, OllamaStatus, Provider, PublicSettings } from "@/env"
+import type { ApiConnection, ModelInfo, OllamaStatus, Provider, PublicSettings, RoleChoice, RoleId } from "@/env"
+import { Select } from "@/components/ui/select"
 import { API_PRESETS, isLocalUrl } from "@/lib/api-presets"
 import { cn } from "@/lib/utils"
 
@@ -160,5 +161,70 @@ export function AgentModelCard({ provider, s, onSaved }: { provider: Exclude<Pro
       {error && <span className="text-xs text-destructive">{error}</span>}
       <p className={hint}>The name is passed to the agent as it is, so it must be one the agent knows. Default lets the agent decide.</p>
     </CardContent></Card>
+  )
+}
+
+const ROLE_ROWS: { id: RoleId; title: string; text: string }[] = [
+  { id: "research", title: "Research", text: "Reads several sources, compares and cites them." },
+  { id: "work", title: "Work", text: "Email, docs, sheets and dashboards." },
+  { id: "teach", title: "Teach", text: "Learns how a site works and saves a guide." },
+  { id: "background", title: "Background work", text: "Learning from tasks, summaries of saved pages and tidying the memory. A small, cheap model is enough." },
+]
+const AGENT_NAMES: Record<Provider, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", gemini: "Gemini CLI", opencode: "OpenCode", api: "Model API" }
+const targetOf = (c?: RoleChoice) => (!c ? "main" : c.provider === "api" ? `api:${c.connection}` : `agent:${c.provider}`)
+
+function RoleRow({ role, s, found, busy, onChange }: { role: (typeof ROLE_ROWS)[number]; s: PublicSettings; found: Partial<Record<Provider, string | null>> | null; busy: boolean; onChange: (c: RoleChoice | null) => void }) {
+  const cur = s.roleModels[role.id]
+  const target = targetOf(cur)
+  const [draft, setDraft] = useState(cur?.model ?? "")
+  const [list, setList] = useState<ModelInfo[]>([])
+  useEffect(() => { setDraft(cur?.model ?? "") }, [cur?.model, target])
+  useEffect(() => {
+    setList([])
+    if (target === "main" || target === "agent:antigravity") return
+    let live = true
+    const get = target.startsWith("api:") ? window.sqiril.connectionModels(target.slice(4)) : window.sqiril.agentModels(target.slice(6) as Provider)
+    get.then((l) => { if (live) setList(l) }).catch(() => {})
+    return () => { live = false }
+  }, [target])
+  const agents = (Object.keys(AGENT_NAMES) as Provider[]).filter((p) => p !== "api" && (found?.[p] || p === cur?.provider))
+  const options = [{ value: "main", label: "Same as the main choice" },
+    ...agents.map((p) => ({ value: `agent:${p}`, label: AGENT_NAMES[p] })),
+    ...s.apiConnections.map((c) => ({ value: `api:${c.id}`, label: `${c.name} (Model API)` }))]
+  if (!options.some((o) => o.value === target)) options.push({ value: target, label: "A connection that was removed" })
+  const choose = (v: string) => {
+    if (v === "main") return onChange(null)
+    if (v.startsWith("api:")) return onChange({ provider: "api", model: "", connection: v.slice(4) })
+    onChange({ provider: v.slice(6) as Provider, model: "", connection: "" })
+  }
+  const commit = () => { if (cur && draft.trim() !== cur.model) onChange({ ...cur, model: draft.trim() }) }
+  return (
+    <div className="grid gap-2 rounded-xl border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] sm:items-center">
+      <div className="grid gap-0.5"><span className="text-sm font-medium">{role.title}</span><span className={hint}>{role.text}</span></div>
+      <Select aria-label={`${role.title}: which one answers`} className="w-full" value={target} disabled={busy} onValueChange={choose} options={options} />
+      <div>
+        <Input aria-label={`${role.title}: model`} list={`role-models-${role.id}`} value={draft} disabled={busy || target === "main" || target === "agent:antigravity"} spellCheck={false}
+          placeholder={target === "main" ? "The main choice's model" : target.startsWith("api:") ? "The connection's own model" : target === "agent:antigravity" ? "Picks its own" : "Default"}
+          onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit() }} />
+        <datalist id={`role-models-${role.id}`}>{list.map((m) => <option key={m.id} value={m.id}>{m.note}</option>)}</datalist>
+      </div>
+    </div>
+  )
+}
+
+/** A different model for Research, Work, Teach and the background work. Anything left on "Same as the main choice" uses the choice made above. */
+export function RoleModels({ s, found, onSaved }: { s: PublicSettings; found: Partial<Record<Provider, string | null>> | null; onSaved: (s: PublicSettings) => void }) {
+  const { busy, error, save } = useSave(onSaved)
+  const change = (id: RoleId, c: RoleChoice | null) => {
+    const next = { ...s.roleModels }
+    if (c) next[id] = c; else delete next[id]
+    return save({ roleModels: next })
+  }
+  return (
+    <div className="grid gap-2">
+      {ROLE_ROWS.map((r) => <RoleRow key={r.id} role={r} s={s} found={found} busy={busy} onChange={(c) => void change(r.id, c)} />)}
+      {error && <span className="text-xs text-destructive">{error}</span>}
+      <p className={hint}>Optional. The model name is passed on as typed, so it must be one that agent or service knows; leave it empty for its default.</p>
+    </div>
   )
 }

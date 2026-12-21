@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { askApi } from './api-agent.js';
+import { args as modelArgs } from './models.js';
 import { load as loadSettings } from '../base/settings.js';
 
 function runProc(cmd, args, input, timeout = 90000, extraEnv = {}) {
@@ -22,9 +23,10 @@ function runProc(cmd, args, input, timeout = 90000, extraEnv = {}) {
   });
 }
 
-export async function ask(prompt, { provider }) {
+export async function ask(prompt, { provider, model = '', api = null }) {
+  const m = modelArgs(provider, model); // the model chosen for this kind of job; none means the agent's own
   if (provider === 'claude-code') {
-    return runProc('claude', ['-p', '--no-session-persistence', '--disable-slash-commands', '--tools', '', '--strict-mcp-config', '--output-format', 'text'], prompt);
+    return runProc('claude', ['-p', '--no-session-persistence', '--disable-slash-commands', '--tools', '', '--strict-mcp-config', '--output-format', 'text', ...m], prompt);
   }
   if (provider === 'antigravity') {
     // The prompt is an argument; headless mode auto-denies every tool, so this is a plain text answer.
@@ -36,18 +38,18 @@ export async function ask(prompt, { provider }) {
     const out = await runProc('gemini', (w) => {
       fs.mkdirSync(path.join(w, '.gemini'));
       fs.writeFileSync(path.join(w, '.gemini', 'settings.json'), JSON.stringify({ tools: { core: ['mcp_none_*'] }, general: { enableAutoUpdate: false, checkForUpdates: false }, telemetry: { enabled: false } }));
-      return ['-p', prompt, '--output-format', 'json'];
+      return ['-p', prompt, '--output-format', 'json', ...m];
     }, '', 90000, { GEMINI_CLI_TRUST_WORKSPACE: 'true' });
     try { return String(JSON.parse(out.slice(out.indexOf('{'))).response ?? ''); } catch { return out; }
   }
-  if (provider === 'api') return askApi(prompt, loadSettings());
+  if (provider === 'api') return askApi(prompt, api || loadSettings());
   if (provider === 'opencode') {
-    const out = await runProc('opencode', ['run', '--format', 'json', prompt], '');
+    const out = await runProc('opencode', ['run', '--format', 'json', ...m, prompt], '');
     let text = '';
     for (const line of out.split('\n')) { try { const ev = JSON.parse(line); if (ev.type === 'text' && ev.part?.text) text += ev.part.text; } catch { /* not json */ } }
     return text;
   }
-  const out = await runProc('codex', (w) => ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '-C', w, '-s', 'read-only', '-'], prompt);
+  const out = await runProc('codex', (w) => ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '-C', w, '-s', 'read-only', ...m, '-'], prompt);
   let text = '';
   for (const line of out.split('\n')) { try { const ev = JSON.parse(line); if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') text = ev.item.text; } catch { /* not json */ } }
   return text;

@@ -16,7 +16,7 @@ import { ChatHistory, type PastChat } from "./chat/history"
 import { AttachChip, MessageFiles } from "./chat/attach"
 import { FilePicker, type SavedFile } from "./chat/file-picker"
 import { historyLine, taskWith, type ChatFile, type Pending } from "./chat/attachments"
-import { AGENT_LIST, PROVIDERS, ModelPick, SubModelPick } from "./chat/pickers"
+import { AGENT_LIST, PROVIDERS, ModelPick, RoleNote, SubModelPick } from "./chat/pickers"
 
 
 
@@ -584,6 +584,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
           <div className="flex items-center gap-1.5 px-1.5 pb-1.5">
             <ModelPick provider={provider} found={found} disabled={running} />
             <SubModelPick provider={provider} models={models} disabled={running} />
+            <RoleNote agent={agent} disabled={running} />
             {pack && (
               <span className="inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary" title={`The “${pack.name}” site pack is active on this page: Sqiril Copilot knows this site${pack.operations ? ` and ${pack.operations} operation${pack.operations === 1 ? "" : "s"}` : ""}.`}>
                 <Package className="size-3 shrink-0" /><span className="truncate">{pack.name}</span>{pack.operations > 0 && <span className="shrink-0 opacity-70">· {pack.operations}</span>}

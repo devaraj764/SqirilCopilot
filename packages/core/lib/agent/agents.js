@@ -18,5 +18,7 @@ export const AGENTS = {
 /** The tool names this agent may not use (empty for General). */
 const ALIAS = { learn: 'teach' }; // the old name, kept so saved settings and habits still work
 const pick = (id) => AGENTS[ALIAS[id] || id] || AGENTS.general;
+/** The kind of job an agent is for model choice: research, work or teach; '' for General (the main choice). */
+export const agentRole = (id) => { const k = ALIAS[id] || id; return k === 'research' || k === 'work' || k === 'teach' ? k : ''; };
 export const agentDeny = (id) => [...(pick(id).deny || [])];
 export const agentPrompt = (id) => pick(id).prompt;

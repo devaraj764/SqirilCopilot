@@ -42,6 +42,22 @@ export function ModelPick({ provider, found, disabled }: { provider?: Provider; 
 }
 
 // Which model the chosen agent uses. "Default" passes nothing, so the agent's own setting applies.
+/** When the agent chosen for this chat (Research, Work or Teach) has a model of its own, say so, so the dropdown beside it is not taken for what will answer. */
+export function RoleNote({ agent, disabled }: { agent: string; disabled: boolean }) {
+  const [s, setS] = useState<PublicSettings | null>(null)
+  useEffect(() => { void window.sqiril.getSettings().then(setS); return window.sqiril.onSettingsPush(setS) }, [])
+  const own = agent === "research" || agent === "work" || agent === "teach" ? s?.roleModels?.[agent] : undefined
+  if (!own || !s) return null
+  const via = own.provider === "api" ? s.apiConnections.find((c) => c.id === own.connection)?.name ?? "Model API" : PROVIDERS.find((p) => p.id === own.provider)?.name ?? own.provider
+  const model = own.model || (own.provider === "api" ? s.apiConnections.find((c) => c.id === own.connection)?.model : "") || "default model"
+  return (
+    <button type="button" disabled={disabled} onClick={() => void window.sqiril.openApp("ai")} title={`This agent answers with ${via} (${model}), set on Models & agents. Press to change it.`}
+      className="flex h-6 max-w-[12rem] min-w-0 items-center rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary disabled:opacity-60">
+      <span className="truncate">{via} · {model}</span>
+    </button>
+  )
+}
+
 /** The model dropdown beside the agent picker: the Model API gets its connections and their models, the coding agents their own list. */
 export function SubModelPick({ provider, models, disabled }: { provider?: Provider; models?: Partial<Record<Provider, string>>; disabled: boolean }) {
   return provider === "api" ? <ApiModelPick disabled={disabled} /> : <AgentModelPick provider={provider} models={models} disabled={disabled} />

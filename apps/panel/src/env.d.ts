@@ -8,6 +8,8 @@ export interface ChromePreview { bookmarks: number; history: number; homepage: s
 export interface SearchEngine { id: string; name: string; url: string; note: string }
 export interface ConnectInfo { enabled: boolean; url: string; token: string }
 export type Provider = 'claude-code' | 'codex' | 'antigravity' | 'opencode' | 'gemini' | 'api'
+export type RoleId = 'research' | 'work' | 'teach' | 'background'
+export interface RoleChoice { provider: Provider; model: string; connection: string }
 export interface ApiConnection { id: string; name: string; url: string; model: string; keySet: boolean }
 export interface ModelInfo { id: string; name: string; note: string; size?: number; chat?: boolean }
 export interface OllamaStatus { running: boolean; url: string; models: ModelInfo[] }
@@ -18,6 +20,7 @@ export interface PublicSettings {
   apiKeySet: boolean
   apiConnections: ApiConnection[]
   apiActive: string
+  roleModels: Partial<Record<RoleId, RoleChoice>>
   models: Partial<Record<Provider, string>>
   terminalMode: 'ask' | 'auto'
   commandRules: string[]

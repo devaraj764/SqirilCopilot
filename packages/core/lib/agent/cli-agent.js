@@ -63,7 +63,7 @@ function openCodeHasPure() {
   return pureOk;
 }
 
-export async function runCli({ provider, model, goal, history = [], page, emit, confirm, signal, persona = '', deny = [], noMemory = false }) {
+export async function runCli({ provider, model, apiCfg = null, goal, history = [], page, emit, confirm, signal, persona = '', deny = [], noMemory = false }) {
   const SYS = persona ? `${SYSTEM}\n\n${persona}` : SYSTEM; // the chosen agent's focus (Research, Work, Teach) goes after the base prompt
   const T = Date.now(); let lap = T; const stage = (n) => { const now = Date.now(); dbg(`[timing] before the agent: ${n} ${now - lap} ms (total ${now - T} ms)`); lap = now; };
   await pathReady(); // right after start-up the terminal's PATH may still be being read (shell-path.js)
@@ -137,7 +137,7 @@ export async function runCli({ provider, model, goal, history = [], page, emit, 
   const prompt = ON_COMMAND_LINE.has(provider) ? fitCommandLine(`${SYS}\n\n${NO_SHELL}\n\n`, history, memory, tail, emit, PROVIDERS[provider].name) : `${historyBlock(history)}${memory}${tail}`;
   if (provider === 'api') {
     setupDone = true;
-    try { await runApi({ cfg: loadSettings(), system: `${SYS}\n\n${NO_SHELL}`, prompt, server, emit, signal }); }
+    try { await runApi({ cfg: apiCfg || loadSettings(), system: `${SYS}\n\n${NO_SHELL}`, prompt, server, emit, signal }); }
     finally { await server.close(); fs.rmSync(work, { recursive: true, force: true }); }
     return;
   }

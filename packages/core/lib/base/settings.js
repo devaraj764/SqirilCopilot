@@ -22,7 +22,7 @@ export const validSearchUrl = (u) => { try { const s = String(u); return s.lengt
 /** The web address that searches for this text with your chosen engine. */
 export const searchUrlFor = (text) => { const t = load().searchUrl; return (validSearchUrl(t) ? t : DEFAULTS.searchUrl).replace(/%s/g, encodeURIComponent(String(text))); };
 
-export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', apiConnections: [], apiActive: '', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, checkSiteRules: true, allowScripts: false, terminalMode: 'ask', commandRules: [], permissions: [], models: {}, webProjects: [], onboarded: false };
+export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', apiConnections: [], apiActive: '', roleModels: {}, homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, checkSiteRules: true, allowScripts: false, terminalMode: 'ask', commandRules: [], permissions: [], models: {}, webProjects: [], onboarded: false };
 // "kind|scope" as written by permissions.js; the kinds come from permission-kinds.js (which has no imports, unlike permissions.js)
 const PERM_KINDS = Object.fromEntries(Object.entries(PERMISSION_KINDS).filter(([, v]) => !v.strict).map(([k, v]) => [k, v.scope === 'all' ? 'a' : v.scope === 'connector' ? 'c' : 's']));
 const validPermission = (e) => { if (typeof e !== 'string') return false; const [k, s, extra] = e.split('|'); return extra === undefined && k in PERM_KINDS && (PERM_KINDS[k] === 'a' ? s === '*' : /^[a-z0-9][a-z0-9._-]{0,120}$/.test(s || '')); };
@@ -32,6 +32,10 @@ const SECRET_KEYS = ['externalToken', 'apiKeyEnc', 'apiKey', 'apiKeys']; // stor
 // Everything that runs a task reads apiUrl / apiModel / apiKey from load(), which are those of the connection in use. The keys sit in apiKeys (id -> key),
 // never in the list the panel sees. A single address saved by an older version becomes the first connection.
 const API_ID = /^[a-z0-9][a-z0-9-]{0,23}$/;
+// A different model for a kind of job: each agent (General is the main choice, so it is not listed) and the background work (learning from tasks,
+// summaries, tidying the memory). { provider, model, connection } where connection is a Model API connection id; nothing saved means "the main choice".
+export const ROLES = ['research', 'work', 'teach', 'background'];
+const PROVIDER_IDS = ['claude-code', 'codex', 'antigravity', 'opencode', 'gemini', 'api'];
 export const MAX_CONNECTIONS = 12;
 const hostName = (u) => { try { return new URL(u).hostname; } catch { return 'Model API'; } };
 function connectionsOf(all) {
@@ -113,6 +117,10 @@ export async function save(patch) {
   if (patch.apiKeys && typeof patch.apiKeys === 'object') for (const [id, v] of Object.entries(patch.apiKeys)) if (list.some((c) => c.id === id) && typeof v === 'string') { const k = v.trim().slice(0, 400); if (k) keys[id] = k; else delete keys[id]; }
   for (const id of Object.keys(keys)) if (!list.some((c) => c.id === id)) delete keys[id];
   next.apiConnections = list; next.apiActive = inUse?.id || ''; next.apiKeys = keys;
+  next.roleModels = Object.fromEntries(Object.entries(next.roleModels && typeof next.roleModels === 'object' ? next.roleModels : {}).filter(([k, v]) => ROLES.includes(k) && v && typeof v === 'object' && PROVIDER_IDS.includes(v.provider)).map(([k, v]) => {
+    const api = v.provider === 'api', model = String(v.model || '').trim();
+    return [k, { provider: v.provider, model: (api ? /^[\w.:/@[\]-]{1,120}$/ : /^[A-Za-z0-9][\w.:/[\]-]{0,79}$/).test(model) ? model : '', connection: api && typeof v.connection === 'string' && list.some((c) => c.id === v.connection) ? v.connection : '' }];
+  }));
   if (patch.homepage !== undefined) {
     let h = String(next.homepage).trim();
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(h)) h = 'https://' + h; // "example.org" -> https://example.org

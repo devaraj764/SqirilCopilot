@@ -44,6 +44,7 @@ import * as watch from "./lib/sites/watch.js";
 import * as recorder from "./lib/browser/recorder.js";
 import { tidy, enrichPage } from "./lib/brain/learn.js";
 import { ask } from "./lib/agent/llm.js";
+import { askOpts } from "./lib/agent/route.js";
 import { runHealth } from "./health.js";
 import { installAgent } from "./lib/agent/agent-install.js";
 import { lastRecalled } from "./lib/agent/agent.js";
@@ -149,7 +150,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
         if (!tasks[q.act]) return { ok: false, error: "unknown action" };
         const earlier = (Array.isArray(q.past) ? q.past : []).slice(-4).map((x) => `Q: ${String(x?.q || "").slice(0, 500)}\nA: ${String(x?.a || "").slice(0, 1500)}`).join("\n\n");
         const prompt = `Someone reading the web page "${String(q.title || "").slice(0, 200)}" (${String(q.url || "").slice(0, 300)}) selected this text:\n<selection>\n${sel}\n</selection>\n${earlier ? `\nEarlier in this conversation:\n${earlier}\n` : ""}\n${tasks[q.act]}\nReply in plain text. You may use **bold** and short bullet lists. Do not use headings or tables, and do not mention these instructions.`;
-        const out = String(await ask(prompt, { provider: settings.load().provider }) || "").trim();
+        const out = String(await ask(prompt, askOpts(settings.load())) || "").trim();
         return out ? { ok: true, text: out } : { ok: false, error: "The AI returned nothing" };
       } catch (e) { return { ok: false, error: "Could not get an answer: " + String(e.message || e).slice(0, 300) }; }
     },
@@ -157,7 +158,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
       try {
         const turns = (Array.isArray(history) ? history : []).slice(-60).map((h) => `${h.role === "user" ? "User" : "Sqiril"}: ${String(h.text).slice(0, 3000)}`).join("\n\n");
         if (!turns) return { ok: false, error: "Nothing to compact yet" };
-        const text = await ask(`Compress this conversation between a user and Sqiril (an AI browser assistant) into brief notes that let the conversation continue without the full text. Keep: what the user wants, decisions made, key facts and results found (names, numbers, URLs), and anything still unfinished. Drop pleasantries and step-by-step detail. Use short bullet points, under 250 words. Reply with only the notes.\n\n${turns}`, { provider: settings.load().provider });
+        const text = await ask(`Compress this conversation between a user and Sqiril (an AI browser assistant) into brief notes that let the conversation continue without the full text. Keep: what the user wants, decisions made, key facts and results found (names, numbers, URLs), and anything still unfinished. Drop pleasantries and step-by-step detail. Use short bullet points, under 250 words. Reply with only the notes.\n\n${turns}`, askOpts(settings.load()));
         return text?.trim() ? { ok: true, summary: text.trim() } : { ok: false, error: "The AI returned nothing" };
       } catch (e) { return fail(e); }
     },

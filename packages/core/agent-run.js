@@ -9,7 +9,8 @@ import { feed as netFeed } from "./lib/browser/netcap.js";
 import { PageTools } from "./lib/browser/page-tools.js";
 import { ChromeBrowser } from "./lib/browser/chrome-wc.js";
 import { runCli, PROVIDERS } from "./lib/agent/cli-agent.js";
-import { agentDeny, agentPrompt, AGENTS } from "./lib/agent/agents.js";
+import { choose } from "./lib/agent/route.js";
+import { agentDeny, agentPrompt, agentRole, AGENTS } from "./lib/agent/agents.js";
 import * as approvals from "./lib/safety/approvals.js";
 import * as settings from "./lib/base/settings.js";
 import { cleanHistory } from "./lib/agent/agent.js";
@@ -91,7 +92,7 @@ export function createRunner({ callExt, broadcast, facts = taskFacts }) {
     /** One task with no learning afterwards, for site tests. Resolves { answer, error, guides, url, text }. */
     async runTask(goal, { start = '', agentId = 'general' } = {}) {
       if (current) throw new Error('Sqiril Copilot is busy. Wait for the current task to finish.');
-      const cfg = settings.load(), provider = cfg.provider;
+      const cfg = settings.load(), route = choose(cfg, agentRole(agentId)), provider = route.provider; // the agent may have a model of its own
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const ctrl = new AbortController();
       current = { ctrl };
@@ -102,7 +103,7 @@ export function createRunner({ callExt, broadcast, facts = taskFacts }) {
       try {
         await browser.sync();
         if (start) { if (browser.current == null) await browser.newTab(start); else await page.navigate(start); await page.waitForLoad(); }
-        await runCli({ provider, model: cfg.models?.[provider], goal, history: [], page, emit, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)) });
+        await runCli({ provider, model: route.model, apiCfg: route.api, goal, history: [], page, emit, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)) });
       } catch (e) { error = error || String(e.message || e); }
       finally { current = null; resumeTools(); setPause(false); waiting.clear(); callExt('overlay.run', { on: false, outcome: ctrl.signal.aborted ? 'stopped' : 'done' }).catch(() => {}); callExt('debug.release').catch(() => {}); send({ kind: 'done' }); }
       let url = '', text = '';
@@ -133,7 +134,7 @@ export function createRunner({ callExt, broadcast, facts = taskFacts }) {
       if (current) throw new Error("A task is already running");
       const msgId = String(opts?.msgId || "");
       const cfg = settings.load();
-      const provider = cfg.provider;
+      const route = choose(cfg, agentRole(agentId)), provider = route.provider; // the agent may have a model of its own
       if (!PROVIDERS[provider]) throw new Error(`Unknown agent ${provider}`);
       const goal = String(goal0 || "");
       const ctrl = new AbortController();
@@ -172,7 +173,7 @@ export function createRunner({ callExt, broadcast, facts = taskFacts }) {
       };
       try {
         await runCli({
-          provider, model: cfg.models?.[provider], goal: goal + (() => { try { return siteKnowledge.shortcutsForGoal(goal); } catch { return ""; } })() + (() => { try { return page.isPrivate ? "" : mapsForGoal(goal); } catch { return ""; } })(), history: cleanHistory(rawHistory), page, emit, confirm,
+          provider, model: route.model, apiCfg: route.api, goal: goal + (() => { try { return siteKnowledge.shortcutsForGoal(goal); } catch { return ""; } })() + (() => { try { return page.isPrivate ? "" : mapsForGoal(goal); } catch { return ""; } })(), history: cleanHistory(rawHistory), page, emit, confirm,
           signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory,
         });
         if (held !== null && !ctrl.signal.aborted) {
@@ -181,7 +182,7 @@ export function createRunner({ callExt, broadcast, facts = taskFacts }) {
           try { timeline.add(taskId, "check", "checking the answer against the page"); } catch { /* timeline off */ }
           const hist = [...cleanHistory(rawHistory), { role: "user", text: goal }, { role: "assistant", text: first }];
           try {
-            await runCli({ provider, model: cfg.models?.[provider], goal: checkPrompt(facts()), history: hist, page, emit, confirm, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory });
+            await runCli({ provider, model: route.model, apiCfg: route.api, goal: checkPrompt(facts()), history: hist, page, emit, confirm, signal: ctrl.signal, persona: agentPrompt(String(agentId)), deny: agentDeny(String(agentId)), noMemory });
           } catch (e) { if (!ctrl.signal.aborted) dbg(`[check] ${e.message}`); }
           if (!shown) emit("final", first); // the check gave no answer: show the one we had
         }

@@ -12,7 +12,7 @@ import { InstallAgent } from "@/components/install-agent"
 import type { ModelInfo, Provider, PublicSettings } from "@/env"
 import { cn } from "@/lib/utils"
 import { API_PRESETS, isLocalUrl } from "@/lib/api-presets"
-import { AgentModelCard, ConnectionList, OllamaCard } from "@/components/model-connections"
+import { AgentModelCard, ConnectionList, OllamaCard, RoleModels } from "@/components/model-connections"
 export { isLocalUrl }
 import { navigate } from "@/lib/route"
 
@@ -247,6 +247,10 @@ export function SettingsPanel({ section, onClose, onSaved, onDirty }: { section:
             </CardContent></Card>
           </Section>
           )}
+
+          <Section title="A different model for a different job">
+            <RoleModels s={s} found={found} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />
+          </Section>
               </div>
             )}
 
