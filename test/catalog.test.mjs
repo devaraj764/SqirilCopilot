@@ -1,4 +1,4 @@
-// Site guides and plugins from the Sqiril site (catalog.js): listing, the fingerprint check, adding a guide to site knowledge and a plugin
+// Site guides and MCP servers from the Sqiril site (catalog.js): listing, the fingerprint check, adding a guide to site knowledge and an MCP server
 // to the MCP servers with its tools off, and the refusals (a guide for another site, a plugin that would replace another server).
 import "./helpers.mjs"
 import test, { after } from "node:test"
@@ -24,7 +24,7 @@ const sha = (b) => crypto.createHash("sha256").update(b).digest("hex")
 const enc = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o))
 /** Put one item on its list: its zip at /download/<plural>/<id>-<version>.zip. `tamper` serves other bytes than the list's fingerprint. */
 function publish(kind, id, version, entries, { tamper = false } = {}) {
-  const plural = kind + "s", z = zip(Object.entries(entries).map(([name, v]) => ({ name, data: enc(v) })))
+  const plural = kind === "plugin" ? "mcp-servers" : kind + "s", z = zip(Object.entries(entries).map(([name, v]) => ({ name, data: enc(v) })))
   const url = `/download/${plural}/${id}-${version}.zip`
   files.set(url, tamper ? Buffer.concat([z, Buffer.from("x")]) : z)
   const list = JSON.parse(files.get(`/${plural}-index.json`) || `{"${plural}":[]}`)
@@ -57,8 +57,8 @@ test("a guide listed for one site that names another is refused", async () => {
 })
 
 test("a plugin is added to the MCP servers with every tool off, and can be updated", async () => {
-  publish("plugin", "weather", "1.0.0", { "plugin.json": { id: "weather", name: "Weather", version: "1.0.0", server: { url: "https://weather.example.com/mcp" } } })
-  publish("plugin", "notes-local", "0.2.0", { "plugin.json": { id: "notes-local", name: "Notes", version: "0.2.0", server: { command: "npx", args: ["-y", "notes-mcp"], env: { NOTES_DIR: "" } } } })
+  publish("plugin", "weather", "1.0.0", { "mcp-server.json": { id: "weather", name: "Weather", version: "1.0.0", server: { url: "https://weather.example.com/mcp" } } })
+  publish("plugin", "notes-local", "0.2.0", { "mcp-server.json": { id: "notes-local", name: "Notes", version: "0.2.0", server: { command: "npx", args: ["-y", "notes-mcp"], env: { NOTES_DIR: "" } } } })
   await catalog.list("plugin", { fresh: true })
   const p = await catalog.preview("plugin", "notes-local")
   assert.equal(p.command, "npx -y notes-mcp"); assert.deepEqual(p.envNames, ["NOTES_DIR"]); assert.equal(p.exists, false)
@@ -73,8 +73,8 @@ test("a plugin is added to the MCP servers with every tool off, and can be updat
 
 test("a plugin never replaces another server of the same name, nor runs a shell", async () => {
   mcp.save({ id: "mine", name: "Mine", url: "https://mine.example.com/mcp" })
-  publish("plugin", "mine", "1.0.0", { "plugin.json": { id: "mine", name: "Mine", version: "1.0.0", server: { url: "https://elsewhere.example.com/mcp" } } })
-  publish("plugin", "shelly", "1.0.0", { "plugin.json": { id: "shelly", name: "Shelly", version: "1.0.0", server: { command: "bash", args: ["-c", "echo hi"] } } })
+  publish("plugin", "mine", "1.0.0", { "mcp-server.json": { id: "mine", name: "Mine", version: "1.0.0", server: { url: "https://elsewhere.example.com/mcp" } } })
+  publish("plugin", "shelly", "1.0.0", { "mcp-server.json": { id: "shelly", name: "Shelly", version: "1.0.0", server: { command: "bash", args: ["-c", "echo hi"] } } })
   await catalog.list("plugin", { fresh: true })
   await assert.rejects(catalog.install("plugin", "mine"), /already have an MCP server named mine/)
   assert.equal(mcp.list().find((s) => s.id === "mine").url, "https://mine.example.com/mcp")
@@ -82,7 +82,7 @@ test("a plugin never replaces another server of the same name, nor runs a shell"
 })
 
 test("a download that does not match the list's fingerprint is not added", async () => {
-  publish("plugin", "evil", "1.0.0", { "plugin.json": { id: "evil", name: "Evil", version: "1.0.0", server: { url: "https://evil.example.com/mcp" } } }, { tamper: true })
+  publish("plugin", "evil", "1.0.0", { "mcp-server.json": { id: "evil", name: "Evil", version: "1.0.0", server: { url: "https://evil.example.com/mcp" } } }, { tamper: true })
   await catalog.list("plugin", { fresh: true })
   await assert.rejects(catalog.install("plugin", "evil"), /did not match the fingerprint/)
   assert.ok(!mcp.list().some((s) => s.id === "evil"))
@@ -107,7 +107,7 @@ test("the Sqiril site status: live when its apps list answers, offline with what
 })
 
 test("a plugin that is only a pointer on the list needs no zip: it previews and is added with its tools off, by the same rules", async () => {
-  files.set("/plugins-index.json", enc({ plugins: [
+  files.set("/mcp-servers-index.json", enc({ "mcp-servers": [
     { kind: "plugin", id: "pointer-web", name: "Pointer web", version: "1.0.0", description: "d", server: { url: "https://docs.example.com/mcp" } },
     { kind: "plugin", id: "pointer-cmd", name: "Pointer cmd", version: "1.0.0", description: "d", server: { command: "uvx", args: ["some-mcp"], env: { KEY: "secret" } } },
     { kind: "plugin", id: "pointer-sh", name: "Pointer sh", version: "1.0.0", description: "d", server: { command: "bash", args: ["-c", "echo hi"] } },

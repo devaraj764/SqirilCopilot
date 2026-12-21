@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { core } from "@/lib/core"
 
-// Site guides and MCP servers from the Sqiril site (the site calls the latter "plugin", an internal name; the screen says MCP servers). Each is shown on the page it belongs to: guides on Site packs, plugins on MCP servers (the Apps
-// page has only apps). A guide is added to Site packs; a plugin is added to MCP servers with every tool off. Before either is added, a dialog shows what is inside: the site a guide is for, or the address
-// or program a plugin connects to.
+// Site guides and MCP servers from the Sqiril site ("plugin" is only this file's and the core's key for an MCP server). Each is shown on the page it belongs to: guides on Site packs, plugins on MCP servers (the Apps
+// page has only apps). A guide is added to Site packs; an MCP server is added to MCP servers with every tool off. Before either is added, a dialog shows what is inside: the site a guide is for, or the address
+// or program an MCP server connects to.
 
 type Kind = "guide" | "plugin"
 type Entry = { id: string; name: string; version: string; description: string; author: string; icon: string; size?: number; installed: boolean; server?: { url?: string; command?: string; args?: string[] } }
@@ -15,7 +15,7 @@ type Preview = { name: string; version: string; site?: string; description?: str
 
 const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
 
-// Where a plugin runs, from the list's own entry: a web service (an https address) or a program on this computer.
+// Where an MCP server runs, from the list's own entry: a web service (an https address) or a program on this computer.
 const hostOf = (u: string) => { try { return new URL(u).host } catch { return u } }
 function whereOf(x: Entry): { kind: "web" | "computer"; label: string } | null {
   if (x.server?.url) return { kind: "web", label: `Web service · ${hostOf(x.server.url)}` }

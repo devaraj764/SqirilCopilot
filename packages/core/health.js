@@ -59,7 +59,7 @@ export async function runHealth({ extConnected, callExt, detect, port }) {
   for (const [id, v] of Object.entries(found)) if (id !== cfg.provider) out.push(v ? ok("agent-" + id, "AI agent", `${names[id] || id} is installed`, `Available · ${v}`) : { id: "agent-" + id, group: "AI agent", label: `${names[id] || id} is not installed`, status: "ok", detail: "Optional", muted: true });
   out.push(cfg.learnFromChats !== false ? ok("learn", "AI agent", "Learning from tasks is on", "Flows, shortcuts and memory are saved after a task") : warn("learn", "AI agent", "Learning from tasks is off", "Site knowledge will not grow", "Turn it on in Settings."));
 
-  // ---- the Sqiril site: the lists of apps, guides and plugins ----
+  // ---- the Sqiril site: the lists of apps, guides and MCP servers ----
   try {
     const c = await cloudStatus();
     out.push(c.live ? ok("cloud", "Sqiril site", "Sqiril site is live", `${c.url} · ${c.ms} ms`)

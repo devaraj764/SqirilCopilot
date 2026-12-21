@@ -15,7 +15,7 @@ import path from 'node:path';
 import { unzip } from '../brain/extract.js';
 import { iconFromDataUrl } from './apps-icon.js';
 
-/** The Sqiril site (Cloudflare) that serves the apps, guides and plugins lists and their downloads. */
+/** The Sqiril site (Cloudflare) that serves the apps, guides and MCP servers lists and their downloads. */
 export const DEFAULT_CLOUD_API = 'https://sqiril-copilot-site.akshara-sms.workers.dev';
 export const LIMITS = { index: 1024 * 1024, zip: 5 * 1024 * 1024, unpacked: 20 * 1024 * 1024, files: 300, apps: 100, fetchMs: 30000 };
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
@@ -23,7 +23,7 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,24}$/;
 export const KINDS = {
   app: { plural: 'apps', label: 'app', idRe: ID_RE, top: 'app.json' },
   guide: { plural: 'guides', label: 'site guide', idRe: /^[a-z0-9][a-z0-9.-]{0,63}$/, top: 'site.json' },
-  plugin: { plural: 'plugins', label: 'plugin', idRe: ID_RE, top: 'plugin.json' },
+  plugin: { plural: 'mcp-servers', label: 'MCP server', idRe: ID_RE, top: 'mcp-server.json' },
 };
 const kindOf = (k) => { const x = KINDS[k || 'app']; if (!x) throw new Error('There is no such kind of item.'); return x; };
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][\w.]{1,20})?$/;
@@ -41,7 +41,7 @@ export function cloudApi() {
   return u.toString();
 }
 
-/** The address of a list on the Sqiril site: apps-index.json, guides-index.json or plugins-index.json. */
+/** The address of a list on the Sqiril site: apps-index.json, guides-index.json or mcp-servers-index.json. */
 export function indexUrl(kind = 'app') { return new URL(`${kindOf(kind).plural}-index.json`, cloudApi()).toString(); }
 
 /** The bytes at a web address, up to `max`; throws a plain sentence on a failure or a larger file. */
@@ -58,7 +58,7 @@ async function getBytes(url, max, what) {
   return Buffer.concat(chunks);
 }
 
-/** A plugin's `server` from the list, kept to what it can hold: { url } (https) or { command, args }, with no environment values. null if it is neither. The
+/** An MCP server's `server` from the list, kept to what it can hold: { url } (https) or { command, args }, with no environment values. null if it is neither. The
  *  full rules (no shell, no loader variables) are applied when it is previewed or added (catalog.js). */
 function serverOf(v) {
   if (!v || typeof v !== 'object') return null;
@@ -68,7 +68,7 @@ function serverOf(v) {
   return { command: v.command.trim(), args };
 }
 
-/** The list's entries, cleaned: anything malformed is left out. A returned `url` always lies on the same site as the list. A plugin that is only a pointer
+/** The list's entries, cleaned: anything malformed is left out. A returned `url` always lies on the same site as the list. An MCP server that is only a pointer
  *  carries its `server` instead of a download (no url, sha256 or size). */
 export function cleanIndex(raw, base, kind = 'app') {
   const K = kindOf(kind), out = [], seen = new Set();

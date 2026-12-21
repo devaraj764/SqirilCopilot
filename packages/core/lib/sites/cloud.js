@@ -1,10 +1,10 @@
 // Whether the Sqiril site (SQIRIL_CLOUD_API, see apps-registry.js) answers, and what is affected when it does not. The site only serves the
-// lists of apps, site guides and plugins and their downloads: everything else in Sqiril works without it.
+// lists of apps, site guides and MCP servers and their downloads: everything else in Sqiril works without it.
 import { cloudApi } from './apps-registry.js';
 
 const AFFECTS = [
-  'The Apps, MCP servers and Site packs pages cannot list what you can get from the site (apps, tool packs, plugins and site guides), or install and update them.',
-  'Apps, guides and plugins you already installed keep working.',
+  'The Apps, MCP servers and Site packs pages cannot list what you can get from the site (apps, tool packs, MCP servers and site guides), or install and update them.',
+  'Apps, guides and MCP servers you already installed keep working.',
   'Everything else (the Copilot, Chrome, your files, the Brain, reminders) does not use the site and keeps working.',
 ];
 const CACHE_MS = 60_000;

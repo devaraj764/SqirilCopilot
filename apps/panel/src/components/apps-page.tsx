@@ -260,7 +260,7 @@ export function AppsPage() {
   const shownInstalled = installed.filter(match), shownAvailable = available.filter(match)
   const show = (it: Item, get: boolean) => { setMsg(""); setOpen({ key: it.key, get }) }
   return (
-    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons with a screen of their own that give the Copilot new abilities. Tool packs without a screen, like File tools, and plugins are on the MCP servers page; site guides are on Site packs. You choose which folders an app may use, and anything that changes a file asks you first."
+    <PageShell wide icon={LayoutGrid} title="Apps" description="Add-ons with a screen of their own that give the Copilot new abilities. Tool packs without a screen, like File tools, and ready-made MCP servers are on the MCP servers page; site guides are on Site packs. You choose which folders an app may use, and anything that changes a file asks you first."
       actions={<div className="flex items-center gap-2"><CloudPill {...cloud} /><div className="relative"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search apps, guides and plugins" className="h-8 w-48 pl-8 text-xs" /></div></div>}>
       {msg && <p role="status" className="rounded-xl bg-muted px-3 py-2 text-xs">{msg}</p>}
       <CloudOfflineNote {...cloud} />
