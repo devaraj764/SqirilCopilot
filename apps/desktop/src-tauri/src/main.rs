@@ -219,27 +219,63 @@ fn show_panel(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    // The core may still be starting: try for a few seconds.
+    // The core may still be starting (the first start after an install can be slow while the system checks the new files): wait up to 40 seconds.
+    note(app, "Sqiril Copilot: starting…");
     let mut url = None;
-    for _ in 0..40 {
+    for _ in 0..160 {
         url = panel_url(app);
         if url.is_some() {
             break;
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+    note(app, "Sqiril Copilot");
     let Some(url) = url else {
-        eprintln!("The core did not start; see {}/core.log", data_dir().display());
+        // Say so. A desktop app has no terminal, so a line on stderr would never be seen and nothing would open.
+        let log = data_dir().join("core.log");
+        eprintln!("The core did not start; see {}", log.display());
+        app.dialog()
+            .message(format!(
+                "Sqiril Copilot's background program did not start.\n\nIts log is at:\n{}\n\n{}\n\nQuit Sqiril Copilot from its tray icon and open it again. If it keeps happening, send that log file along with your report.",
+                log.display(),
+                log_tail(&log)
+            ))
+            .title("Sqiril Copilot could not start")
+            .blocking_show();
         return;
     };
     let opener = app.clone();
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
         .title("Sqiril Copilot")
         .inner_size(1200.0, 800.0)
         .min_inner_size(900.0, 600.0)
         // An app's editor opens in a window of its own (the panel asks with window.open). Only the panel's /app/<id> page is allowed; anything else is refused.
         .on_new_window(move |url, features| open_app_window(&opener, url, features))
         .build();
+    // The usual cause on Windows is a missing or broken WebView2 (Microsoft's web view that the window is made of). Say so instead of showing nothing.
+    if let Err(e) = built {
+        eprintln!("The window could not be opened: {e}");
+        app.dialog()
+            .message(format!(
+                "Sqiril Copilot is running, but its window could not be opened.\n\n{e}\n\nOn Windows this usually means Microsoft's WebView2 is missing or damaged. Installing or repairing it from microsoft.com/edge/webview2 and opening Sqiril Copilot again fixes it."
+            ))
+            .title("Sqiril Copilot could not open its window")
+            .blocking_show();
+    }
+}
+
+/// The last lines of the core's log, short enough for a dialog, or a note that there is no log yet.
+fn log_tail(path: &std::path::Path) -> String {
+    match std::fs::read_to_string(path) {
+        Ok(t) => {
+            let lines: Vec<&str> = t.lines().filter(|l| !l.trim().is_empty()).collect();
+            let from = lines.len().saturating_sub(6);
+            let tail = lines[from..].join("\n");
+            let cut = tail.char_indices().rev().nth(600).map(|(i, _)| i).unwrap_or(0);
+            format!("Its last lines:\n{}", &tail[cut..])
+        }
+        Err(_) => "There is no log yet, so the program never ran.".to_string(),
+    }
 }
 
 /// A window the panel asked for: allowed only for /app/<id> on the panel's own address (see `is_app_window`), and kept to that address once open.
