@@ -82,4 +82,5 @@ export function LoadMore({ list, noun = "more" }: { list: PagedList<unknown>; no
 }
 
 /** Wrap each row of a long list: the browser skips drawing the ones that are off screen. */
+export const lazyRowSm = "[content-visibility:auto] [contain-intrinsic-size:auto_36px]"
 export const lazyRow = "[content-visibility:auto] [contain-intrinsic-size:auto_76px]"

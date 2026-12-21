@@ -28,8 +28,8 @@ function KnowledgeHome() {
   const [last, setLast] = useState<Awaited<ReturnType<typeof window.sqiril.memLastRecall>> | null>(null)
   const [q, setQ] = useState("")
   const [hits, setHits] = useState<Awaited<ReturnType<typeof window.sqiril.memSearch>> | null>(null)
-  const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["graph", "entities", "relations", "keywords", "tasks", "docs", "sites"] as string[]).includes(t ?? "") ? t as Tab : "graph" })
-  useEffect(() => { setTabParam(tab === "graph" ? null : tab) }, [tab])
+  const [tab, setTab] = useState<Tab>("graph") // always starts on the graph; the lists are one pick away
+  useEffect(() => { setTabParam(null) }, [])
   const [open, setOpen] = useState<number | null>(null)
   const [filter, setFilter] = useState("")   // narrows the open list (the whole list, in the core); the big box above searches everything
   const [fq, setFq] = useState("")           // what was typed, once typing paused

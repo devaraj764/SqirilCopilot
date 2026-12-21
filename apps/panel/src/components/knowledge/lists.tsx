@@ -4,7 +4,7 @@ import { MyFilesSection } from "@/components/my-files-page"
 import { Button } from "@/components/ui/button"
 import { Tip } from "@/components/ui/tooltip"
 import type { BrainCounts, EntityType } from "@/env"
-import { LoadMore, lazyRow, usePaged } from "@/lib/paged"
+import { LoadMore, lazyRow, lazyRowSm, usePaged } from "@/lib/paged"
 import { TYPES, Chip, Empty, Section, toRow } from "./shared"
 import { EntityTag, RelationRow, AddRelation, Conflicts, SetAside } from "./relations"
 import { Card, SiteCard, EntityCard } from "./cards"
@@ -56,7 +56,7 @@ export function EntitiesTab({ counts, tick, sort, q, onOpen }: { counts: BrainCo
       {!list.loading && list.total === 0 ? (q ? <NoMatch q={q} /> : <Empty icon={Shapes} title="No entities yet" hint="People, places, companies, projects and sites you mention show up here, linked to each other." />) : (
         <>
           <Matches q={q} n={list.total} loading={list.loading} />
-          <div className="grid gap-2 sm:grid-cols-2">{list.rows.map((e) => <div key={e.id} className={lazyRow}><EntityCard e={e} onOpen={onOpen} /></div>)}</div>
+          <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">{list.rows.map((e) => <div key={e.id} className={lazyRowSm}><EntityCard e={e} onOpen={onOpen} /></div>)}</div>
           <LoadMore list={list} noun="more people & things" />
         </>
       )}
