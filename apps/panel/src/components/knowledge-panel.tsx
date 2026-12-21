@@ -13,6 +13,7 @@ import { EntityTag, RelationRow } from "./knowledge/relations"
 import { Card } from "./knowledge/cards"
 import { EntityView } from "./knowledge/entity-view"
 import { DocPage } from "./knowledge/tasks"
+import { GraphTab } from "./knowledge/graph"
 import { EntitiesTab, TasksTab, DocsTab, SitesTab, FactsTab, KeywordsTab, SORTS } from "./knowledge/lists"
 
 
@@ -27,8 +28,8 @@ function KnowledgeHome() {
   const [last, setLast] = useState<Awaited<ReturnType<typeof window.sqiril.memLastRecall>> | null>(null)
   const [q, setQ] = useState("")
   const [hits, setHits] = useState<Awaited<ReturnType<typeof window.sqiril.memSearch>> | null>(null)
-  const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["entities", "relations", "keywords", "tasks", "docs", "sites"] as string[]).includes(t ?? "") ? t as Tab : "entities" })
-  useEffect(() => { setTabParam(tab === "entities" ? null : tab) }, [tab])
+  const [tab, setTab] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["graph", "entities", "relations", "keywords", "tasks", "docs", "sites"] as string[]).includes(t ?? "") ? t as Tab : "graph" })
+  useEffect(() => { setTabParam(tab === "graph" ? null : tab) }, [tab])
   const [open, setOpen] = useState<number | null>(null)
   const [filter, setFilter] = useState("")   // narrows the open list (the whole list, in the core); the big box above searches everything
   const [fq, setFq] = useState("")           // what was typed, once typing paused
@@ -73,6 +74,7 @@ function KnowledgeHome() {
 
   type TabDef = { id: Tab; label: string; hint: string; icon: Icon; n?: number }
   const tabs: TabDef[] = [
+    { id: "graph", label: "Graph", hint: "Who and what Sqiril Copilot knows about, and how they are connected. Click one to open it.", icon: Network, n: counts?.entities },
     { id: "entities", label: "People & things", hint: "Who and what Sqiril Copilot has learned about. Open one to see everything linked to it.", icon: Shapes, n: counts?.entities },
     { id: "tasks", label: "Past tasks", hint: "A one-line note of what each finished task did.", icon: ListChecks, n: counts?.tasks },
     { id: "docs", label: "Documents", hint: "Reports, lists and files Sqiril Copilot wrote or you added.", icon: FileText, n: counts?.docs },
@@ -206,7 +208,8 @@ function KnowledgeHome() {
         )
       ) : !counts ? (
         <div className="py-10 text-center text-xs text-muted-foreground">Loading…</div>
-      ) : tab === "entities" ? <EntitiesTab counts={counts} tick={tick} sort={sortOf("entities")} q={fq} onOpen={setOpen} />
+      ) : tab === "graph" ? <GraphTab tick={tick} onOpen={openEntity} />
+        : tab === "entities" ? <EntitiesTab counts={counts} tick={tick} sort={sortOf("entities")} q={fq} onOpen={setOpen} />
         : tab === "relations" ? <FactsTab counts={counts} tick={tick} sort={sortOf("relations")} q={fq} onOpen={setOpen} onMsg={setMsg} onChanged={load} />
         : tab === "keywords" ? <KeywordsTab tick={tick} sort={sortOf("keywords")} q={fq} onOpen={setOpen} onChanged={load} />
         : tab === "tasks" ? <TasksTab tick={tick} sort={sortOf("tasks")} q={fq} onMsg={setMsg} onChanged={load} />

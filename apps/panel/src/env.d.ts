@@ -55,6 +55,9 @@ export interface MemEntityDetail extends Omit<MemEntity, 'relations' | 'keywords
 export interface Paged<T> { rows: T[]; total: number }
 export interface SiteSummary { host: string; count: number; tips: number; pages: number; other: number; last: number; notes: string[] }
 /** The numbers on the Brain page. */
+export interface GraphNode { id: number; name: string; type: EntityType; subtype: string; relations: number; facts: number }
+export interface GraphEdge { id: number; source: number; target: number; pred: string; text: string; pinned: number; kind: string; confidence: number; evidence: string; locator: string }
+export interface MemGraph { nodes: GraphNode[]; edges: GraphEdge[]; total: number; shown: number }
 export interface BrainCounts { tasks: number; docs: number; sites: number; entities: number; byType: Partial<Record<EntityType, number>>; relations: number; keywords: number; you: { facts: number; pinned: number } }
 export interface MemKeyword { word: string; entities: { id: number; name: string; type: EntityType; source: string }[] }
 export interface PageWatch { id: string; url: string; title: string; selector: string; kind: 'change' | 'contains' | 'gone' | 'below' | 'above'; text: string; value: number | null; every: number; created: number; next: number; checked: number; error: string; number: number | null; hit: boolean }
@@ -111,6 +114,7 @@ export interface SqirilApi {
   usageGet(): Promise<UsageSummary>
   usageReset(): Promise<void>
   kbEdit(id: number, text: string): Promise<{ ok: boolean; error?: string }>
+  memGraph(a?: { limit?: number; q?: string }): Promise<MemGraph>
   memEntitiesPage(a?: { type?: EntityType | ""; sort?: string; q?: string; offset?: number; limit?: number }): Promise<Paged<MemEntity>>
   memEntity(id: number): Promise<MemEntityDetail | null>
   memRelationsPage(a?: { sort?: string; q?: string; offset?: number; limit?: number }): Promise<Paged<MemRelation>>

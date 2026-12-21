@@ -84,6 +84,7 @@ export const sqiril = {
   usageGet: () => invoke('usage:get'),
   usageReset: () => invoke('usage:reset'),
   kbEdit: (id, text) => invoke('kb:edit', id, text),
+  memGraph: (a) => invoke('mem:graph', a ?? {}),
   memEntitiesPage: (a) => invoke('mem:entitiesPage', a ?? {}),
   memEntity: (id) => invoke('mem:entity', id),
   memRelationsPage: (a) => invoke('mem:relationsPage', a ?? {}),

@@ -260,6 +260,35 @@ const SELECT = `SELECT r.id, r.subj, s.name AS subj_name, s.type AS subj_type, r
   r.source, r.confidence, r.pinned, r.shelved, r.expires, r.superseded_by, r.created, r.updated, r.use_count, r.last_used, r.src, r.evidence, r.locator
   FROM relations r JOIN entities s ON s.id = r.subj LEFT JOIN entities o ON o.id = r.obj`;
 
+/**
+ * A bounded picture of the graph for a canvas: the entities with the most going on (You first), and the current relations that join two of them.
+ * With q, the entities whose name or alias contains it and the ones linked to them instead. Facts that are only a value (no second entity) are not
+ * edges; they are counted in each node's `facts`. { nodes, edges, total (entities in all), shown }.
+ */
+export function graph({ limit = 250, q = '' } = {}) {
+  ensureYou();
+  const db = getDb(), now = Date.now(), cap = Math.min(600, Math.max(20, Number(limit) | 0 || 250));
+  const total = db.prepare('SELECT count(*) AS n FROM entities').get().n;
+  const needle = String(q || '').trim().toLowerCase().slice(0, 100);
+  const COUNT = `(SELECT count(*) FROM relations r WHERE (r.subj = e.id OR r.obj = e.id) AND ${LIVE})`;
+  const FACTS = `(SELECT count(*) FROM relations r WHERE r.subj = e.id AND r.obj = 0 AND ${LIVE})`;
+  const cols = `e.id, e.name, e.type, e.subtype, ${COUNT} AS relations, ${FACTS} AS facts`;
+  let rows;
+  if (needle) {
+    const hit = db.prepare(`SELECT ${cols} FROM entities e WHERE instr(lower(e.name), ?) > 0 OR instr(',' || e.aliases || ',', ?) > 0 ORDER BY e.id = ${YOU} DESC, relations DESC LIMIT ?`).all(now, now, needle, needle, Math.ceil(cap / 2));
+    const ids = hit.map((r) => r.id);
+    const near = ids.length ? db.prepare(`SELECT ${cols} FROM entities e WHERE e.id IN (SELECT obj FROM relations r WHERE r.subj IN (${ids.map(() => '?').join(',')}) AND r.obj <> 0 AND ${LIVE}
+        UNION SELECT subj FROM relations r WHERE r.obj IN (${ids.map(() => '?').join(',')}) AND ${LIVE}) ORDER BY relations DESC LIMIT ?`).all(now, now, ...ids, now, ...ids, now, cap) : [];
+    const seen = new Set(ids); rows = [...hit, ...near.filter((r) => !seen.has(r.id))].slice(0, cap);
+  } else {
+    rows = db.prepare(`SELECT ${cols} FROM entities e ORDER BY e.id = ${YOU} DESC, relations DESC, e.updated DESC LIMIT ?`).all(now, now, cap);
+  }
+  const ids = rows.map((r) => r.id);
+  const edges = ids.length < 2 ? [] : db.prepare(`SELECT r.id, r.subj AS source, r.obj AS target, r.pred, r.text, r.pinned, r.source AS kind, r.confidence, r.evidence, r.locator
+      FROM relations r WHERE r.obj <> 0 AND r.subj IN (${ids.map(() => '?').join(',')}) AND r.obj IN (${ids.map(() => '?').join(',')}) AND ${LIVE} ORDER BY r.pinned DESC, r.updated DESC LIMIT 3000`).all(...ids, ...ids, now);
+  return { nodes: rows.map((r) => ({ id: r.id, name: r.name, type: r.type, subtype: r.subtype || '', relations: r.relations, facts: r.facts })), edges, total, shown: rows.length };
+}
+
 /** Current relations, newest first; only those of one entity when eid is given. */
 export function relations({ eid, limit = 1000 } = {}) {
   const now = Date.now();

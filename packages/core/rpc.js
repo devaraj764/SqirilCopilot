@@ -186,6 +186,7 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mem:entitiesPage": (a) => mem.entitiesPage({ type: a?.type, sort: a?.sort, q: a?.q, offset: a?.offset, limit: a?.limit }),
     "mem:relationsPage": (a) => mem.relationsPage({ sort: a?.sort, q: a?.q, offset: a?.offset, limit: a?.limit }),
     "mem:keywordsPage": (a) => mem.keywordsPage({ sort: a?.sort, q: a?.q, offset: a?.offset, limit: a?.limit }),
+    "mem:graph": (a) => mem.graph({ limit: a?.limit, q: a?.q }),
     "mem:entity": (id) => mem.entityDetail(id),
     "mem:search": (q) => mem.search(String(q || ""), 12),
     "mem:remember": (text) => tryIt(() => mem.remember({ text })),
