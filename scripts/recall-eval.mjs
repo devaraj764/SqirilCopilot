@@ -5,6 +5,7 @@
 //   node scripts/recall-eval.mjs                 all tasks
 //   node scripts/recall-eval.mjs --only flight   only tasks whose id contains "flight"
 //   node scripts/recall-eval.mjs --verbose       also print what was handed over for every task
+//   node scripts/recall-eval.mjs --ask           the questions the Copilot asks its memory mid-task, instead of the task starts (add --pick to let a model check)
 //   node scripts/recall-eval.mjs --pick          also let a model check the candidates first (the way a real task does):
 //                                                SQIRIL_EVAL_PROVIDER=claude-code [SQIRIL_EVAL_MODEL=sonnet], or SQIRIL_EVAL_URL + SQIRIL_EVAL_MODEL + SQIRIL_EVAL_KEY
 //
@@ -32,6 +33,15 @@ export function buildWorld(world, { mem, db }) {
   for (const r of world.relations.filter((x) => !x.old && !x.expired)) put(r);
   // spread the ages so "recent" means something: the first listed are the most recent, each next one a few hours older
   db.exec(`UPDATE relations SET updated = ${Date.now()} - id * 18000000, created = ${Date.now()} - id * 18000000`);
+}
+
+/** One question the Copilot asks its memory in the middle of a task (the search_knowledge tool), scored the same way. */
+export async function runAsk(c, { askMemory, pick }) {
+  const out = await askMemory(c.question, { pick });
+  const lines = out.relations.map((r) => `- ${r.text}`), block = lines.join('\n');
+  const missed = c.want.filter((w) => !new RegExp(w, 'i').test(block)), leaked = c.avoid.filter((w) => new RegExp(w, 'i').test(block));
+  const found = c.want.length - missed.length, tooMany = lines.length > (c.maxShown ?? 99);
+  return { id: c.id, verified: !!out.verified, goal: c.question, shown: lines.length, wanted: c.want.length, found, missed, leaked, tooMany, maxShown: c.maxShown, noise: Math.max(0, lines.length - found), lines, pass: !missed.length && !leaked.length && !tooMany };
 }
 
 /** The lines of facts, earlier tasks and saved items in the block recall() made. */
@@ -76,11 +86,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   }
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
   const verbose = process.argv.includes('--verbose');
-  const cases = set.cases.filter((c) => !only || c.id.includes(only));
-  console.log(`${cases.length} tasks · a Brain of ${mem.relations({ limit: 5000 }).length} facts · plain words only (no semantic search) · ${usePick ? 'a model checks the candidates' : 'rules only'}\n`);
+  const asking = process.argv.includes('--ask');
+  const cases = (asking ? set.asks : set.cases).filter((c) => !only || c.id.includes(only));
+  console.log(`${cases.length} ${asking ? 'questions' : 'tasks'} · a Brain of ${mem.relations({ limit: 5000 }).length} facts · plain words only (no semantic search) · ${usePick ? 'a model checks the candidates' : 'rules only'}\n`);
   const results = [];
   for (const c of cases) {
-    const t0 = Date.now(), r = await runTask(c, { recall: mem.recall, pick }); r.ms = Date.now() - t0;
+    const t0 = Date.now(), r = asking ? await runAsk(c, { askMemory: mem.askMemory, pick }) : await runTask(c, { recall: mem.recall, pick }); r.ms = Date.now() - t0;
     results.push(r);
     const why = [...r.missed.map((m) => `missing: ${m}`), ...r.leaked.map((m) => `should not be there: ${m}`), r.tooMany && `showed ${r.shown} facts, at most ${r.maxShown}`].filter(Boolean);
     console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.shown} shown${usePick ? `${r.verified ? ', checked' : ', rules only'}, ${(r.ms / 1000).toFixed(1)}s` : ''})${why.length ? '\n        ' + why.join('\n        ') : ''}${verbose ? '\n' + r.lines.map((l) => '          ' + l).join('\n') : ''}`);

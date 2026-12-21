@@ -492,6 +492,33 @@ const PERSONAL = /\b(my|mine|myself|our|ours|i'm|i've|i'd|i'll|i am|i have|i tol
 const ASKS_ABOUT_SELF = /\b(do|am|did|should|can|could|would|will|have|has|was)\s+i\b/i;
 export const needsMemory = (goal, host = '') => PERSONAL.test(String(goal || '')) || ASKS_ABOUT_SELF.test(String(goal || '')) || entitiesIn(goal, host).size > 0;
 
+/**
+ * The Copilot asking its memory a question in the middle of a task (the search_knowledge tool). Searching by the words of the question
+ * misses what is worded differently ("dietary needs" never matches "Is vegetarian"), so the candidates are the matches plus the strongest
+ * notes about the user plus what is linked to anything the question names, and a model checks which of them answer it (`opts.pick`, see
+ * verify.js). Without it, or when it fails, this is the plain search. Returns {relations, entities, items, verified}.
+ */
+export async function askMemory(question, { pick, limit = 8 } = {}) {
+  ensureYou();
+  const q = clip(question, 300);
+  const found = await search(q, 30);
+  let chosen = null, verified = false;
+  if (pick && q) {
+    const hit = entitiesIn(q);
+    const all = relations({ limit: 2000 });
+    const mine = all.filter((r) => r.subj === YOU || r.obj === YOU).sort((a, b) => weigh(b) - weigh(a)).slice(0, 40);
+    const linked = all.filter((r) => hit.has(r.subj) || hit.has(r.obj)).slice(0, 20);
+    const seen = new Set(), pool = [];
+    for (const r of [...found.relations, ...linked, ...mine]) if (r && !seen.has(r.id)) { seen.add(r.id); pool.push(r); }
+    const list = pool.slice(0, 60);
+    if (list.length) {
+      const keep = await Promise.resolve(pick(q, list.map((r) => ({ id: r.id, text: line(r), pinned: false })))).catch(() => null);
+      if (keep instanceof Set) { chosen = list.filter((r) => keep.has(r.id)); verified = true; }
+    }
+  }
+  return { relations: (chosen ?? found.relations).slice(0, chosen ? 12 : limit), entities: found.entities, items: found.items, verified };
+}
+
 const MAX_NOTES_SHOWN = 8; // without a check by the model: at most this many notes beyond the pinned ones, the ones the task touches first
 /**
  * `opts.pick(goal, notes)` is optional: an async function that answers with the Set of note ids the task needs (see verify.js), or null.

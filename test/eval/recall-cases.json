@@ -797,5 +797,149 @@
    "maxShown": 8,
    "note": ""
   }
+ ],
+ "asks": [
+  {
+   "id": "diet",
+   "question": "dietary needs or restrictions",
+   "want": [
+    "vegetarian",
+    "peanuts"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "seat",
+   "question": "seat preference when flying",
+   "want": [
+    "aisle seat"
+   ],
+   "avoid": [
+    "Bruno"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "who-priya",
+   "question": "who is Priya",
+   "want": [
+    "Priya Nair is their manager"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "reply-language",
+   "question": "which language to reply in",
+   "want": [
+    "Telugu, English and Hindi"
+   ],
+   "avoid": [
+    "Bruno"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "answer-style",
+   "question": "how does the user like answers written",
+   "want": [
+    "short bullet points"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "commute",
+   "question": "how does the user get to work",
+   "want": [
+    "metro line 2"
+   ],
+   "avoid": [
+    "Bruno"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "design-software",
+   "question": "design software they use",
+   "want": [
+    "Figma"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "cannot-eat",
+   "question": "anything they cannot eat",
+   "want": [
+    "peanuts"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "insurance",
+   "question": "when does their health insurance renew",
+   "want": [
+    "August"
+   ],
+   "avoid": [
+    "Bruno"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "sister-where",
+   "question": "who is the user's sister and where does she live",
+   "want": [
+    "Meera is their sister",
+    "Meera lives in Bengaluru"
+   ],
+   "avoid": [
+    "Bruno"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "code-editor",
+   "question": "what editor do they write code in",
+   "want": [
+    "VS Code"
+   ],
+   "avoid": [
+    "Bruno",
+    "gym"
+   ],
+   "maxShown": 4
+  },
+  {
+   "id": "unrelated",
+   "question": "capital of France",
+   "want": [],
+   "avoid": [
+    "Pune",
+    "Acme",
+    "Bruno",
+    "gym",
+    "vegetarian"
+   ],
+   "maxShown": 0
+  }
  ]
 }

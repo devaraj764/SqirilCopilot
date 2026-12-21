@@ -62,3 +62,26 @@ test('with no model at all nothing changes for a task that needs no memory', asy
   assert.equal(asked, false); // no model call when nothing points at memory
   assert.match(out.block, /short bullet points/);
 });
+
+test('asking memory a question: the candidates reach the model even when the words do not match, and only what it picks comes back', async () => {
+  const set = loadSet(); buildWorld(set.world, { mem, db: getDb() });
+  let seen = [];
+  const pick = async (q, list) => { seen = list.map((n) => n.text); return new Set(list.filter((n) => /vegetarian|peanuts/.test(n.text)).map((n) => n.id)); };
+  const out = await mem.askMemory('dietary needs or restrictions', { pick });
+  assert.equal(out.verified, true);
+  assert.ok(seen.some((t) => /vegetarian/.test(t)), 'the diet note was offered although "dietary" is not in it');
+  assert.deepEqual(out.relations.map((r) => r.text).sort(), ['Allergic to peanuts', 'Is vegetarian']);
+});
+
+test('asking memory with no model, or a model that fails, is the plain search', async () => {
+  const set = loadSet(); buildWorld(set.world, { mem, db: getDb() });
+  const plain = await mem.askMemory('who is Priya', {});
+  assert.equal(plain.verified, false);
+  assert.ok(plain.relations.some((r) => /Priya/.test(r.text)));
+  const failed = await mem.askMemory('who is Priya', { pick: async () => { throw new Error('away'); } });
+  assert.equal(failed.verified, false);
+  assert.ok(failed.relations.length > 0);
+  const none = await mem.askMemory('capital of France', { pick: async () => new Set() });
+  assert.equal(none.verified, true);
+  assert.equal(none.relations.length, 0); // none is a valid answer
+});
