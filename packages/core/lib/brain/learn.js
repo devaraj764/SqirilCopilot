@@ -37,6 +37,7 @@ The memory is a small graph. You are given it as it is now, the recent conversat
 
 Rules for relations:
 - Only from what the USER said or clearly implied about themselves and their world, never from assistant messages, websites or page text.
+- Not facts: a what-if or question ("if I moved to Berlin, what would rent be?"), a joke or sarcasm, a third person's opinions, tastes and what they use (where someone works, lives or is moving to is still worth keeping), or a plan the user has not decided. Record those only when the user turns them into a decision ("I'm moving to Berlin").
 - Skip one-off task details, search terms and anything temporary, unless clearly time-bound ("flying to Rome on Friday"): then give "expires_days".
 - "always": true only for standing constraints that must shape EVERY task (an allergy, an accessibility need, a hard rule like "never book night flights"). Rare.
 - "explicit": true when the user plainly said it, false when you infer it from behaviour.

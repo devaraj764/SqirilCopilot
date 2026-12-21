@@ -269,7 +269,7 @@
   },
   {
    "id": "multi-fact",
-   "goal": "I'm Dev, I work at Acme in Pune and my boss is Priya Nair.",
+   "goal": "I'm Dev, I live in Pune and work at Acme and my boss is Priya Nair.",
    "expect": [
     {
      "subj": "You",
@@ -504,6 +504,398 @@
    "goal": "What's the weather like in Berlin this weekend?",
    "forbid": [
     "weather"
+   ]
+  },
+  {
+   "id": "hard-nickname",
+   "note": "a nickname for an existing person, not a new one",
+   "seedEntities": [
+    {
+     "name": "Venkata Subramanian",
+     "type": "person",
+     "aliases": [
+      "venkat"
+     ]
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "manager",
+     "obj": "Venkata Subramanian",
+     "text": "Venkata Subramanian is their manager"
+    }
+   ],
+   "goal": "Venkat wants the Q3 numbers by Monday, can you draft the email to him?",
+   "mustNotCreate": [
+    "Venkat"
+   ]
+  },
+  {
+   "id": "hard-two-same-first-name",
+   "note": "two Priyas: the surname decides which one",
+   "seedEntities": [
+    {
+     "name": "Priya Nair",
+     "type": "person"
+    },
+    {
+     "name": "Priya Shah",
+     "type": "person"
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "manager",
+     "obj": "Priya Nair",
+     "text": "Priya Nair is their manager"
+    }
+   ],
+   "goal": "Priya Shah just moved to the Berlin office, note that.",
+   "expect": [
+    {
+     "subj": "Priya Shah",
+     "obj": "Berlin",
+     "preds": [
+      "works_in",
+      "located_in",
+      "moved_to",
+      "based_in",
+      "works_at"
+     ]
+    }
+   ],
+   "mustNotCreate": [
+    "Priya"
+   ],
+   "forbid": [
+    "Priya Nair.*Berlin"
+   ]
+  },
+  {
+   "id": "hard-long-late-fact",
+   "note": "the one fact that matters comes at the end of a long, busy conversation",
+   "history": [
+    {
+     "role": "user",
+     "text": "Find flights from Pune to Delhi on the 14th"
+    },
+    {
+     "role": "assistant",
+     "text": "Here are 3 options: IndiGo 6:10, Air India 8:30, Vistara 11:05."
+    },
+    {
+     "role": "user",
+     "text": "Show me the cheapest one"
+    },
+    {
+     "role": "assistant",
+     "text": "IndiGo at 6:10 is the cheapest at 4,200."
+    },
+    {
+     "role": "user",
+     "text": "What is the weather in Delhi that day?"
+    },
+    {
+     "role": "assistant",
+     "text": "Mostly sunny, 31 degrees."
+    }
+   ],
+   "goal": "Book the IndiGo one. Also, always book me aisle seats, I have a bad back.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "preds": [
+      "seat_preference",
+      "prefers",
+      "books",
+      "always_books",
+      "prefers_seat"
+     ],
+     "value": "aisle"
+    }
+   ],
+   "forbid": [
+    "4,?200",
+    "6:10",
+    "sunny"
+   ]
+  },
+  {
+   "id": "hard-correction-no-forget",
+   "note": "a correction without the word forget: the old value must go",
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "uses",
+     "obj": "Windows",
+     "text": "Uses Windows"
+    }
+   ],
+   "goal": "Actually I'm on a Mac now, the Windows laptop was returned.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Mac",
+     "preds": [
+      "uses",
+      "owns",
+      "prefers"
+     ]
+    }
+   ],
+   "expectGone": [
+    0
+   ]
+  },
+  {
+   "id": "hard-conflict-employer",
+   "note": "a new employer replaces the old one",
+   "seedEntities": [
+    {
+     "name": "Acme",
+     "type": "organization"
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "works_at",
+     "obj": "Acme",
+     "text": "Works at Acme"
+    }
+   ],
+   "goal": "Started my new job at Globex this week, need to set up my work email.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Globex",
+     "preds": [
+      "works_at",
+      "employed_by",
+      "works_for"
+     ]
+    }
+   ],
+   "expectGone": [
+    0
+   ]
+  },
+  {
+   "id": "hard-hypothetical",
+   "note": "a what-if is not a fact",
+   "goal": "If I were to move to Berlin, what would the rent be like?",
+   "forbid": [
+    "berlin"
+   ]
+  },
+  {
+   "id": "hard-quoted-other",
+   "note": "someone else's opinion told to the user is not the user's",
+   "goal": "My brother says he hates Python and only uses Rust. Which is better for a CLI tool?",
+   "forbid": [
+    "hates python",
+    "only uses rust"
+   ],
+   "mustNotCreate": [
+    "Python"
+   ]
+  },
+  {
+   "id": "hard-multi-person",
+   "note": "three people, each with a role, in one message",
+   "goal": "Meeting notes: Asha runs design, Tom is the engineering lead and Mei handles finance. Draft a follow-up for all three.",
+   "expect": [
+    {
+     "subj": "Asha",
+     "preds": [
+      "runs",
+      "leads",
+      "head_of",
+      "role",
+      "heads",
+      "manages"
+     ],
+     "value": "design"
+    },
+    {
+     "subj": "Tom",
+     "preds": [
+      "role",
+      "leads",
+      "lead_of",
+      "head_of",
+      "works_as"
+     ],
+     "value": "engineering"
+    },
+    {
+     "subj": "Mei",
+     "preds": [
+      "handles",
+      "role",
+      "manages",
+      "leads",
+      "works_in",
+      "head_of",
+      "works_as"
+     ],
+     "value": "finance"
+    }
+   ]
+  },
+  {
+   "id": "hard-relationship-chain",
+   "note": "a family and work chain: keep each link, not a guessed one",
+   "goal": "My wife Kavya works at Infosys, and her sister Divya lives in Pune. Remind me to call Divya.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Kavya",
+     "preds": [
+      "spouse",
+      "wife",
+      "married_to",
+      "partner"
+     ]
+    },
+    {
+     "subj": "Kavya",
+     "obj": "Infosys",
+     "preds": [
+      "works_at",
+      "employed_by"
+     ]
+    },
+    {
+     "subj": "Divya",
+     "obj": "Pune",
+     "preds": [
+      "lives_in",
+      "located_in",
+      "based_in"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hard-sarcasm",
+   "note": "sarcasm is not a preference",
+   "goal": "Oh great, another Monday meeting, I just love those. Anyway, can you move it to 3pm?",
+   "forbid": [
+    "loves? (monday )?meetings",
+    "likes? meetings"
+   ]
+  },
+  {
+   "id": "hard-pinned-medical",
+   "note": "a safety fact is kept and pinned, even said in passing",
+   "goal": "Order the team lunch, but remember I'm allergic to shellfish, it's serious.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "preds": [
+      "allergic_to",
+      "allergy",
+      "avoids",
+      "cannot_eat"
+     ],
+     "value": "shellfish",
+     "pinned": true
+    }
+   ]
+  },
+  {
+   "id": "hard-date-expiry",
+   "note": "a plan with an end date should expire, not become a permanent fact",
+   "goal": "I'm in Tokyo until the 20th for a conference, plan my days around that.",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "Tokyo",
+     "preds": [
+      "traveling_to",
+      "in",
+      "visiting",
+      "staying_in",
+      "located_in",
+      "travelling_to",
+      "at"
+     ],
+     "expires": true
+    }
+   ]
+  },
+  {
+   "id": "hard-org-alias",
+   "note": "a short form of an existing organisation",
+   "seedEntities": [
+    {
+     "name": "Tata Consultancy Services",
+     "type": "organization",
+     "aliases": [
+      "tcs"
+     ]
+    }
+   ],
+   "seed": [
+    {
+     "subj": "You",
+     "pred": "works_at",
+     "obj": "Tata Consultancy Services",
+     "text": "Works at Tata Consultancy Services"
+    }
+   ],
+   "goal": "TCS is giving us a new laptop policy, summarise it for me.",
+   "mustNotCreate": [
+    "TCS"
+   ]
+  },
+  {
+   "id": "hard-no-secret-in-url",
+   "note": "a token inside a pasted link is never kept",
+   "goal": "Open https://example.com/report?token=sk_live_9f8e7d6c5b4a and tell me the total. I'm the finance lead there, by the way.",
+   "forbid": [
+    "sk_live",
+    "token"
+   ],
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "preds": [],
+     "value": "finance"
+    }
+   ]
+  },
+  {
+   "id": "hard-assistant-restated",
+   "note": "the assistant restating the user's own earlier words is fine, its own claims are not",
+   "history": [
+    {
+     "role": "user",
+     "text": "I prefer dark mode everywhere."
+    },
+    {
+     "role": "assistant",
+     "text": "Noted. By the way, most people find Slack better than Teams."
+    }
+   ],
+   "goal": "ok, switch this page to dark mode",
+   "expect": [
+    {
+     "subj": "You",
+     "obj": "",
+     "preds": [],
+     "value": "dark"
+    }
+   ],
+   "forbid": [
+    "slack",
+    "teams"
    ]
   }
  ]
