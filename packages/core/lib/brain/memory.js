@@ -23,7 +23,7 @@ export const keyOf = (t) => String(t || '').toLowerCase().replace(/^www\./, '').
 const clip = (t, n) => String(t ?? '').trim().replace(/\s+/g, ' ').slice(0, n);
 const predOf = (p) => String(p || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'note';
 export const said = (p) => predOf(p).replace(/_/g, ' ');
-export const ME = new Set(['you', 'me', 'i', 'user', 'the user', 'myself']);
+const ME = new Set(['you', 'me', 'i', 'user', 'the user', 'myself']);
 
 function ensureYou() {
   const db = getDb();

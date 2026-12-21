@@ -172,9 +172,9 @@ const MIGRATIONS = [
    CREATE INDEX task_runs_recent ON task_runs(started DESC);
    CREATE TABLE task_events (task TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '',
      ms INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(task, seq)) STRICT;`,
-  // Facts read from files (facts.js). fact_sources is one row per file read; a relation made from it keeps the quote and where in the file it
-  // was (evidence, locator) and the row it came from (src), so a changed or deleted file takes its facts with it. subtype is the finer kind
-  // (event, conversation) of an entity inside memory's eight types; an entity's src is the file that created it (0: the user or the learner).
+  // Proof for a fact: evidence is the words it rests on and locator where they were. fact_sources, src and subtype came with a feature that read
+  // files into the graph; that was taken out (documents stay searchable text only), so nothing writes fact_sources or src now. They stay because
+  // a database that already ran this step cannot un-run it; evidence and locator are used for facts learned from conversations.
   `CREATE TABLE fact_sources (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL DEFAULT '', tool TEXT NOT NULL DEFAULT '', imported INTEGER NOT NULL) STRICT;
    ALTER TABLE relations ADD COLUMN src INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE relations ADD COLUMN evidence TEXT NOT NULL DEFAULT '';

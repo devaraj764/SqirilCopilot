@@ -30,7 +30,6 @@ import { resolveCommand, envFor } from "./lib/base/bin.js";
 import { pathReady } from "./lib/base/shell-path.js";
 import * as mem from "./lib/brain/memory.js";
 import * as kb from "./lib/brain/knowledge.js";
-import * as facts from "./lib/brain/facts.js";
 import * as emb from "./lib/brain/embed.js";
 import * as siteKnowledge from "./lib/sites/site-packs.js";
 import * as mapStore from "./lib/sites/map-store.js";
@@ -202,9 +201,6 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     "mem:confirmRelation": (id) => { mem.confirmRelation(id); },
     "mem:relationHistory": (id) => mem.relationHistory(id),
     "mem:deleteRelation": (id) => { mem.removeRelation(id); },
-    "facts:status": () => ({ reader: facts.readerStatus(), sources: facts.sources() }),
-    "facts:installReader": async () => { try { await facts.installReader(); return { ok: true, ...facts.readerStatus() }; } catch (e) { return { ok: false, error: String(e?.message || e) }; } },
-    "facts:forget": (id) => { const r = facts.retractSource(Number(id)); return { ok: true, ...r }; },
     "mem:shelveRelation": (id, on) => { mem.shelveRelation(id, !!on); },
     "mem:shelveEntity": (id, on) => tryIt(() => ({ changed: mem.shelveEntity(id, !!on) })),
     "mem:shelved": () => mem.shelved(),

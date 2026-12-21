@@ -60,7 +60,6 @@ export interface MemKeyword { word: string; entities: { id: number; name: string
 export interface PageWatch { id: string; url: string; title: string; selector: string; kind: 'change' | 'contains' | 'gone' | 'below' | 'above'; text: string; value: number | null; every: number; created: number; next: number; checked: number; error: string; number: number | null; hit: boolean }
 export interface ScheduledTask { id: string; goal: string; every: 'hourly' | 'daily' | 'weekly'; next: number }
 type Res = { ok: boolean; error?: string; id?: number }
-export interface FactsStatus { reader: { installed: boolean; version: string; available: boolean; repo: string }; sources: { id: number; path: string; tool: string; imported: number; relations: number }[] }
 /** One row of the file manager: a My files file, one attached in a chat, or one the Copilot made. */
 export interface ManagedFile { ref: string; source: 'my' | 'chat' | 'made'; name: string; label: string; note: string; size: number; at: number; missing: boolean; inBrain: boolean; chatId: string; chatTitle: string }
 export interface MyFile { id: string; inBrain: boolean; label: string; note: string; name: string; size: number; added: number; missing: boolean }
@@ -139,9 +138,6 @@ export interface SqirilApi {
   kbDelete(id: number): Promise<void>
   kbShelve(id: number, on: boolean): Promise<void>
   kbClear(): Promise<void>
-  factsStatus(): Promise<FactsStatus>
-  factsInstallReader(): Promise<{ ok: boolean; error?: string }>
-  factsForget(id: number): Promise<{ ok: boolean; relations: number; entities: number }>
   stop(): void
   pause(takeOver?: boolean): void
   resume(): void
