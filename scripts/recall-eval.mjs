@@ -5,6 +5,8 @@
 //   node scripts/recall-eval.mjs                 all tasks
 //   node scripts/recall-eval.mjs --only flight   only tasks whose id contains "flight"
 //   node scripts/recall-eval.mjs --verbose       also print what was handed over for every task
+//   node scripts/recall-eval.mjs --pick          also let a model check the candidates first (the way a real task does):
+//                                                SQIRIL_EVAL_PROVIDER=claude-code [SQIRIL_EVAL_MODEL=sonnet], or SQIRIL_EVAL_URL + SQIRIL_EVAL_MODEL + SQIRIL_EVAL_KEY
 //
 // No model is called: recall() today is rules, names, trigger words and (when installed) meaning. Everything is written to a
 // throwaway data folder, never to ~/.sqiril-copilot. Semantic search is off here, so this is the plain-words floor.
@@ -36,14 +38,14 @@ export function buildWorld(world, { mem, db }) {
 const factLines = (block) => String(block || '').split('\n').filter((l) => l.startsWith('- '));
 
 /** Run one task and score it. */
-export async function runTask(c, { recall }) {
-  const out = await recall(c.goal, c.host || '');
+export async function runTask(c, { recall, pick }) {
+  const out = await recall(c.goal, c.host || '', { pick });
   const block = out.block || '', lines = factLines(block);
   const missed = c.want.filter((w) => !new RegExp(w, 'i').test(block));
   const leaked = c.avoid.filter((w) => new RegExp(w, 'i').test(block));
   const tooMany = lines.length > (c.maxShown ?? 99);
   const found = c.want.length - missed.length;
-  return { id: c.id, goal: c.goal, shown: lines.length, wanted: c.want.length, found, missed, leaked, tooMany, maxShown: c.maxShown, noise: Math.max(0, lines.length - found), lines, pass: !missed.length && !leaked.length && !tooMany };
+  return { id: c.id, verified: !!out.verified, goal: c.goal, shown: lines.length, wanted: c.want.length, found, missed, leaked, tooMany, maxShown: c.maxShown, noise: Math.max(0, lines.length - found), lines, pass: !missed.length && !leaked.length && !tooMany };
 }
 
 export function summarize(results) {
@@ -62,16 +64,26 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const [{ getDb }, mem] = await Promise.all([core('lib/base/db.js'), core('lib/brain/memory.js')]);
   const set = loadSet();
   buildWorld(set.world, { mem, db: getDb() });
+  let pick;
+  const usePick = process.argv.includes('--pick');
+  if (usePick) {
+    const [settings, { makePick }] = await Promise.all([core('lib/base/settings.js'), core('lib/brain/verify.js')]);
+    const KEY = process.env.SQIRIL_EVAL_KEY || '', url = process.env.SQIRIL_EVAL_URL || '', model = process.env.SQIRIL_EVAL_MODEL || '', agent = process.env.SQIRIL_EVAL_PROVIDER || '';
+    if (url) await settings.save({ provider: 'api', apiConnections: [{ id: 'eval', name: 'eval', url, model }], apiKeys: { eval: KEY }, apiActive: 'eval' });
+    else if (agent) await settings.save({ provider: agent, models: model ? { [agent]: model } : {} });
+    else { console.log('--pick needs SQIRIL_EVAL_PROVIDER (a coding agent already signed in) or SQIRIL_EVAL_URL + SQIRIL_EVAL_MODEL + SQIRIL_EVAL_KEY.'); process.exit(2); }
+    pick = makePick(settings.load(), { timeoutMs: 60000 });
+  }
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
   const verbose = process.argv.includes('--verbose');
   const cases = set.cases.filter((c) => !only || c.id.includes(only));
-  console.log(`${cases.length} tasks · a Brain of ${mem.relations({ limit: 5000 }).length} facts · plain words only (no semantic search)\n`);
+  console.log(`${cases.length} tasks · a Brain of ${mem.relations({ limit: 5000 }).length} facts · plain words only (no semantic search) · ${usePick ? 'a model checks the candidates' : 'rules only'}\n`);
   const results = [];
   for (const c of cases) {
-    const r = await runTask(c, { recall: mem.recall });
+    const t0 = Date.now(), r = await runTask(c, { recall: mem.recall, pick }); r.ms = Date.now() - t0;
     results.push(r);
     const why = [...r.missed.map((m) => `missing: ${m}`), ...r.leaked.map((m) => `should not be there: ${m}`), r.tooMany && `showed ${r.shown} facts, at most ${r.maxShown}`].filter(Boolean);
-    console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.shown} shown)${why.length ? '\n        ' + why.join('\n        ') : ''}${verbose ? '\n' + r.lines.map((l) => '          ' + l).join('\n') : ''}`);
+    console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.shown} shown${usePick ? `${r.verified ? ', checked' : ', rules only'}, ${(r.ms / 1000).toFixed(1)}s` : ''})${why.length ? '\n        ' + why.join('\n        ') : ''}${verbose ? '\n' + r.lines.map((l) => '          ' + l).join('\n') : ''}`);
   }
   const s = summarize(results);
   console.log(`\n${s.passed}/${s.tasks} passed · wanted facts found ${s.found}/${s.wanted} (${Math.round(s.recall * 100)}%) · should-not-be-there ${s.leaked} · over the limit ${s.overMax} · facts shown per task ${s.meanShown.toFixed(1)} · of what was shown, asked for ${Math.round(s.precision * 100)}%`);

@@ -1,5 +1,7 @@
 // Shared prompt pieces for the agents Sqiril runs (see cli-agent.js).
 import { recall, touch } from '../brain/memory.js';
+import { makePick } from '../brain/verify.js';
+import * as settings from '../base/settings.js';
 import { touch as touchItems } from '../brain/knowledge.js';
 import * as myfiles from '../brain/myfiles.js';
 import { dir as madeDir } from '../brain/madefiles.js';
@@ -10,7 +12,8 @@ let lastRecall = { goal: '', at: 0, used: [], relations: [], items: [] };
 /** What the last task was given from memory (shown on the Brain page so wrong ones can be fixed). */
 export const lastRecalled = () => lastRecall;
 export async function recallFor(goal, emit, host = '') {
-  const { block, used, ids } = await recall(goal, host).catch(() => ({ block: '', used: [], ids: { entities: [], relations: [], items: [] } }));
+  let pick; try { pick = makePick(settings.load()); } catch { /* no settings: rules choose */ }
+  const { block, used, ids } = await recall(goal, host, { pick }).catch(() => ({ block: '', used: [], ids: { entities: [], relations: [], items: [] } }));
   try { touch(ids); touchItems(ids.items || []); } catch { /* usage counts are optional */ }
   lastRecall = { goal: String(goal).slice(0, 200), at: Date.now(), used, relations: ids.relations || [], items: ids.items || [] };
   if (used.length) emit('status', `Using your knowledge: ${used.slice(0, 3).join('; ')}${used.length > 3 ? ` (+${used.length - 3} more)` : ''}`);
