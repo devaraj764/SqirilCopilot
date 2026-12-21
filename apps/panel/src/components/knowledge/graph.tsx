@@ -13,6 +13,9 @@ import { Empty, said, TYPES } from "./shared"
 
 const HEX: Record<EntityType, string> = { person: "#f59e0b", organization: "#8b5cf6", place: "#10b981", site: "#0ea5e9", project: "#f97316", product: "#ef4444", topic: "#ec4899", thing: "#94a3b8" }
 const YOU = 1
+type Opts = { names: boolean; labels: boolean; inferred: boolean }
+const OPTS_KEY = "sqiril-brain-graph"
+const readOpts = (): Opts => { try { return { names: true, labels: false, inferred: true, ...JSON.parse(localStorage.getItem(OPTS_KEY) || "{}") } } catch { return { names: true, labels: false, inferred: true } } }
 type N = LNode & { name: string; type: EntityType; sub: string; relations: number; facts: number }
 type L = LLink & { e: GraphEdge }
 type View = { x: number; y: number; k: number }
@@ -28,16 +31,18 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
   const alpha = useRef(0)
   const hover = useRef<{ node: N | null; edge: L | null }>({ node: null, edge: null })
   const hidden = useRef<Set<EntityType>>(new Set())
+  const opt = useRef<Opts>(readOpts())
   const raf = useRef(0)
   const [data, setData] = useState<MemGraph | null>(null)
   const [q, setQ] = useState(""), [fq, setFq] = useState("")
   const [limit, setLimit] = useState(250)
   const [off, setOff] = useState<Set<EntityType>>(new Set())
+  const [opts, setOpts] = useState<Opts>(() => opt.current)
   const [tip, setTip] = useState<Tip | null>(null)
   const [error, setError] = useState("")
 
   useEffect(() => { const t = setTimeout(() => setFq(q.trim()), 300); return () => clearTimeout(t) }, [q])
-  useEffect(() => { hidden.current = off; draw() }, [off]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { hidden.current = off; opt.current = opts; draw(); try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)) } catch { /* private mode */ } }, [off, opts]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const size = () => { const r = wrap.current?.getBoundingClientRect(); return { w: Math.max(200, r?.width ?? 800), h: Math.max(240, r?.height ?? 520) } }
   const fit = useCallback(() => {
@@ -61,7 +66,7 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
     g.lineCap = "round"; g.font = "11px system-ui, sans-serif"; g.textAlign = "center"
     for (const l of sim.current.links) {
       const a = l.a as N, b = l.b as N
-      if (!shown(a) || !shown(b)) continue
+      if (!shown(a) || !shown(b) || (l.e.kind === "inferred" && !opt.current.inferred)) continue
       const on = hv.edge === l || (hv.node && (a.id === hv.node.id || b.id === hv.node.id))
       g.globalAlpha = hv.node || hv.edge ? (on ? 1 : 0.08) : 0.42
       g.strokeStyle = l.e.pinned ? "#f97316" : fg; g.lineWidth = (l.e.pinned ? 2.2 : on ? 1.8 : 1.1) / Math.max(0.6, k)
@@ -70,7 +75,7 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, ex = b.x - ux * (b.r + 2), ey = b.y - uy * (b.r + 2), s = 6 / Math.max(0.7, k)
       g.setLineDash([]); g.fillStyle = l.e.pinned ? "#f97316" : fg
       g.beginPath(); g.moveTo(ex, ey); g.lineTo(ex - ux * s - uy * s * 0.5, ey - uy * s + ux * s * 0.5); g.lineTo(ex - ux * s + uy * s * 0.5, ey - uy * s - ux * s * 0.5); g.closePath(); g.fill()
-      if (on || k > 1.5) { g.globalAlpha = on ? 1 : 0.8; g.fillStyle = fg; g.font = `${11 / Math.max(0.8, Math.min(k, 1.4))}px system-ui, sans-serif`; g.fillText(said(l.e.pred), (a.x + b.x) / 2, (a.y + b.y) / 2 - 3) }
+      if (on || opt.current.labels || k > 1.5) { g.globalAlpha = on ? 1 : 0.8; g.fillStyle = fg; g.font = `${11 / Math.max(0.8, Math.min(k, 1.4))}px system-ui, sans-serif`; g.fillText(said(l.e.pred), (a.x + b.x) / 2, (a.y + b.y) / 2 - 3) }
     }
     g.setLineDash([])
     for (const n of sim.current.nodes) {
@@ -80,7 +85,7 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
       g.beginPath(); g.arc(n.x, n.y, n.r, 0, Math.PI * 2); g.fill()
       if (hv.node === n) { g.strokeStyle = fg; g.lineWidth = 2 / k; g.stroke() }
       if (n.id === YOU) { g.fillStyle = "#fff"; g.font = "bold 11px system-ui, sans-serif"; g.fillText("You", n.x, n.y + 4) }
-      else if (k > 0.55 || n.relations > 2 || hv.node === n) { g.fillStyle = fg; g.font = `${11 / Math.max(0.75, Math.min(k, 1.3))}px system-ui, sans-serif`; g.fillText(n.name.length > 22 ? `${n.name.slice(0, 21)}…` : n.name, n.x, n.y + n.r + 12 / Math.max(0.75, Math.min(k, 1.3))) }
+      else if (hv.node === n || (opt.current.names && (k > 0.55 || n.relations > 2))) { g.fillStyle = fg; g.font = `${11 / Math.max(0.75, Math.min(k, 1.3))}px system-ui, sans-serif`; g.fillText(n.name.length > 22 ? `${n.name.slice(0, 21)}…` : n.name, n.x, n.y + n.r + 12 / Math.max(0.75, Math.min(k, 1.3))) }
     }
     g.globalAlpha = 1
   }, [])
@@ -125,7 +130,7 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
     for (const n of sim.current.nodes) { if (!vis(n)) continue; const d = Math.hypot(n.x - wx, n.y - wy); if (d <= n.r + 3 / k && d < best) { node = n; best = d } }
     if (node) return { node, edge: null as L | null }
     let edge: L | null = null; best = 6 / k
-    for (const l of sim.current.links) { if (!vis(l.a as N) || !vis(l.b as N)) continue; const d = distToSegment(wx, wy, l.a.x, l.a.y, l.b.x, l.b.y); if (d < best) { edge = l; best = d } }
+    for (const l of sim.current.links) { if (!vis(l.a as N) || !vis(l.b as N) || (l.e.kind === "inferred" && !opt.current.inferred)) continue; const d = distToSegment(wx, wy, l.a.x, l.a.y, l.b.x, l.b.y); if (d < best) { edge = l; best = d } }
     return { node: null as N | null, edge }
   }
   const onMove = (e: React.PointerEvent) => {
@@ -156,9 +161,12 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
 
   const g = data
   const toggle = (t: EntityType) => setOff((s) => { const n = new Set(s); if (n.has(t)) n.delete(t); else n.add(t); return n })
-  const present = TYPES.filter((t) => g?.nodes.some((n) => n.type === t.id))
+  const count = (t: EntityType) => g?.nodes.filter((n) => n.type === t).length ?? 0
+  const present = TYPES.filter((t) => count(t.id) > 0)
+  const flip = (k: keyof Opts) => setOpts((o) => ({ ...o, [k]: !o[k] }))
+  const box = "flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-muted"
   return (
-    <div className="grid gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -168,17 +176,8 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
         <Select aria-label="How many to show" className="w-36" value={String(limit)} onValueChange={(v) => setLimit(Number(v))} options={[{ value: "100", label: "Show up to 100" }, { value: "250", label: "Show up to 250" }, { value: "500", label: "Show up to 500" }]} />
         <Button size="sm" variant="outline" onClick={() => { fit(); draw() }}><Maximize2 />Fit</Button>
       </div>
-      {present.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" aria-label="Show or hide a kind">
-          {present.map((t) => (
-            <button key={t.id} type="button" aria-pressed={!off.has(t.id)} onClick={() => toggle(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${off.has(t.id) ? "opacity-40" : ""}`}>
-              <span className="size-2 rounded-full" style={{ background: HEX[t.id] }} />{t.label}
-            </button>
-          ))}
-        </div>
-      )}
-      <div ref={wrap} className="relative h-[min(68vh,640px)] min-h-72 overflow-hidden rounded-xl border bg-card text-foreground">
+      <div className="flex min-h-0 flex-1 gap-3">
+      <div ref={wrap} className="relative min-h-72 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card text-foreground">
         <canvas ref={cv} role="img" aria-label={g ? `Graph of ${g.shown} people and things and how they relate. The People & things tab lists the same.` : "Graph"} className="touch-none cursor-grab active:cursor-grabbing"
           onPointerMove={onMove} onPointerDown={onDown} onPointerUp={onUp} onPointerLeave={() => { hover.current = { node: null, edge: null }; setTip(null); draw() }} onWheel={onWheel} />
         {tip && (
@@ -191,9 +190,32 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
         {error && <div className="absolute inset-0 grid place-items-center p-6 text-sm text-destructive">{error}</div>}
         {g && g.nodes.length <= 1 && !error && <div className="absolute inset-0 grid place-items-center p-6"><Empty icon={Network} title={fq ? "Nothing matches" : "Nothing learned yet"} hint={fq ? "Try another name, or clear the search." : "People, places and things appear here as Sqiril Copilot learns about you while it works."} /></div>}
       </div>
+        <aside aria-label="What to show" className="hidden w-52 shrink-0 flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-3 sm:flex">
+          <fieldset className="grid gap-0.5">
+            <legend className="mb-1 flex w-full items-center justify-between text-xs font-medium">Show
+              <span className="flex gap-2 font-normal text-muted-foreground"><button type="button" className="hover:text-foreground" onClick={() => setOff(new Set())}>All</button><button type="button" className="hover:text-foreground" onClick={() => setOff(new Set(present.map((t) => t.id)))}>None</button></span>
+            </legend>
+            {present.length === 0 && <span className="px-1.5 text-xs text-muted-foreground">Nothing yet</span>}
+            {present.map((t) => (
+              <label key={t.id} className={box}>
+                <input type="checkbox" className="size-3.5 accent-primary" checked={!off.has(t.id)} onChange={() => toggle(t.id)} />
+                <span className="size-2 rounded-full" style={{ background: HEX[t.id] }} aria-hidden />
+                <span className="flex-1 truncate">{t.label}</span>
+                <span className="tabular-nums text-muted-foreground">{count(t.id)}</span>
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="grid gap-0.5 border-t pt-3">
+            <legend className="mb-1 text-xs font-medium">Details</legend>
+            <label className={box}><input type="checkbox" className="size-3.5 accent-primary" checked={opts.names} onChange={() => flip("names")} />Names on dots</label>
+            <label className={box}><input type="checkbox" className="size-3.5 accent-primary" checked={opts.labels} onChange={() => flip("labels")} />Words on lines</label>
+            <label className={box}><input type="checkbox" className="size-3.5 accent-primary" checked={opts.inferred} onChange={() => flip("inferred")} />Inferred (dashed) lines</label>
+          </fieldset>
+        </aside>
+      </div>
       <p className="text-xs text-muted-foreground">
         {g ? `Showing ${g.shown} of ${g.total.toLocaleString("en")} ${g.total === 1 ? "person or thing" : "people and things"}${fq ? " for this search" : ", the ones with the most going on"}.` : "Loading…"}
-        {" "}Drag to move, scroll to zoom, click a dot to open it. Orange lines are always used; dashed lines were inferred from what you did.
+        {" "}Drag to move, scroll to zoom, click a dot to open it. Orange lines are always used.
       </p>
     </div>
   )

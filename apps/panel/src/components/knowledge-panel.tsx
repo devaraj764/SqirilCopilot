@@ -101,25 +101,18 @@ function KnowledgeHome() {
   const openEntity = (id: number) => { setOpen(id); setQ("") }
   const fresh = !!last && !!last.at && Date.now() - last.at < 3 * 86400000 && last.relations.length + last.items.length > 0
 
-  const tabBtn = (t: TabDef, faint = false) => {
-    const on = tab === t.id && !hits && open === null
-    return (
-      <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setOpen(null); setQ(""); if (t.id !== tab) { setFilter(""); setFq("") } setTab(t.id) }}
-        className={cn("flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm transition-colors", on ? "border-primary/40 bg-primary/10 font-medium text-foreground" : "border-transparent bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground", faint && !on && "opacity-80")}>
-        <t.icon className="size-4" />{t.label}
-        {t.n !== undefined && <span className={cn("rounded-full px-1.5 py-px text-[11px] tabular-nums", on ? "bg-primary/10 text-primary" : "bg-muted")}>{t.n.toLocaleString()}</span>}
-      </button>
-    )
-  }
   const sortOpts = SORTS[tab]
   const showSort = open === null && !hits && !!sortOpts
+  const graphView = tab === "graph" && open === null && !hits
+  const pick = (v: string) => { const id = v as Tab; setOpen(null); setQ(""); if (id !== tab) { setFilter(""); setFq("") } setTab(id) }
+  const viewOptions = [...tabs, ...advanced].map((t) => ({ value: t.id, label: t.n !== undefined ? `${t.label} · ${t.n.toLocaleString()}` : t.label }))
 
   return (
-    <div className="h-screen min-h-0 w-full overflow-auto bg-background text-sm text-foreground">
-    <div className="mx-auto grid max-w-5xl gap-4 px-8 py-8">
+    <div className={cn("min-h-0 w-full bg-background text-sm text-foreground", graphView ? "h-[calc(100vh-4rem)] min-h-[34rem]" : "h-screen overflow-auto")}>
+    <div className={cn("mx-auto flex flex-col gap-3 px-6 py-5", graphView ? "h-full max-w-none" : "max-w-5xl gap-4 px-8 py-8")}>
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary"><Brain className="size-6" /></span>
+        <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary"><Brain className="size-5" /></span>
         <div className="grid flex-1 gap-0.5">
           <h1 className="text-xl leading-tight font-semibold">Brain</h1>
           <p className="text-xs text-muted-foreground">
@@ -127,15 +120,9 @@ function KnowledgeHome() {
             {learn === false && <span className="text-amber-600 dark:text-amber-400"> Learning is off.</span>}
           </p>
         </div>
+        <Select aria-label="What to look at" className="w-52" value={tab} onValueChange={pick} options={viewOptions} />
         <Button variant="outline" size="sm" onClick={savePage}><Globe />Save this page</Button>
         <Button size="sm" onClick={() => setAdding((a) => !a)}>{adding ? <X /> : <Plus />}{adding ? "Cancel" : "Add a note"}</Button>
-      </div>
-
-      {/* Tabs: what is kept. The detailed lists sit after the divider. */}
-      <div role="tablist" aria-label="Brain" className="flex flex-wrap items-center gap-1.5">
-        {tabs.map((t) => tabBtn(t))}
-        <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden />
-        {advanced.map((t) => tabBtn(t, true))}
       </div>
 
       {adding && (
@@ -169,7 +156,7 @@ function KnowledgeHome() {
       )}
 
       {/* Search everything, and the order of the list below */}
-      {open === null && (
+      {open === null && !graphView && (
         <div className="sticky top-0 z-10 -mx-2 grid gap-1.5 bg-background/90 px-2 py-2 backdrop-blur">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
