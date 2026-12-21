@@ -1,4 +1,4 @@
-// Which of the notes found for a task does the AI really need? recall() finds candidates by names, trigger words and meaning, and
+// Which of the notes found for a task does the AI really need? recall() finds candidates by names, role words, the open site and meaning, and
 // that is cheap but loose: it hands over everything that might matter. This asks the background model one short question and keeps
 // only the notes the task depends on. It never makes a note up (every answer is checked against the list it was given), pinned notes
 // are kept whatever it says, and if the model is slow, away or answers badly, the caller falls back to its own rules.

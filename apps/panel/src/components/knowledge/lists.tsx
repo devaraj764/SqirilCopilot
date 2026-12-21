@@ -1,12 +1,11 @@
-import { CalendarClock, FileText, Globe, ListChecks, Network, Plus, Search, Shapes, Tag, User, X } from "lucide-react"
+import { CalendarClock, FileText, Globe, ListChecks, Network, Plus, Search, Shapes, User, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import { MyFilesSection } from "@/components/my-files-page"
 import { Button } from "@/components/ui/button"
-import { Tip } from "@/components/ui/tooltip"
 import type { BrainCounts, EntityType } from "@/env"
 import { LoadMore, lazyRow, lazyRowSm, usePaged } from "@/lib/paged"
 import { TYPES, Chip, Empty, Section, toRow } from "./shared"
-import { EntityTag, RelationRow, AddRelation, Conflicts, SetAside } from "./relations"
+import { RelationRow, AddRelation, Conflicts, SetAside } from "./relations"
 import { Card, SiteCard, EntityCard } from "./cards"
 
 // Each tab reads its own list a page at a time (lib/paged.tsx), so a Brain with thousands of entries opens as fast as an empty one.
@@ -20,7 +19,6 @@ export const SORTS: Record<string, { value: string; label: string }[]> = {
   docs: [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "name", label: "Name A to Z" }, { value: "size", label: "Largest first" }, { value: "used", label: "Most used" }],
   sites: [{ value: "recent", label: "Recently active" }, { value: "name", label: "Name A to Z" }, { value: "items", label: "Most items" }],
   relations: [{ value: "recent", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "pinned", label: "Always used first" }, { value: "used", label: "Most used" }, { value: "sure", label: "Most certain" }],
-  keywords: [{ value: "az", label: "A to Z" }, { value: "linked", label: "Most linked" }],
 }
 
 /** What a narrowed list says when nothing matches, and how many did. */
@@ -141,32 +139,6 @@ export function FactsTab({ counts, tick, sort, q, onOpen, onMsg, onChanged }: Co
           <LoadMore list={list} noun="more facts" />
         </>
       )}
-    </div>
-  )
-}
-
-export function KeywordsTab({ tick, sort, q, onOpen, onChanged }: { tick: number; sort: string; q: string; onOpen: (id: number) => void; onChanged: () => void }) {
-  const list = usePaged((o, l) => window.sqiril.memKeywordsPage({ sort, q, offset: o, limit: l }), `keywords:${sort}:${q}`, tick, (k) => k.word, 30)
-  if (!list.loading && list.total === 0 && q) return <NoMatch q={q} />
-  if (!list.loading && list.total === 0) return <Empty icon={Tag} title="No keywords yet" hint="For each thing it learns, Sqiril Copilot notes words a later task might use, so “order dinner” brings up “Allergic to peanuts”." />
-  return (
-    <div className="grid gap-3">
-      <Matches q={q} n={list.total} loading={list.loading} />
-      <div className="grid gap-1.5 rounded-xl border bg-card p-2">
-        {list.rows.map((k) => (
-          <div key={k.word} className={`flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/50 ${lazyRow}`}>
-            <span className="w-32 shrink-0 truncate font-mono text-xs">{k.word}</span>
-            <span className="text-xs text-muted-foreground">→</span>
-            {k.entities.map((e) => (
-              <span key={e.id} className="inline-flex items-center gap-0.5">
-                <EntityTag id={e.id} name={e.name} type={e.type} onOpen={onOpen} />
-                <Tip label="Remove this link"><button type="button" aria-label="Remove" onClick={async () => { await window.sqiril.memRemoveKeyword(e.id, k.word); onChanged() }} className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-3" /></button></Tip>
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
-      <LoadMore list={list} noun="more keywords" />
     </div>
   )
 }

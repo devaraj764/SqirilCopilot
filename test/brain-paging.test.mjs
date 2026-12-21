@@ -30,8 +30,8 @@ db.exec('COMMIT');
 for (let i = 0; i < 300; i++) mem.entity(`Person ${i}`, 'person');
 for (let i = 0; i < 40; i++) mem.entity(`Acme ${i}`, 'organization');
 for (let i = 0; i < 250; i++) mem.relate({ subj: mem.entity(`Person ${i}`, 'person'), pred: 'works_at', obj: `Acme ${i % 40}`, objType: 'organization', text: `Person ${i} works at Acme ${i % 40}` });
-mem.addKeywords(mem.entity('Person 1', 'person'), ['alpha', 'beta', 'gamma'], 'ai');
-mem.addKeywords(mem.entity('Person 2', 'person'), ['alpha'], 'ai');
+mem.entity('Person 1', 'person');
+mem.entity('Person 2', 'person');
 
 test('tasks come a page at a time, newest first, with the total', () => {
   const a = kb.page({ tab: 'tasks', offset: 0, limit: 50 }), b = kb.page({ tab: 'tasks', offset: 50, limit: 50 });
@@ -95,17 +95,13 @@ test('entities page by type with their own counts, You excluded', () => {
   assert.equal(ids.size, people.total, 'paging through reaches every person exactly once');
 });
 
-test('facts and keywords page, and the counts add up', () => {
+test('facts page, and the counts add up', () => {
   const r = mem.relationsPage({ limit: 100 });
   assert.equal(r.total, 250); assert.equal(r.rows.length, 100);
   assert.ok(r.rows.every((x) => x.subj_name && x.text));
   assert.equal(mem.relationsPage({ offset: 200, limit: 100 }).rows.length, 50);
-  const k = mem.keywordsPage({ limit: 10 });
-  assert.equal(k.total, 3);
-  assert.deepEqual(k.rows.map((x) => x.word), ['alpha', 'beta', 'gamma']);
-  assert.equal(k.rows[0].entities.length, 2);
   const c = mem.counts();
-  assert.equal(c.relations, 250); assert.equal(c.keywords, 3);
+  assert.equal(c.relations, 250); assert.equal(c.keywords, undefined, 'trigger words are gone');
   assert.equal(c.byType.organization, 40);
   assert.equal(c.entities, Object.values(c.byType).reduce((a, b) => a + b, 0));
 });
@@ -146,11 +142,6 @@ test('lists can be ordered, and an unknown order falls back instead of reaching 
   assert.equal(mem.relationsPage({ sort: 'used', limit: 1 }).rows[0].id, rid);
   assert.equal(mem.relationsPage({ sort: 'pinned', limit: 1 }).rows[0].id, rid);
   assert.ok(mem.relationsPage({ sort: 'oldest', limit: 1 }).rows[0].created <= mem.relationsPage({ sort: 'recent', limit: 1 }).rows[0].created);
-  // keywords: a word on three entities comes first when ordered by links, last when alphabetical
-  for (const n of ['Person 3', 'Person 4', 'Person 5']) mem.addKeywords(mem.entity(n, 'person'), ['zulu'], 'ai');
-  assert.deepEqual(mem.keywordsPage({ sort: 'linked', limit: 2 }).rows.map((x) => x.word), ['zulu', 'alpha']);
-  assert.deepEqual(mem.keywordsPage({ limit: 4 }).rows.map((x) => x.word), ['alpha', 'beta', 'gamma', 'zulu']);
-  assert.equal(mem.keywordsPage({ sort: 'linked', limit: 1 }).rows[0].entities.length, 3);
 });
 
 test('a list can be narrowed by what was typed, across the whole list and not only the loaded rows', () => {
@@ -169,9 +160,6 @@ test('a list can be narrowed by what was typed, across the whole list and not on
   assert.equal(mem.entitiesPage({ type: 'organization', q: 'acme 3', limit: 50 }).total, 11);
   assert.equal(mem.entitiesPage({ type: 'person', q: 'acme 3', limit: 50 }).total, 0, 'the type still applies');
   assert.equal(mem.relationsPage({ q: 'works at acme 7', limit: 50 }).total, 7);
-  assert.equal(mem.keywordsPage({ q: 'alp', limit: 5 }).total, 1);
-  assert.deepEqual(mem.keywordsPage({ q: 'alp', limit: 5 }).rows.map((x) => x.word), ['alpha']);
-  assert.equal(mem.keywordsPage({ q: 'alp', sort: 'linked', limit: 5 }).rows.length, 1);
 });
 
 test('a page is quick even with thousands of rows', () => {

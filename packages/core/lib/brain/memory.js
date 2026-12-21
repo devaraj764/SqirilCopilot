@@ -3,10 +3,9 @@
 //   relations - subject, relation, object (another entity) or value (plain text), plus a readable sentence:
 //               You - allergic_to - Peanuts, You - works_at - Acme, You - answer_style - "short bullet points".
 //               A "single" relation (lives_in, works_at) has one current value: a newer one replaces the old, which stays as history.
-//   keywords  - words that point to an entity without naming it (dinner, restaurant -> Peanuts), so a task finds what is related.
 //   mentions  - which archive items (earlier tasks, documents, pages) are about which entities.
 // Recall reads the graph, not a vector index: everything about the user (small, so all of it when it fits), the entities the task names
-// or points to by keyword or by the open site, their relations, and the archive items linked to them or found by keyword search.
+// or points to by a role word or the open site, their relations, and the archive items linked to them or found by keyword search.
 import { getDb } from '../base/db.js';
 import * as kb from './knowledge.js';
 import * as emb from './embed.js';
@@ -60,7 +59,6 @@ export function entities({ limit = 2000 } = {}) {
   const now = Date.now();
   return getDb().prepare(`SELECT e.id, e.name, e.type, e.aliases, e.created, e.updated, e.use_count, e.last_used,
       (SELECT count(*) FROM relations r WHERE (r.subj = e.id OR r.obj = e.id) AND ${LIVE}) AS relations,
-      (SELECT count(*) FROM keywords k WHERE k.eid = e.id) AS keywords,
       (SELECT count(*) FROM mentions m WHERE m.eid = e.id) AS items
     FROM entities e ORDER BY e.id = ${YOU} DESC, e.updated DESC LIMIT ?`).all(now, Math.max(1, limit | 0));
 }
@@ -79,7 +77,6 @@ export function entitiesPage({ type = '', ...p } = {}) {
   const total = db.prepare(`SELECT count(*) AS n FROM entities WHERE ${where}`).get(...wargs).n;
   const rows = db.prepare(`SELECT e.id, e.name, e.type, e.aliases, e.created, e.updated, e.use_count, e.last_used,
       (SELECT count(*) FROM relations r WHERE (r.subj = e.id OR r.obj = e.id) AND ${LIVE}) AS relations,
-      (SELECT count(*) FROM keywords k WHERE k.eid = e.id) AS keywords,
       (SELECT count(*) FROM mentions m WHERE m.eid = e.id) AS items
     FROM (SELECT * FROM entities WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?) e ORDER BY ${order}`)
     .all(now, ...wargs, limit, offset);
@@ -95,22 +92,7 @@ export function relationsPage(p = {}) {
   return { rows, total };
 }
 
-/** One page of keywords with the entities each points to; sort is az (default) or linked (most entities first): { rows, total }. */
-export function keywordsPage(p = {}) {
-  const { offset, limit } = pageOf(p), db = getDb();
-  const needle = String(p.q || '').trim().toLowerCase().slice(0, 100), f = needle ? 'WHERE instr(lower(word), ?) > 0' : '', fargs = needle ? [needle] : [];
-  const total = db.prepare(`SELECT count(DISTINCT word) AS n FROM keywords ${f}`).get(...fargs).n;
-  const words = (p.sort === 'linked'
-    ? db.prepare(`SELECT word FROM keywords ${f} GROUP BY word ORDER BY count(*) DESC, word LIMIT ? OFFSET ?`)
-    : db.prepare(`SELECT DISTINCT word FROM keywords ${f} ORDER BY word LIMIT ? OFFSET ?`)).all(...fargs, limit, offset).map((r) => r.word);
-  if (!words.length) return { rows: [], total };
-  const m = new Map(words.map((w) => [w, { word: w, entities: [] }]));
-  for (const r of db.prepare(`SELECT k.word, k.source, e.id, e.name, e.type FROM keywords k JOIN entities e ON e.id = k.eid WHERE k.word IN (${words.map(() => '?').join(',')}) ORDER BY k.word, e.name`).all(...words))
-    m.get(r.word).entities.push({ id: r.id, name: r.name, type: r.type, source: r.source });
-  return { rows: words.map((w) => m.get(w)), total };
-}
-
-/** The numbers on the Brain page, without loading anything: people & things (and how many of each type), facts, keywords, and what is known about You. */
+/** The numbers on the Brain page, without loading anything: people & things (and how many of each type), facts, and what is known about You. */
 export function counts() {
   ensureYou();
   const db = getDb(), now = Date.now();
@@ -120,21 +102,19 @@ export function counts() {
   return {
     entities: Object.values(byType).reduce((a, b) => a + b, 0), byType,
     relations: db.prepare(`SELECT count(*) AS n FROM relations r WHERE ${LIVE}`).get(now).n,
-    keywords: db.prepare('SELECT count(DISTINCT word) AS n FROM keywords').get().n,
     you,
   };
 }
 
 export const getEntity = (id) => getDb().prepare('SELECT * FROM entities WHERE id = ?').get(Number(id));
 
-/** One entity with its relations (both directions), keywords and the archive items about it. */
+/** One entity with its relations (both directions) and the archive items about it. */
 export function entityDetail(id) {
   const e = getEntity(id);
   if (!e) return null;
   return {
     ...e,
     relations: relations({ eid: e.id }),
-    keywords: getDb().prepare('SELECT word, source FROM keywords WHERE eid = ? ORDER BY word').all(e.id),
     items: getDb().prepare('SELECT k.id, k.kind, k.title, k.url, k.created FROM mentions m JOIN knowledge k ON k.id = m.kid WHERE m.eid = ? ORDER BY k.created DESC LIMIT 50').all(e.id),
   };
 }
@@ -168,9 +148,7 @@ export function mergeEntities(ids, into) {
     for (const a of String(e.aliases || '').split(',')) if (a) aliases.add(a);
     db.prepare('UPDATE relations SET subj = ? WHERE subj = ?').run(into, id);
     db.prepare('UPDATE relations SET obj = ? WHERE obj = ?').run(into, id);
-    db.prepare('INSERT OR IGNORE INTO keywords(word, eid, source) SELECT word, ?, source FROM keywords WHERE eid = ?').run(into, id);
     db.prepare('INSERT OR IGNORE INTO mentions(kid, eid) SELECT kid, ? FROM mentions WHERE eid = ?').run(into, id);
-    db.prepare('DELETE FROM keywords WHERE eid = ?').run(id);
     db.prepare('DELETE FROM mentions WHERE eid = ?').run(id);
     db.prepare('DELETE FROM entities WHERE id = ?').run(id);
   }
@@ -184,27 +162,8 @@ export function deleteEntity(id) {
   if (id === YOU) throw new Error('You cannot delete yourself; delete the relations instead');
   const db = getDb();
   db.prepare('DELETE FROM relations WHERE subj = ? OR obj = ?').run(id, id);
-  db.prepare('DELETE FROM keywords WHERE eid = ?').run(id);
   db.prepare('DELETE FROM mentions WHERE eid = ?').run(id);
   db.prepare('DELETE FROM entities WHERE id = ?').run(id);
-}
-
-/* ---------- keywords ---------- */
-
-const wordOf = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N} -]+/gu, '').trim();
-export function addKeywords(eid, words, source = 'ai') {
-  const st = getDb().prepare('INSERT OR IGNORE INTO keywords(word, eid, source) VALUES(?,?,?)');
-  let n = 0;
-  for (const w of (Array.isArray(words) ? words : [words]).map(wordOf).filter((w) => w.length > 1 && w.length < 30).slice(0, 12)) n += Number(st.run(w, Number(eid), source).changes);
-  return n;
-}
-export const removeKeyword = (eid, word) => { getDb().prepare('DELETE FROM keywords WHERE eid = ? AND word = ?').run(Number(eid), String(word)); };
-/** Every keyword with the entities it points to. */
-export function keywords() {
-  const rows = getDb().prepare('SELECT k.word, k.source, e.id, e.name, e.type FROM keywords k JOIN entities e ON e.id = k.eid ORDER BY k.word, e.name').all();
-  const m = new Map();
-  for (const r of rows) { if (!m.has(r.word)) m.set(r.word, { word: r.word, entities: [] }); m.get(r.word).entities.push({ id: r.id, name: r.name, type: r.type, source: r.source }); }
-  return [...m.values()];
 }
 
 /* ---------- relations ---------- */
@@ -247,12 +206,10 @@ export function relate({ subj = YOU, pred, obj = '', objType = 'thing', value = 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /** "Remember that ..." from the user or the remember tool: a note about the user unless a relation is given. */
-export function remember({ text, relation, object, objectType, keywords: kw, source = 'user' }) {
+export function remember({ text, relation, object, objectType, source = 'user' }) {
   text = clip(text, 240);
   if (!text) throw new Error('Nothing to remember');
   const id = relate({ subj: YOU, pred: relation || 'note', obj: object || '', objType: objectType, value: object ? '' : text, text, source });
-  const r = getRelation(id);
-  if (r?.obj && kw) addKeywords(r.obj, kw);
   return id;
 }
 
@@ -319,7 +276,7 @@ export function shelveRelation(id, on) {
   db.prepare('UPDATE relations SET shelved = ? WHERE id = ?').run(on ? 1 : 0, Number(id));
   if (r && !on) unshelveEntities(r.subj, r.obj);
 }
-/** A memory about an entity is back in use, so the entity is too (its name, keywords and linked earlier tasks). */
+/** A memory about an entity is back in use, so the entity is too (its name and linked earlier tasks). */
 const unshelveEntities = (...ids) => { const st = getDb().prepare('UPDATE entities SET shelved = 0 WHERE id = ?'); for (const i of ids) if (i) st.run(Number(i)); };
 /** Shelve (or bring back) everything said about one entity, e.g. an old job. Not "You": shelve single facts for that. Returns how many changed. */
 export function shelveEntity(eid, on) {
@@ -362,7 +319,7 @@ export function link(kid, names) {
 
 /* ---------- maintenance ---------- */
 
-/** Entities nothing points to any more (no relations, items or keywords left) for a month. */
+/** Entities nothing points to any more (no relations or items left) for a month. */
 export function dropOrphans() {
   return Number(getDb().prepare(`DELETE FROM entities WHERE id <> ${YOU} AND updated < ?
     AND NOT EXISTS (SELECT 1 FROM relations r WHERE (r.subj = entities.id OR r.obj = entities.id) AND r.superseded_by = 0)
@@ -371,7 +328,7 @@ export function dropOrphans() {
 
 export function clear() {
   const db = getDb();
-  db.exec('DELETE FROM relations; DELETE FROM keywords; DELETE FROM mentions; DELETE FROM entities;');
+  db.exec('DELETE FROM relations; DELETE FROM mentions; DELETE FROM entities;');
   ensureYou();
 }
 
@@ -386,10 +343,9 @@ export function touch({ entities: es = [], relations: rs = [] }) {
 
 const STOP = new Set('the and for are but not you your with this that have has had was were will would can could should from into about what when where which who how why please just then than them they their there here also some any all get got make use using open show find tell give need want like out off one two new now our its it is in on at to of an as be by do if or so up we me my i a go see check look'.split(' '));
 const wordsOf = (t) => [...new Set((String(t).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter((w) => !STOP.has(w)))];
-const forms = (w) => [w, w.replace(/(ies)$/, 'y'), w.replace(/(es|s)$/, ''), w + 's'].filter((x, i, a) => x.length > 1 && a.indexOf(x) === i);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Entities the text names (by name or alias), points to by keyword, or the open site. Map of id -> how directly (1 named, 0.7 keyword). */
+/** Entities the text names (by name, alias, a word that belongs to one longer name, or a role word such as "my sister"), or the open site. Map of id -> how directly (1 named). */
 export function entitiesIn(text, host = '') {
   const found = new Map();
   const low = ` ${keyOf(text)} `;
@@ -397,10 +353,6 @@ export function entitiesIn(text, host = '') {
     for (const n of [e.name_key, ...String(e.aliases || '').split(',')]) {
       if (n && n.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}])${esc(n)}(s|es)?($|[^\\p{L}\\p{N}])`, 'u').test(low)) { found.set(e.id, 1); break; }
     }
-  }
-  const words = wordsOf(text).flatMap(forms);
-  if (words.length) {
-    for (const r of getDb().prepare(`SELECT DISTINCT eid FROM keywords WHERE word IN (${words.map(() => '?').join(',')}) AND eid NOT IN (SELECT id FROM entities WHERE shelved = 1)`).all(...words)) if (!found.has(r.eid) && r.eid !== YOU) found.set(r.eid, 0.7);
   }
   // "Atlas" for "Project Atlas": a word of a longer name that belongs to that one entity alone
   const tokens = new Map();
@@ -483,7 +435,7 @@ export async function relationHits(text, min = REL_MIN, limit = 8) {
 /**
  * What Sqiril knows that matters for this task, as a block for the start of the prompt.
  *   1. About the user: every current relation of "You" while it fits (pinned first), otherwise the strongest plus those the task touches.
- *   2. Related: relations of the entities the task names, points to by keyword, or the open site belongs to.
+ *   2. Related: relations of the entities the task names, points to by a role word, or the open site belongs to.
  *   3. Earlier tasks and saved items linked to those entities, plus keyword matches in the archive.
  */
 // Wording that points at the user's own past or preferences. Without it (and without naming something Sqiril has notes on),

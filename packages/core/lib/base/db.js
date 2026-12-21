@@ -183,6 +183,9 @@ const MIGRATIONS = [
    ALTER TABLE entities ADD COLUMN src INTEGER NOT NULL DEFAULT 0;
    CREATE INDEX relations_src ON relations(src) WHERE src <> 0;
    CREATE INDEX entities_src ON entities(src) WHERE src <> 0;`,
+  // Trigger words are gone: finding what a task needs is done by names, role words, the open site and a check by the model (verify.js), and
+  // a measurement showed the words added nothing. Dropping the table drops the words already stored; nothing else read them.
+  `DROP TABLE IF EXISTS keywords;`,
 ];
 
 export function getDb() {

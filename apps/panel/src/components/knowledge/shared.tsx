@@ -6,7 +6,7 @@ export type Row = { id: number; kind: string; title: string; url: string; text: 
 import type { KbEntry } from "@/env"
 /** An archive entry as the cards show it. */
 export const toRow = (i: KbEntry): Row => ({ id: i.id, kind: i.kind, title: i.title, url: i.url, text: i.preview, created: i.created, uses: i.use_count, lastUsed: i.last_used, shelved: i.shelved })
-export type Tab = "graph" | "entities" | "relations" | "keywords" | "tasks" | "docs" | "sites" | "scheduled" | "memory"
+export type Tab = "graph" | "entities" | "relations" | "tasks" | "docs" | "sites" | "scheduled" | "memory"
 export type Icon = ComponentType<{ className?: string }>
 
 export const ago = (t?: number) => {

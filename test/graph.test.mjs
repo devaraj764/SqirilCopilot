@@ -6,7 +6,7 @@ const { getDb } = await import('../packages/core/lib/base/db.js');
 const mem = await import('../packages/core/lib/brain/memory.js');
 const lay = await import('../apps/panel/src/lib/graph-layout.ts');
 
-const reset = () => getDb().exec('DELETE FROM relations; DELETE FROM entities WHERE id <> 1; DELETE FROM keywords; DELETE FROM mentions;');
+const reset = () => getDb().exec('DELETE FROM relations; DELETE FROM entities WHERE id <> 1; DELETE FROM mentions;');
 const ids = (g) => g.nodes.map((n) => n.name).sort();
 
 test('graph(): You and the entities with the most going on, and only the relations that join two of them', () => {

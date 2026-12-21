@@ -9,7 +9,7 @@ export function exportAll() {
     sqiril: 1, exported: new Date().toISOString(),
     knowledge: getDb().prepare('SELECT kind, title, url, content, source FROM knowledge WHERE superseded_by = 0 ORDER BY id').all(),
     // The memory graph by name (ids differ on the other computer).
-    entities: mem.entities({ limit: 1e6 }).filter((e) => e.id !== mem.YOU).map((e) => ({ name: e.name, type: e.type, aliases: e.aliases, keywords: getDb().prepare('SELECT word FROM keywords WHERE eid = ?').all(e.id).map((k) => k.word) })),
+    entities: mem.entities({ limit: 1e6 }).filter((e) => e.id !== mem.YOU).map((e) => ({ name: e.name, type: e.type, aliases: e.aliases })),
     relations: mem.relations({ limit: 1e6 }).map((r) => ({ subject: r.subj_name, subjectType: r.subj_type, relation: r.pred, object: r.obj_name || '', objectType: r.obj_type || '', value: r.value, text: r.text, source: r.source, confidence: r.confidence, pinned: r.pinned, expires: r.expires })),
   };
 }
@@ -26,7 +26,7 @@ export function importAll(d) {
     } catch { /* skip bad rows */ }
   }
   for (const e of Array.isArray(d.entities) ? d.entities.slice(0, 5000) : []) {
-    try { const id = mem.entity(e.name, e.type); mem.addKeywords(id, e.keywords || []); k++; } catch { /* skip bad rows */ }
+    try { mem.entity(e.name, e.type); k++; } catch { /* skip bad rows */ } // older exports also carry trigger words; they are not used any more
   }
   for (const r of Array.isArray(d.relations) ? d.relations.slice(0, 20000) : []) {
     try {

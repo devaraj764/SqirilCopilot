@@ -9,7 +9,7 @@
 //   node scripts/recall-eval.mjs --pick          also let a model check the candidates first (the way a real task does):
 //                                                SQIRIL_EVAL_PROVIDER=claude-code [SQIRIL_EVAL_MODEL=sonnet], or SQIRIL_EVAL_URL + SQIRIL_EVAL_MODEL + SQIRIL_EVAL_KEY
 //
-// No model is called: recall() today is rules, names, trigger words and (when installed) meaning. Everything is written to a
+// No model is called: recall() today is rules, names, role words, the open site and (when installed) meaning. Everything is written to a
 // throwaway data folder, never to ~/.sqiril-copilot. Semantic search is off here, so this is the plain-words floor.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,13 +21,12 @@ export const loadSet = () => JSON.parse(fs.readFileSync(FILE, 'utf8'));
 
 /** Fill an empty Brain with the world: entities (with aliases), then the facts. Replaced and expired ones go in first so they stay replaced. */
 export function buildWorld(world, { mem, db }) {
-  db.exec('DELETE FROM relations; DELETE FROM entities WHERE id <> 1; DELETE FROM keywords; DELETE FROM mentions;');
+  db.exec('DELETE FROM relations; DELETE FROM entities WHERE id <> 1; DELETE FROM mentions;');
   const ids = {};
   for (const e of world.entities) {
     const r = mem.entity(e.name, e.type || 'thing'), id = r?.id ?? r; ids[e.name] = id;
     if (e.aliases?.length) db.prepare('UPDATE entities SET aliases = ? WHERE id = ?').run(e.aliases.map((a) => String(a).toLowerCase()).join(','), id);
   }
-  for (const [name, words] of Object.entries(world.keywords || {})) if (ids[name]) mem.addKeywords(ids[name], words, 'user');
   const put = (r) => mem.relate({ subj: r.subj, pred: r.pred, obj: r.obj || '', objType: r.objType || 'thing', value: r.value || '', text: r.text || '', source: 'user', pinned: r.pinned ? 1 : 0, expires: r.expired ? Date.now() - 1000 : 0 });
   for (const r of world.relations.filter((x) => x.old || x.expired)) put(r);
   for (const r of world.relations.filter((x) => !x.old && !x.expired)) put(r);

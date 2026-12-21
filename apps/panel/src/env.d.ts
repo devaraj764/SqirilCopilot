@@ -48,9 +48,9 @@ export interface PublicSettings {
 }
 export interface KbEntry { id: number; kind: 'page' | 'skill' | 'doc' | 'data' | 'episode'; title: string; url: string; preview: string; size: number; created: number; source: string; use_count: number; last_used: number; shelved?: number }
 export type EntityType = 'person' | 'organization' | 'place' | 'site' | 'project' | 'product' | 'topic' | 'thing'
-export interface MemEntity { id: number; name: string; type: EntityType; aliases: string; created: number; updated: number; use_count: number; last_used: number; relations: number; keywords: number; items: number }
+export interface MemEntity { id: number; name: string; type: EntityType; aliases: string; created: number; updated: number; use_count: number; last_used: number; relations: number; items: number }
 export interface MemRelation { id: number; subj: number; subj_name: string; subj_type: EntityType; pred: string; obj: number; obj_name: string | null; obj_type: EntityType | null; value: string; text: string; source: 'user' | 'inferred' | 'file'; evidence?: string; locator?: string; confidence: number; pinned: number; shelved?: number; expires: number; created: number; updated: number; use_count: number; last_used: number }
-export interface MemEntityDetail extends Omit<MemEntity, 'relations' | 'keywords' | 'items'> { relations: MemRelation[]; keywords: { word: string; source: string }[]; items: { id: number; kind: string; title: string; url: string; created: number }[] }
+export interface MemEntityDetail extends Omit<MemEntity, 'relations' | 'items'> { relations: MemRelation[]; items: { id: number; kind: string; title: string; url: string; created: number }[] }
 /** One page of a list that can be large, with how many there are in all. */
 export interface Paged<T> { rows: T[]; total: number }
 export interface SiteSummary { host: string; count: number; tips: number; pages: number; other: number; last: number; notes: string[] }
@@ -58,8 +58,7 @@ export interface SiteSummary { host: string; count: number; tips: number; pages:
 export interface GraphNode { id: number; name: string; type: EntityType; subtype: string; relations: number; facts: number }
 export interface GraphEdge { id: number; source: number; target: number; pred: string; text: string; pinned: number; kind: string; confidence: number; evidence: string; locator: string }
 export interface MemGraph { nodes: GraphNode[]; edges: GraphEdge[]; total: number; shown: number }
-export interface BrainCounts { tasks: number; docs: number; sites: number; entities: number; byType: Partial<Record<EntityType, number>>; relations: number; keywords: number; you: { facts: number; pinned: number } }
-export interface MemKeyword { word: string; entities: { id: number; name: string; type: EntityType; source: string }[] }
+export interface BrainCounts { tasks: number; docs: number; sites: number; entities: number; byType: Partial<Record<EntityType, number>>; relations: number; you: { facts: number; pinned: number } }
 export interface PageWatch { id: string; url: string; title: string; selector: string; kind: 'change' | 'contains' | 'gone' | 'below' | 'above'; text: string; value: number | null; every: number; created: number; next: number; checked: number; error: string; number: number | null; hit: boolean }
 export interface ScheduledTask { id: string; goal: string; every: 'hourly' | 'daily' | 'weekly'; next: number }
 type Res = { ok: boolean; error?: string; id?: number }
@@ -118,7 +117,6 @@ export interface SqirilApi {
   memEntitiesPage(a?: { type?: EntityType | ""; sort?: string; q?: string; offset?: number; limit?: number }): Promise<Paged<MemEntity>>
   memEntity(id: number): Promise<MemEntityDetail | null>
   memRelationsPage(a?: { sort?: string; q?: string; offset?: number; limit?: number }): Promise<Paged<MemRelation>>
-  memKeywordsPage(a?: { sort?: string; q?: string; offset?: number; limit?: number }): Promise<Paged<MemKeyword>>
   memSearch(q: string): Promise<{ entities: { id: number; name: string; type: EntityType }[]; relations: MemRelation[]; items: { id: number; kind: string; title: string; url: string; snippet: string; byMeaning?: boolean }[] }>
   memRemember(text: string): Promise<Res>
   memRelate(r: { subject?: string; relation: string; object?: string; objectType?: EntityType; value?: string; text?: string }): Promise<Res>
@@ -126,8 +124,6 @@ export interface SqirilApi {
   memRenameEntity(id: number, name: string, type?: EntityType): Promise<Res>
   memMergeEntities(ids: number[], into: number): Promise<Res>
   memDeleteEntity(id: number): Promise<Res>
-  memAddKeyword(eid: number, word: string): Promise<Res & { added?: number }>
-  memRemoveKeyword(eid: number, word: string): Promise<void>
   memEditRelation(id: number, text: string): Promise<Res>
   memPinRelation(id: number, on: boolean): Promise<void>
   memConfirmRelation(id: number): Promise<void>

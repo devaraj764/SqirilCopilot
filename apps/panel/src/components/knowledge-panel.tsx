@@ -1,5 +1,5 @@
 import { setTabParam } from "@/lib/route"
-import { ArrowUpDown, Brain, FileText, Globe, ListChecks, Network, Plus, Search, Shapes, Tag, X } from "lucide-react"
+import { ArrowUpDown, Brain, FileText, Globe, ListChecks, Network, Plus, Search, Shapes, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -14,7 +14,7 @@ import { Card } from "./knowledge/cards"
 import { EntityView } from "./knowledge/entity-view"
 import { DocPage } from "./knowledge/tasks"
 import { GraphTab } from "./knowledge/graph"
-import { EntitiesTab, TasksTab, DocsTab, SitesTab, FactsTab, KeywordsTab, SORTS } from "./knowledge/lists"
+import { EntitiesTab, TasksTab, DocsTab, SitesTab, FactsTab, SORTS } from "./knowledge/lists"
 
 
 export function KnowledgePanel() {
@@ -83,7 +83,6 @@ function KnowledgeHome() {
   // The detailed lists are still here, but out of the way: most people never need them.
   const advanced: TabDef[] = [
     { id: "relations", label: "Facts", hint: "Every fact as one line, such as “Works at Acme”.", icon: Network, n: counts?.relations },
-    { id: "keywords", label: "Trigger words", hint: "Words that bring a memory up in a later task.", icon: Tag, n: counts?.keywords },
   ]
   const current = [...tabs, ...advanced].find((t) => t.id === tab) ?? tabs[0]
 
@@ -198,7 +197,6 @@ function KnowledgeHome() {
       ) : tab === "graph" ? <GraphTab tick={tick} onOpen={openEntity} />
         : tab === "entities" ? <EntitiesTab counts={counts} tick={tick} sort={sortOf("entities")} q={fq} onOpen={setOpen} />
         : tab === "relations" ? <FactsTab counts={counts} tick={tick} sort={sortOf("relations")} q={fq} onOpen={setOpen} onMsg={setMsg} onChanged={load} />
-        : tab === "keywords" ? <KeywordsTab tick={tick} sort={sortOf("keywords")} q={fq} onOpen={setOpen} onChanged={load} />
         : tab === "tasks" ? <TasksTab tick={tick} sort={sortOf("tasks")} q={fq} onMsg={setMsg} onChanged={load} />
         : tab === "docs" ? <DocsTab tick={tick} sort={sortOf("docs")} q={fq} onMsg={setMsg} onChanged={load} />
         : tab === "sites" ? <SitesTab tick={tick} sort={sortOf("sites")} q={fq} onMsg={setMsg} onChanged={load} />

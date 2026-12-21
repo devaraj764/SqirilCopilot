@@ -113,7 +113,7 @@ export function SiteCard({ s, onDelete, onMsg, onForget }: { s: SiteSummary; onD
 
 export function EntityCard({ e, onOpen }: { e: MemEntity; onOpen: (id: number) => void }) {
   const t = typeOf(e.type)
-  const parts = [e.relations && `${e.relations} relation${e.relations === 1 ? "" : "s"}`, e.keywords && `${e.keywords} keyword${e.keywords === 1 ? "" : "s"}`, e.items && `${e.items} item${e.items === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
+  const parts = [e.relations && `${e.relations} relation${e.relations === 1 ? "" : "s"}`, e.items && `${e.items} item${e.items === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
   return (
     <button type="button" onClick={() => onOpen(e.id)} title={parts || "nothing linked yet"} className="flex h-9 w-full items-center gap-2 rounded-lg border bg-card px-2.5 text-left transition-colors hover:bg-muted">
       <span className={`grid size-6 shrink-0 place-items-center rounded-md ${t.tint}`}><t.icon className="size-3.5" /></span>

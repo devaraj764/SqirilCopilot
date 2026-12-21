@@ -85,3 +85,12 @@ test('asking memory with no model, or a model that fails, is the plain search', 
   assert.equal(none.verified, true);
   assert.equal(none.relations.length, 0); // none is a valid answer
 });
+
+test('trigger words are gone: no table, no list, and a word that used to point at something no longer does', async () => {
+  assert.equal(getDb().prepare("SELECT name FROM sqlite_master WHERE name = 'keywords'").get(), undefined);
+  assert.equal(typeof mem.keywordsPage, 'undefined');
+  assert.equal(typeof mem.addKeywords, 'undefined');
+  const set = loadSet(); buildWorld(set.world, { mem, db: getDb() });
+  assert.equal(mem.entitiesIn('what should I order for dinner').size, 0); // "dinner" pointed at an allergy; now only a name, role word or site does
+  assert.equal(mem.counts().keywords, undefined);
+});

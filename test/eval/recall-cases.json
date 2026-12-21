@@ -359,20 +359,7 @@
     "text": "Lives in Mumbai",
     "expired": true
    }
-  ],
-  "keywords": {
-   "Acme": [
-    "office",
-    "employer",
-    "payroll"
-   ],
-   "Pune": [
-    "home city"
-   ],
-   "Figma": [
-    "design tool"
-   ]
-  }
+  ]
  },
  "cases": [
   {

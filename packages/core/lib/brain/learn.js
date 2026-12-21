@@ -31,8 +31,6 @@ The memory is a small graph. You are given it as it is now, the recent conversat
   When the object is a setting or description rather than a thing, give "value" instead of "object": You - answer_style - "short bullet points".
   "relation" is a short snake_case verb or noun. "text" is one short sentence saying the same thing ("Allergic to peanuts", "Priya is their manager").
   "single": true when only one value can be current (lives_in, works_at, home_city, answer_style): a new one then replaces the old.
-- KEYWORDS: for every new entity give up to 8 lowercase words someone might use when a task relates to it without naming it
-  (Peanuts -> food, dinner, restaurant, snack, meal, cooking, order, nuts). You may add keywords to an existing entity by listing it again.
 - An EPISODE: one or two sentences on what the user asked for in this task and what was done or found, plus the names of the entities it was about.
 
 Rules for relations:
@@ -55,7 +53,7 @@ Conversation (oldest first):
 ${turns}
 ${task ? `\nTask: ${task.goal}\nOutcome: ${task.ok ? 'finished' : 'did not finish'}\nSteps:\n${task.steps || '(none)'}\n` : ''}
 Reply with ONLY JSON:
-{"entities":[{"name":"Peanuts","type":"thing","keywords":["food","dinner"]}],
+{"entities":[{"name":"Peanuts","type":"thing"}],
  "relations":[{"op":"add","subject":"You","relation":"allergic_to","object":"Peanuts","value":null,"text":"Allergic to peanuts","single":false,"explicit":true,"always":true,"expires_days":null,"replaces":[]},{"op":"confirm","id":12},{"op":"forget","id":7}],
  "episode":{"title":"3-6 topic words","summary":"...","entities":["Acme"],"keywords":["..."]} or null}`;
 
@@ -94,7 +92,6 @@ export function applyMemory(out, { latest, wantsEpisode }) {
     const name = clean(e?.name, 80);
     if (name.length < 2 || SECRET.test(name)) continue;
     const id = mem.findEntity(name) || mem.entity(name, e.type);
-    if (id !== mem.YOU) mem.addKeywords(id, e.keywords);
   }
   for (const r of (Array.isArray(out?.relations) ? out.relations : []).slice(0, 8)) {
     const id = Number(r?.id);

@@ -20,7 +20,7 @@ const snake = (t) => String(t ?? '').toLowerCase().trim().replace(/[\s-]+/g, '_'
 
 /** Run one case: seed the memory, let the learner read the conversation, then score what changed. `core` carries the core's modules. */
 export async function runCase(c, { mem, learn, db, ask, settings = {} }) {
-  db.exec('DELETE FROM relations; DELETE FROM entities WHERE id <> 1; DELETE FROM keywords; DELETE FROM mentions;');
+  db.exec('DELETE FROM relations; DELETE FROM entities WHERE id <> 1; DELETE FROM mentions;');
   for (const e of c.seedEntities || []) { const id = mem.entity(e.name, e.type || 'thing'); if (e.aliases?.length) db.prepare('UPDATE entities SET aliases = ? WHERE id = ?').run(e.aliases.map((a) => String(a).toLowerCase()).join(','), id?.id ?? id); }
   const seedIds = [];
   for (const r of c.seed || []) seedIds.push(mem.relate({ subj: r.subj, pred: r.pred, obj: r.obj || '', value: r.value || '', text: r.text || '', source: 'user', pinned: r.pinned ? 1 : 0 }));

@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ListChecks, Network, Pencil, Plus, Shapes, Tag, Trash2, X } from "lucide-react"
+import { Archive, ArrowLeft, ListChecks, Network, Pencil, Plus, Shapes, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { Select } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
@@ -14,7 +14,6 @@ import { lazyRow } from "@/lib/paged"
 export function EntityView({ id, onBack, onOpen, onMsg, onChanged }: { id: number; onBack: () => void; onOpen: (id: number) => void; onMsg: (m: string) => void; onChanged: () => void }) {
   const [d, setD] = useState<MemEntityDetail | null | undefined>(undefined)
   const [rename, setRename] = useState<string | null>(null)
-  const [kw, setKw] = useState("")
   const [adding, setAdding] = useState(false)
   const [shown, setShown] = useState(30) // facts are revealed in steps: "You" can have hundreds
   const load = useCallback(() => window.sqiril.memEntity(id).then(setD), [id])
@@ -30,7 +29,6 @@ export function EntityView({ id, onBack, onOpen, onMsg, onChanged }: { id: numbe
     setRename(null)
     if (r.id && r.id !== d.id) { onMsg("Joined with an entity of that name"); onOpen(r.id) } else changed()
   }
-  const addKw = async () => { if (!kw.trim()) return; const r = await window.sqiril.memAddKeyword(d.id, kw); if (r.ok) { setKw(""); changed() } else onMsg(r.error ?? "Could not add") }
   const setAside = async () => {
     const r = await window.sqiril.memShelveEntity(d.id, true)
     if (r.ok) { onMsg(r.changed ? `Set aside ${r.changed} ${r.changed === 1 ? "memory" : "memories"} about ${d.name}. Bring them back from the Relations tab.` : "Nothing to set aside"); onChanged(); onBack() } else onMsg(r.error ?? "Could not set aside")
@@ -77,21 +75,6 @@ export function EntityView({ id, onBack, onOpen, onMsg, onChanged }: { id: numbe
             </div>
           )}
       </Section>
-
-      {!you && (
-        <Section icon={Tag} title="Keywords" n={d.keywords.length}>
-          <p className="text-xs text-muted-foreground">When a task uses one of these words, Sqiril Copilot thinks of {d.name}, even if it is not named.</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {d.keywords.map((k) => (
-              <span key={k.word} className="inline-flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-xs">
-                {k.word}
-                <button type="button" aria-label={`Remove ${k.word}`} onClick={async () => { await window.sqiril.memRemoveKeyword(d.id, k.word); changed() }} className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-3" /></button>
-              </span>
-            ))}
-            <Input value={kw} onChange={(e) => setKw(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addKw() }} placeholder="Add keywords, comma separated" className="h-7 w-56 text-xs" />
-          </div>
-        </Section>
-      )}
 
       {!you && d.items.length > 0 && (
         <Section icon={ListChecks} title="Earlier tasks and saved items" n={d.items.length}>
