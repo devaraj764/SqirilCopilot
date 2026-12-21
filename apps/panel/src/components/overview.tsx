@@ -1,7 +1,8 @@
 import { navigate } from "@/lib/route"
 import { useEffect, useState } from "react"
-import { Activity, ArrowRight, BarChart3, Brain, CalendarClock, Check, Circle, FlaskConical, FolderOpen, KeyRound, Package, PanelRight, Plug, Sparkles, TriangleAlert, Workflow } from "lucide-react"
+import { Activity, ArrowRight, BarChart3, Blocks, Brain, CalendarClock, Check, Circle, FolderOpen, KeyRound, LayoutGrid, Package, PanelRight, Plug, Sparkles, TriangleAlert, Workflow } from "lucide-react"
 import { core } from "@/lib/core"
+import { CloudPill, useCloudStatus } from "@/components/cloud-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -17,6 +18,7 @@ type Data = {
   entities: number; relations: number; saved: number
   packs: number; operations: number; shortcuts: number
   reminders: number; watchers: number; files: number; chatCount: number
+  apps: number; servers: number
   usage: UsageSummary | null
   chats: { id: string; title: string; updated: number }[]
   activity: { tool: string; what: string; url?: string; ok: boolean; error?: string; at: number }[]
@@ -73,16 +75,17 @@ export function Overview({ go }: { go: (page: string) => void }) {
     const s = window.sqiril
     const load = async () => {
       const ok = <T,>(p: Promise<T>, d: T) => p.catch(() => d)
-      const [bc, packs, sched, watch, files, usage, chats, act, flow, set] = await Promise.all([
+      const [bc, packs, sched, watch, files, usage, chats, act, flow, set, apps, servers] = await Promise.all([
         ok(s.brainCounts(), null), ok(s.packsList(), []), // the Brain is only counted here, never loaded
         ok(s.scheduleList(), []), ok(s.watchList(), []), ok(s.filesList(), []), ok(s.usageGet(), null), ok(s.chatsList(), []),
         ok(s.activityList(), []), ok(s.flowRunGet(), null), ok(s.getSettings(), null),
+        ok(core.rpc("apps:list", [], true) as Promise<{ id: string }[]>, []), ok(core.rpc("mcpservers:list", [], true) as Promise<{ id: string }[]>, []),
       ])
       setD({
         entities: bc?.entities ?? 0, relations: bc?.relations ?? 0, saved: (bc?.tasks ?? 0) + (bc?.docs ?? 0),
         packs: packs.length, operations: packs.reduce((n, p) => n + (p.operations?.length ?? 0), 0), shortcuts: packs.reduce((n, p) => n + (p.shortcuts?.length ?? 0), 0),
         reminders: sched.length, watchers: watch.length, files: files.length, usage, chatCount: chats.length, chats: chats.slice(0, 5), activity: act.slice(0, 6),
-        flow: flow as Data["flow"], provider: set?.provider ?? "",
+        flow: flow as Data["flow"], provider: set?.provider ?? "", apps: apps.length, servers: servers.length,
       })
     }
     load()
@@ -91,6 +94,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
   }, [conn.core])
 
   const u = d?.usage?.today
+  const cloud = useCloudStatus()
   const steps = [
     { done: conn.ext, title: "Connect Chrome", sub: "Load the extension once. It connects by itself after that.", cta: "Connect", run: () => navigate("/setup") },
     { done: !!d?.provider, title: "Choose your agent", sub: "Claude Code, Codex, Gemini or an API key.", cta: "Choose", run: () => go("ai") },
@@ -111,6 +115,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={conn.core ? "secondary" : "outline"}>{conn.core ? "Core running" : "Core offline"}</Badge>
           <Badge variant={conn.ext ? "secondary" : "outline"}>{conn.ext ? "Chrome connected" : "Chrome not connected"}</Badge>
+          <CloudPill {...cloud} />
           {d?.provider && <Badge variant="outline"><Plug />{d.provider}</Badge>}
           {d?.flow && <Badge variant="outline"><Workflow />Flow running{d.flow.name ? `: ${d.flow.name}` : ""}</Badge>}
         </div>
@@ -138,13 +143,15 @@ export function Overview({ go }: { go: (page: string) => void }) {
       )}
 
       {/* stats */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={Brain} tint="orange" title="Brain" value={d?.entities} sub={d && `${d.relations} relations · ${d.saved} saved`} onClick={() => go("brain")} />
         <Stat icon={Package} tint="sky" title="Site packs" value={d?.packs} sub={d && `${d.operations} operations · ${d.shortcuts} shortcuts`} onClick={() => go("packs")} />
-        <Stat icon={CalendarClock} tint="amber" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("reminders")} />
-        <Stat icon={FolderOpen} tint="emerald" title="My files" value={d?.files} sub={d && (d.files ? "ready to attach in chat" : "drop files in to attach them")} onClick={() => go("files")} />
-        <Stat icon={BarChart3} tint="pink" title="Used today" value={u && fmtCost(u.cost, u.partial && u.cost <= 0)} sub={u && `${fmtTokens(u.input + u.output)} tokens`} onClick={() => go("usage")} />
-        <Stat icon={Activity} tint="sky" title="Activity" value={d?.activity.length} sub={d && (failed ? `${failed} needed attention` : "recent actions, all fine")} onClick={() => navigate("/health?tab=activity")} />
+        <Stat icon={LayoutGrid} tint="pink" title="Apps" value={d?.apps} sub={d && (d.apps ? "installed, open from Apps" : "none yet, see what you can add")} onClick={() => go("apps")} />
+        <Stat icon={Blocks} tint="emerald" title="MCP servers" value={d?.servers} sub={d && (d.servers ? "extra tools it can use" : "none yet, add one in a minute")} onClick={() => go("mcpservers")} />
+        <Stat icon={FolderOpen} tint="amber" title="My files" value={d?.files} sub={d && (d.files ? "ready to attach in chat" : "drop files in to attach them")} onClick={() => go("files")} />
+        <Stat icon={CalendarClock} tint="sky" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("reminders")} />
+        <Stat icon={BarChart3} tint="orange" title="Used today" value={u && fmtCost(u.cost, u.partial && u.cost <= 0)} sub={u && `${fmtTokens(u.input + u.output)} tokens`} onClick={() => go("usage")} />
+        <Stat icon={Activity} tint="emerald" title="Activity" value={d?.activity.length} sub={d && (failed ? `${failed} needed attention` : "recent actions, all fine")} onClick={() => navigate("/health?tab=activity")} />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
@@ -163,10 +170,11 @@ export function Overview({ go }: { go: (page: string) => void }) {
 
         <Block title="Do more">
           {[
+            { icon: LayoutGrid, title: "Add an app", sub: "Edit sheets, documents and slides with it", to: "apps" },
+            { icon: Blocks, title: "Add an MCP server", sub: "Search, fetch pages and more tools", to: "mcpservers" },
+            { icon: KeyRound, title: "Connect an app", sub: "Gmail, Slack, GitHub and more", to: "connectors" },
             { icon: CalendarClock, title: "Set a reminder or watcher", sub: "Have it check a page for you", to: "reminders" },
             { icon: Package, title: "Teach it a site", sub: "Flows and shortcuts for your tools", to: "packs" },
-            { icon: KeyRound, title: "Connect an app", sub: "Gmail, Slack, GitHub and more", to: "connectors" },
-            { icon: FlaskConical, title: "Test a web app", sub: "Record and replay UI checks", to: "webtest" },
           ].map((q) => (
             <button key={q.to} type="button" onClick={() => go(q.to)} className="group flex items-center gap-3 rounded-lg px-2 py-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/40">
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><q.icon className="size-4" /></span>

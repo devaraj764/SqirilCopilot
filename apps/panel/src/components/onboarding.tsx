@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ArrowLeft, ArrowRight, Check, CircleCheck, Copy, ExternalLink, FolderOpen, Globe, HardDrive, Loader2, ShieldCheck, Sparkles } from "lucide-react"
+import { ArrowLeft, ArrowRight, Blocks, Brain, Check, CircleCheck, Copy, ExternalLink, FolderOpen, Globe, HardDrive, LayoutGrid, Loader2, ShieldCheck, Sparkles } from "lucide-react"
 import { Logo, Wordmark } from "@/components/logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -11,6 +11,7 @@ import { PROVIDERS, ModelApiCard, isLocalUrl } from "@/components/settings-panel
 import { ExtensionsPageArt, FolderPickerArt, PinArt, ToolbarMenuArt, guessOS } from "@/components/setup-visuals"
 import type { Provider, PublicSettings } from "@/env"
 import { core } from "@/lib/core"
+import { navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 const kbd = "rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.8em] text-foreground"
@@ -37,7 +38,7 @@ function Welcome() {
       <div className="grid gap-3">
         <span className="w-fit rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">Setup takes about two minutes</span>
         <h1 className="text-gradient w-fit text-4xl leading-tight font-semibold tracking-tight">Your copilot,<br />on your Chrome.</h1>
-        <p className="max-w-md text-base text-muted-foreground">Add a small extension to Chrome and pick the AI that does the work. Then ask in Chrome's side panel.</p>
+        <p className="max-w-md text-base text-muted-foreground">Add a small extension to Chrome and pick the AI that does the work. Then ask in Chrome's side panel, and add apps and tools whenever you want more.</p>
       </div>
       <ul className="grid gap-3 sm:grid-cols-3">
         {([
@@ -221,7 +222,7 @@ function AgentStep({ onReady, auto }: { onReady: (ok: boolean) => void; auto: Au
   )
 }
 
-function Ready({ chrome, agent, linked }: { chrome: boolean; agent: boolean; linked: string[] }) {
+function Ready({ chrome, agent, linked, open }: { chrome: boolean; agent: boolean; linked: string[]; open: (path: string) => void }) {
   const feed = useFeed()
   const desktop = "__TAURI_INTERNALS__" in window
   const [login, setLogin] = useState<boolean | null>(null)
@@ -254,6 +255,24 @@ function Ready({ chrome, agent, linked }: { chrome: boolean; agent: boolean; lin
         </label>
       )}
       <div className="grid gap-2">
+        <div className="text-sm font-medium">Make it more useful</div>
+        <ul className="grid gap-2 sm:grid-cols-3">
+          {([
+            [LayoutGrid, "Add an app", "Edit sheets, documents and slides", "/apps"],
+            [Blocks, "Add an MCP server", "Extra tools: search, fetch pages", "/mcpservers"],
+            [Brain, "See your Brain", "What it learns about you, and what you can pin", "/brain"],
+          ] as const).map(([Icon, t, d, to]) => (
+            <li key={t}>
+              <button type="button" onClick={() => open(to)} className="group grid h-full w-full content-start gap-1.5 rounded-xl border p-3 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/40">
+                <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-4" /></span>
+                <span className="text-sm font-medium">{t}</span>
+                <span className="text-xs text-muted-foreground">{d}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="grid gap-2">
         <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="size-4 text-primary" />Try asking</div>
         <ul className="flex flex-wrap gap-2">
           {(feed?.tryAsking?.length ? feed.tryAsking : ["Summarize this page", "Find a vegetarian recipe for 4 and save the ingredients", "Every Monday, check my GitHub notifications"]).map((t) => <li key={t} className="rounded-lg bg-muted px-2.5 py-1 text-xs">{t}</li>)}
@@ -282,6 +301,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     was.current = ext
   }, [ext, p])
   const finish = () => { void window.sqiril.setSettings({ onboarded: true }); onDone() }
+  const finishAt = (path: string) => { finish(); setTimeout(() => navigate(path), 0) }
   const g = PAGES[p], last = p === READY
   const waiting = p === LAST_CHROME && !ext
   return (
@@ -325,7 +345,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             {p === 0 && <div className="my-auto"><Welcome /></div>}
             {p >= FIRST_CHROME && p <= LAST_CHROME && <ChromeStep index={p - FIRST_CHROME} connected={ext} />}
             {p === AGENT && <AgentStep onReady={setAgentOk} auto={auto} />}
-            {p === READY && <div className="my-auto"><Ready chrome={ext} agent={agentOk} linked={auto.linked} /></div>}
+            {p === READY && <div className="my-auto"><Ready chrome={ext} agent={agentOk} linked={auto.linked} open={finishAt} /></div>}
           </div>
           <footer className="flex items-center gap-2 border-t bg-muted/30 px-8 py-4">
             {p > 0 && <Button variant="ghost" onClick={() => setP(p - 1)}><ArrowLeft />Back</Button>}
