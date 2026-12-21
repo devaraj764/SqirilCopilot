@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Select } from "@/components/ui/select"
 import { core } from "@/lib/core"
 import { cn } from "@/lib/utils"
 
@@ -68,8 +69,9 @@ function FolderBrowser({ start, onPick, onClose }: { start?: string; onPick: (pa
   )
 }
 
-/** The folders an app may use. `onChange` gets the whole new list; the caller saves it (at install, or straight away for an installed app). */
-export function FolderChooser({ value, onChange, disabled }: { value: string[]; onChange: (folders: string[]) => void; disabled?: boolean }) {
+/** The folders an app may use. `onChange` gets the whole new list; the caller saves it (at install, or straight away for an installed app).
+ *  With `readonly` and `onReadonly` each folder also says whether the app may change things in it or only read, and the person can switch it. */
+export function FolderChooser({ value, onChange, disabled, readonly, onReadonly }: { value: string[]; onChange: (folders: string[]) => void; disabled?: boolean; readonly?: string[]; onReadonly?: (folders: string[]) => void }) {
   const [picking, setPicking] = useState(false)
   const [places, setPlaces] = useState<Place[]>([])
   useEffect(() => { void browse().then((l) => setPlaces(l.places ?? [])).catch(() => {}) }, [])
@@ -84,7 +86,12 @@ export function FolderChooser({ value, onChange, disabled }: { value: string[]; 
             <li key={f} className="flex items-center gap-3 px-3 py-2">
               <Folder className="size-4 shrink-0 text-primary" />
               <span className="grid min-w-0 flex-1"><span className="truncate text-sm font-medium">{base(f)}</span><span className="truncate font-mono text-[11px] text-muted-foreground" title={f}>{f}</span></span>
-              <Button size="icon-sm" variant="ghost" disabled={disabled} aria-label={`Take ${base(f)} off`} onClick={() => onChange(value.filter((x) => x !== f))}><X className="size-3.5" /></Button>
+              {onReadonly && readonly && (
+                <Select size="sm" aria-label={`What the app may do in ${base(f)}`} disabled={disabled} value={readonly.includes(f) ? "read" : "write"} className="w-40 shrink-0"
+                  onValueChange={(v) => onReadonly(v === "read" ? [...readonly.filter((x) => x !== f), f] : readonly.filter((x) => x !== f))}
+                  options={[{ value: "write", label: "Read and change" }, { value: "read", label: "Read only" }]} />
+              )}
+              <Button size="icon-sm" variant="ghost" disabled={disabled} aria-label={`Take ${base(f)} off`} onClick={() => { onChange(value.filter((x) => x !== f)); if (readonly && onReadonly) onReadonly(readonly.filter((x) => x !== f)) }}><X className="size-3.5" /></Button>
             </li>
           ))}
         </ul>

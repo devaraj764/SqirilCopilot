@@ -1,7 +1,8 @@
-import { ArrowLeft, FolderPlus, LayoutGrid, Search, Trash2 } from "lucide-react"
+import { ArrowLeft, FolderPlus, LayoutGrid, Link2, Search, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { CloudOfflineNote, CloudPill, useCloudStatus } from "@/components/cloud-status"
+import { AppFiles } from "@/components/app-files"
 import { FolderChooser } from "@/components/folder-chooser"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils"
 
 type AppTool = { name: string; does: string; changes: boolean; enabled?: boolean; access?: "always" | "ask" }
 type Details = { about: string; author: string; homepage: string; license: string; icon: string }
-type AppRow = Details & { screen?: { opens: string[] } | null; toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; error: string; tools: AppTool[] }
+type AppRow = Details & { screen?: { opens: string[] } | null; toolsOnly?: boolean; withdrawn?: string; id: string; name: string; version: string; description: string; needsFolders: boolean; source: string; installed: boolean; installedVersion: string; updateAvailable: boolean; on: boolean; folders: string[]; readonly?: string[]; error: string; tools: AppTool[] }
 type Preview = Details & { id: string; name: string; version: string; description: string; source: string; needsFolders: boolean; defaultFolders: string[]; tools: AppTool[]; warning: string }
 type Src = { id: string } | { folder: string } | { registry: string }
 type Soon = { id: string; name: string; description: string; homepage: string; icon?: string }
@@ -99,7 +100,23 @@ function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { 
   const [err, setErr] = useState("")
   const [getting, setGetting] = useState(getNow && !r)
   const [folders, setFolders] = useState<string[]>(r ? r.folders : [])
+  const [readonly, setReadonly] = useState<string[]>(r ? r.readonly ?? [] : []) // the folders it may only read
   const [busy, setBusy] = useState(false)
+  // A shortcut to the app's window, on the desktop and in the applications menu: whether this system can make one, and where it is already.
+  const [sc, setSc] = useState<{ available: boolean; why?: string; made: string[] } | null>(null)
+  const hasScreen = !!r?.screen
+  useEffect(() => {
+    if (!hasScreen) { setSc(null); return }
+    rpc<{ ok: boolean; available?: boolean; why?: string; made?: string[] }>("apps:shortcut-state", it.id).then((x) => setSc(x.ok ? { available: !!x.available, why: x.why, made: x.made ?? [] } : null)).catch(() => setSc(null))
+  }, [it.id, hasScreen])
+  const makeShortcut = async () => {
+    setBusy(true); setErr("")
+    try { const x = await rpc<{ ok: boolean; error?: string; made?: string[] }>("apps:shortcut", it.id); if (!x.ok) { setErr(x.error ?? "The shortcut could not be made."); return } setSc({ available: true, made: x.made ?? [] }); say(`Shortcut made. It opens ${it.name} straight away, even when Sqiril is closed.`) } finally { setBusy(false) }
+  }
+  const dropShortcut = async () => {
+    setBusy(true); setErr("")
+    try { const x = await rpc<{ ok: boolean; error?: string }>("apps:shortcut-remove", it.id); if (!x.ok) { setErr(x.error ?? "The shortcut could not be taken away."); return } setSc((s) => (s ? { ...s, made: [] } : s)); say("Shortcut taken away.") } finally { setBusy(false) }
+  }
   const installed = !!r
 
   useEffect(() => { // an app that is not installed yet is read first (downloaded and checked, for one from the list) to show its tools
@@ -113,15 +130,15 @@ function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { 
     setBusy(true); setErr("")
     try { const x = await f(); if (!x.ok) { setErr(x.error ?? "That did not work."); return false } if (ok) say(ok + (x.notes?.length ? ` ${x.notes.join(" ")}` : "")); after?.(); changed(); return true } finally { setBusy(false) }
   }
-  const install = () => run(() => rpc<Reply>("apps:install", it.src, folders), `${p?.name ?? it.name} is installed and switched on.`, () => { setGetting(false); if (p?.id) installedAs(p.id) })
-  const update = () => run(() => rpc<Reply>("apps:install", r?.source === "catalog" ? { id: it.id } : { registry: it.id }, r?.folders ?? []), `${it.name} is up to date.`)
+  const install = () => run(() => rpc<Reply>("apps:install", it.src, folders, readonly), `${p?.name ?? it.name} is installed and switched on.`, () => { setGetting(false); if (p?.id) installedAs(p.id) })
+  const update = () => run(() => rpc<Reply>("apps:install", r?.source === "catalog" ? { id: it.id } : { registry: it.id }, r?.folders ?? [], r?.readonly ?? []), `${it.name} is up to date.`)
   const remove = () => run(async () => { await rpc("apps:remove", it.id); return { ok: true } }, `${it.name} was removed. Files it made are still in your folders.`, back)
   // An installed app's folders are saved as soon as one is added or taken off; if the core refuses, the list goes back.
-  const saveFolders = async (next: string[]) => {
-    const before = folders
-    setFolders(next)
-    if (!next.length) { setErr("Keep at least one folder, or remove the app."); setFolders(before); return }
-    if (!(await run(() => rpc<Reply>("apps:folders", it.id, next), "Folders saved."))) setFolders(before)
+  const saveFolders = async (next: string[], ro: string[] = readonly) => {
+    const before = folders, beforeRo = readonly, nextRo = ro.filter((f) => next.includes(f))
+    setFolders(next); setReadonly(nextRo)
+    if (!next.length) { setErr("Keep at least one folder, or remove the app."); setFolders(before); setReadonly(beforeRo); return }
+    if (!(await run(() => rpc<Reply>("apps:folders", it.id, next, nextRo), "Folders saved."))) { setFolders(before); setReadonly(beforeRo) }
   }
 
   const name = p?.name ?? it.name, icon = p?.icon || it.icon, description = p?.description || it.description, author = p?.author || it.author
@@ -147,6 +164,11 @@ function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { 
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {!r && !getting && <Button disabled={busy || it.tooOld || !p} onClick={() => setGetting(true)} className="rounded-full px-6">{p || err ? "Get" : "Reading…"}</Button>}
             {r?.screen && r.on && !r.error && !r.withdrawn && <Button onClick={openScreen} className="rounded-full px-6">Open</Button>}
+            {r?.screen && sc && (sc.available
+              ? (sc.made.length
+                ? <><span className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs" title={sc.made.join("\n")}><Link2 className="size-3.5 text-primary" />Shortcut added</span><Button variant="ghost" size="sm" disabled={busy} onClick={() => void dropShortcut()} className="rounded-full text-muted-foreground">Take it away</Button></>
+                : <Button variant="outline" disabled={busy} onClick={() => void makeShortcut()} className="rounded-full px-4" title={`Put ${name} on your desktop and in your applications menu`}><Link2 className="size-3.5" />Create shortcut</Button>)
+              : <span className="text-xs text-muted-foreground" title={sc.why}>{sc.why}</span>)}
             {r && it.update && <Button disabled={busy} onClick={update} className="rounded-full px-6">{busy ? "Updating…" : `Update to ${it.update}`}</Button>}
             {r && !r.error && <label className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">{r.on ? "On" : "Off"}<Switch checked={r.on} disabled={busy} aria-label={`${name} on or off`} onCheckedChange={(v) => run(() => rpc<Reply>("apps:on", it.id, v))} /></label>}
             {r && <Button variant="ghost" size="sm" disabled={busy} onClick={remove} className="rounded-full text-destructive"><Trash2 className="size-3.5" />Remove</Button>}
@@ -165,7 +187,7 @@ function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { 
           {needsFolders && (
             <div className="grid gap-2">
               <div className="grid gap-0.5"><span className="text-xs font-medium">Folders it may use</span><span className="text-[11px] text-muted-foreground">It can only open files inside these folders. Not your whole home folder, and not where Sqiril keeps its own settings.</span></div>
-              <FolderChooser value={folders} onChange={setFolders} disabled={busy} />
+              <FolderChooser value={folders} onChange={setFolders} disabled={busy} readonly={readonly} onReadonly={setReadonly} />
             </div>
           )}
           <div className="flex gap-2"><Button disabled={busy || (needsFolders && !folders.length)} onClick={install} className="rounded-full px-6">{busy ? "Installing…" : "Install"}</Button><Button variant="ghost" disabled={busy} onClick={() => setGetting(false)}>Cancel</Button></div>
@@ -174,8 +196,15 @@ function AppPage({ it, getNow, back, say, changed, installedAs, openScreen }: { 
 
       {r && needsFolders && (
         <Section title="Folders it may use">
-          <p className="-mt-1 text-xs text-muted-foreground">Changes are saved straight away. Files the app made stay where they are.</p>
-          <FolderChooser value={folders} onChange={(next) => void saveFolders(next)} disabled={busy} />
+          <p className="-mt-1 text-xs text-muted-foreground">For each folder choose whether it can change files there or only read them. Changes are saved straight away, and files the app made stay where they are.</p>
+          <FolderChooser value={folders} onChange={(next) => void saveFolders(next)} disabled={busy} readonly={readonly} onReadonly={(ro) => void saveFolders(folders, ro)} />
+        </Section>
+      )}
+
+      {r && needsFolders && folders.length > 0 && (
+        <Section title="Files">
+          <p className="-mt-1 text-xs text-muted-foreground">What is inside those folders, and nothing else. {r.screen ? "Open a file in the app from here, or make and rename folders where it may change things." : "Make and rename folders where it may change things."}</p>
+          <AppFiles id={it.id} name={name} folders={folders} readonly={readonly} canOpen={!!r.screen && r.on && !r.error && !r.withdrawn} />
         </Section>
       )}
 
