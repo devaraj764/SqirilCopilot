@@ -3,9 +3,16 @@
 // Nothing here is random, so the same graph always settles the same way and a node does not jump when the view reloads.
 
 export interface LNode { id: number; x: number; y: number; vx: number; vy: number; r: number; pin: boolean }
-export interface LLink { a: LNode; b: LNode }
+export interface LLink { a: LNode; b: LNode; len?: number }
 
 const REPEL = 2600, SPRING = 0.05, GRAVITY = 0.014, DAMP = 0.8, GAP = 16
+
+/** A rest length for each link that grows with how busy its two ends are, so a hub's many neighbours spread out instead of piling up. */
+export function spread(links: LLink[]): void {
+  const deg = new Map<number, number>()
+  for (const { a, b } of links) { deg.set(a.id, (deg.get(a.id) ?? 0) + 1); deg.set(b.id, (deg.get(b.id) ?? 0) + 1) }
+  for (const l of links) l.len = 56 + l.a.r + l.b.r + 7 * Math.sqrt(Math.max(deg.get(l.a.id) ?? 1, deg.get(l.b.id) ?? 1))
+}
 
 /** Start positions on a spiral, the first node (You) in the middle. */
 export function seed(n: number): { x: number; y: number }[] {
@@ -29,9 +36,9 @@ export function step(nodes: LNode[], links: LLink[], alpha: number): void {
       a.vx -= fx; a.vy -= fy; b.vx += fx; b.vy += fy
     }
   }
-  for (const { a, b } of links) {
+  for (const { a, b, len } of links) {
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1
-    const f = (d - (64 + a.r + b.r)) * SPRING * alpha
+    const f = (d - (len ?? 64 + a.r + b.r)) * SPRING * alpha
     const fx = (dx / d) * f, fy = (dy / d) * f
     a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy
   }

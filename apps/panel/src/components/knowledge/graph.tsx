@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { EntityType, GraphEdge, MemGraph } from "@/env"
-import { bounds, distToSegment, seed, settle, step, type LLink, type LNode } from "@/lib/graph-layout"
+import { bounds, distToSegment, seed, settle, spread, step, type LLink, type LNode } from "@/lib/graph-layout"
 import { Empty, said, TYPES } from "./shared"
 
 // The memory as a picture: people and things are the dots, what Sqiril Copilot knows about how they relate are the lines between them.
@@ -107,7 +107,7 @@ export function GraphTab({ tick, onOpen }: { tick: number; onOpen: (id: number) 
       seed(nodes.length).forEach((p, i) => { nodes[i].x = p.x; nodes[i].y = p.y })
       const byId = new Map(nodes.map((n) => [n.id, n]))
       const links: L[] = g.edges.flatMap((e) => { const a = byId.get(e.source), b = byId.get(e.target); return a && b ? [{ a, b, e }] : [] })
-      settle(nodes, links)
+      spread(links); settle(nodes, links)
       sim.current = { nodes, links, byId }; alpha.current = 0
       setData(g); fit(); draw()
     }).catch((e) => { if (live) setError(String(e?.message || e)) })
