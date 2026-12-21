@@ -19,15 +19,15 @@ type Reply = { ok: boolean; error?: string; text?: string; isError?: boolean }
 const rpc = <T,>(ch: string, ...a: unknown[]) => core.rpc(ch, a, true) as Promise<T>
 
 /** `file`: a ref of the Files page to open in the app. `standalone`: the page is the whole window (no padding around it). `back`: shown when there is a page to go back to. */
-export function AppScreen({ id, name, back, file, standalone }: { id: string; name?: string; back?: () => void; file?: string; standalone?: boolean }) {
+export function AppScreen({ id, name, back, file, standalone, onOpened }: { id: string; name?: string; back?: () => void; file?: string; standalone?: boolean; onOpened?: (o: { name: string; file?: { path: string; name: string } }) => void }) {
   const [o, setO] = useState<Opened | null>(null)
   const [err, setErr] = useState("")
   const frame = useRef<HTMLIFrameElement>(null)
 
   const open = useCallback(() => {
     setO(null); setErr("")
-    rpc<Opened>("apps:screen", id, file).then((r) => { if (r.ok) setO(r); else setErr(r.error || "Could not open it.") }).catch((e) => setErr(String(e?.message || e)))
-  }, [id, file])
+    rpc<Opened>("apps:screen", id, file).then((r) => { if (r.ok) { setO(r); onOpened?.({ name: r.name, file: r.file }) } else setErr(r.error || "Could not open it.") }).catch((e) => setErr(String(e?.message || e)))
+  }, [id, file]) // eslint-disable-line react-hooks/exhaustive-deps -- onOpened is only a listener: a new one must not reload the app
   useEffect(open, [open])
   const shown = o?.name ?? name ?? "App"
   useEffect(() => { if (standalone) document.title = o ? (o.file ? `${o.file.name} · ${o.name}` : o.name) : shown }, [standalone, o, shown])

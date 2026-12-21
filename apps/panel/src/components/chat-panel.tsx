@@ -34,7 +34,8 @@ const PANEL_PAGES: { id: "settings" | "ai" | "memory" | "reminders" | "brain" | 
   { id: "mcpservers", name: "MCP servers" }, { id: "mcp", name: "Coding agents" }, { id: "updates", name: "Updates & data" }, { id: "setup", name: "Setup guide" }, { id: "webtest", name: "Web testing" }, { id: "overview", name: "Overview" },
 ]
 const LAST_CHAT = "sqiril.chat.last" // the chat to reopen when the side panel is opened again
-export function ChatPanel({ provider, models, onClose, pack }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"] }) {
+// `context`: a line about what is open next to the chat (an app and its file). It goes to the Copilot with every message, and is not shown in the chat.
+export function ChatPanel({ provider, models, onClose, pack, context }: { models?: Partial<Record<Provider, string>>; provider?: Provider; onClose?: () => void; pack?: NavInfo["pack"]; context?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([INTRO])
   // Sqiril Copilot runs on a coding agent already installed on this computer. If there is none, say so up front.
   const [noAgent, setNoAgent] = useState(false)
@@ -209,7 +210,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     const id = crypto.randomUUID()
     setMsgs((m) => { const l = m[m.length - 1]; return l && l.kind === "user" && l.text === shown && !files?.length ? m.map((x) => (x === l ? { ...x, id, state: "received" as const } : x)) : [...m, { kind: "user", text: shown, id, state: "received", ...(files?.length ? { files } : {}) }] }) // a command already echoed its own line
     setGoal(""); setRunning(true)
-    window.sqiril.run(task, history, as ?? agent, { ...(noMem ? { noMemory: true } : {}), msgId: id, chatId })
+    window.sqiril.run(context ? `${context}\n\n${task}` : task, history, as ?? agent, { ...(noMem ? { noMemory: true } : {}), msgId: id, chatId })
   }
 
   // "Ask Sqiril Copilot about..." from the page's right-click menu.
@@ -339,7 +340,13 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
   const isFresh = fresh && !showHistory
   const runCmd = (c: { name: string; hint: string; run: (a: string) => void | Promise<void> }) => { if (c.hint.startsWith("/") && !c.name.startsWith("op:")) { setGoal(`/${c.name} `); setTimeout(() => taRef.current?.focus(), 0) } else { if (!["new", "clear"].includes(c.name)) echo(`/${c.name}`); void c.run("") } }
   const quick = [...flowItems, ...commands.filter((c) => ["summarize", "explain-sitemap"].includes(c.name))].slice(0, 6)
-  const starters = [
+  // Next to an app (see `context`) the quick starts are about what is open there, not about a web page.
+  const appStarters = [
+    { title: "Summarize this", sub: "What is in it, in a few lines", text: "Summarize what is open in this app in a few short lines." },
+    { title: "What can you do here?", sub: "This app's tools, in plain words", text: "What can you do in this app? Say it in a few plain lines." },
+    { title: "Check it for mistakes", sub: "Errors, gaps and odd values", text: "Check what is open in this app for mistakes, gaps or odd values, and tell me what you find. Do not change anything yet." },
+  ].map((x, i) => ({ name: `app-${i}`, hint: "", title: x.title, sub: x.sub, run: () => start(x.text, x.text, []) }))
+  const starters = context ? appStarters : [
     ...flowItems.slice(0, 3),
     ...commands.filter((c) => c.name === "summarize").map((c) => ({ ...c, title: "Summarize this page", sub: "Key points in a few bullets" })),
     ...commands.filter((c) => c.name === "explain-sitemap").map((c) => ({ ...c, title: "Explain this site", sub: "Sections, key pages, where things are" })),
@@ -442,7 +449,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
             </div>
             <div className="grid gap-1">
               <h2 className="text-lg font-semibold tracking-tight">Hi, I'm Sqiril</h2>
-              <p className="mx-auto max-w-[17rem] text-[13px] text-muted-foreground">Tell me what to do in the browser, or pick a quick start below.</p>
+              <p className="mx-auto max-w-[17rem] text-[13px] text-muted-foreground">{context ? "Tell me what to change or check here, or pick a quick start below." : "Tell me what to do in the browser, or pick a quick start below."}</p>
             </div>
             <div className="grid w-full gap-2">
               {dueTasks.slice(0, 3).map((t) => (
