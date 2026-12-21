@@ -293,15 +293,19 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
       const p = PROVIDERS.find((x) => x.id === provider)!
       if (provider === "antigravity") return say("Antigravity picks its own model; there is nothing to choose here.")
       const list = await window.sqiril.agentModels(provider).catch(() => [] as { id: string; name: string; note: string }[])
-      const cur = models?.[provider] ?? ""
+      const api = provider === "api" ? await window.sqiril.getSettings() : null
+      const cur = api ? api.apiModel : models?.[provider] ?? ""
       const t = a.trim().toLowerCase()
       if (!t) return say(`**Models for ${p.name}**\n\n- ${!cur ? "**Default** (in use)" : "Default"}: \`/model default\`\n${list.map((m) => `- ${m.id === cur ? `**${m.name}** (in use)` : m.name}: \`/model ${m.id}\``).join("\n")}${list.length ? "" : "\n\nCould not read this agent's model list."}`)
       if (running) return say("Wait for the current task to finish, then switch.", "error")
       const pick = t === "default" ? { id: "", name: "Default" } : list.find((m) => m.id.toLowerCase() === t) ?? list.find((m) => m.name.toLowerCase() === t) ?? list.find((m) => m.id.toLowerCase().includes(t) || m.name.toLowerCase().includes(t))
-      if (!pick) return say(`No ${p.name} model matches "${a.trim()}". /model lists them.`, "error")
-      if (pick.id === cur) return say(`Already using ${pick.name}.`)
-      await window.sqiril.setSettings({ models: { ...models, [provider]: pick.id } })
-      say(`${p.name} now uses **${pick.name}**${pick.id ? "" : " (its own setting)"} from your next message.`)
+      const typed = !pick && /^[A-Za-z0-9][\w.:/[\]-]{0,79}$/.test(a.trim()) ? { id: a.trim(), name: a.trim() } : null // a name that is not on the list is passed on as typed
+      const use = pick ?? typed
+      if (!use) return say(`No ${p.name} model matches "${a.trim()}". /model lists them.`, "error")
+      if (use.id === cur) return say(`Already using ${use.name}.`)
+      const r = await window.sqiril.setSettings(api ? { apiModel: use.id } : { models: { ...models, [provider]: use.id } })
+      if (!r.ok) return say(r.error ?? "Could not change the model.", "error")
+      say(`${p.name} now uses **${use.name}**${use.id ? (typed ? " (the name you typed)" : "") : " (its own setting)"} from your next message.`)
     } },
     { name: "save", hint: "Save the current page to the Brain", info: "Saves the current page to your Brain so you can search it later.", run: async () => { const r = await window.sqiril.kbSavePage(); say(r.ok ? `Saved “${r.title}” to the Brain.` : r.error ?? "Open a web page first", r.ok ? "assistant" : "error") } },
     { name: "activity", hint: "Show what Sqiril did in the browser", info: "Lists the latest clicks, typing, pages opened, commands and saves the copilot made. Actions in private tabs show no address or text. Use /activity clear to erase the log.", run: async (a) => {

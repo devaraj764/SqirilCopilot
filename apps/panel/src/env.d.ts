@@ -8,11 +8,16 @@ export interface ChromePreview { bookmarks: number; history: number; homepage: s
 export interface SearchEngine { id: string; name: string; url: string; note: string }
 export interface ConnectInfo { enabled: boolean; url: string; token: string }
 export type Provider = 'claude-code' | 'codex' | 'antigravity' | 'opencode' | 'gemini' | 'api'
+export interface ApiConnection { id: string; name: string; url: string; model: string; keySet: boolean }
+export interface ModelInfo { id: string; name: string; note: string; size?: number; chat?: boolean }
+export interface OllamaStatus { running: boolean; url: string; models: ModelInfo[] }
 export interface PublicSettings {
   provider: Provider
   apiUrl: string
   apiModel: string
   apiKeySet: boolean
+  apiConnections: ApiConnection[]
+  apiActive: string
   models: Partial<Record<Provider, string>>
   terminalMode: 'ask' | 'auto'
   commandRules: string[]
@@ -141,6 +146,8 @@ export interface SqirilApi {
   releaseTab(id: number): Promise<{ ok: boolean }>
   note(text: string, id?: string): void
   agentModels(provider: Provider): Promise<{ id: string; name: string; note: string }[]>
+  connectionModels(id: string): Promise<ModelInfo[]>
+  detectOllama(): Promise<OllamaStatus>
   detectAgents(): Promise<Record<Provider, string | null>>
   installAgent(id: Provider): Promise<{ ok: boolean; opened?: string; output: string; error?: string; hint?: string }>
   chromeProfiles(): Promise<{ ok: boolean; error?: string; profiles?: ChromeProfile[] }>
@@ -186,7 +193,7 @@ export interface SqirilApi {
   replyQuestion: (id: string, text: string) => void
   getMode(): Promise<{ dev: boolean; profile: string }>
   getSettings(): Promise<PublicSettings>
-  setSettings(p: Partial<PublicSettings> & { apiKey?: string }): Promise<{ ok: boolean; error?: string; settings?: PublicSettings }>
+  setSettings(p: Omit<Partial<PublicSettings>, 'apiConnections'> & { apiKey?: string; apiKeys?: Record<string, string>; apiConnections?: { id?: string; name: string; url: string; model?: string }[] }): Promise<{ ok: boolean; error?: string; settings?: PublicSettings }>
   setDark(dark: boolean): void
   onOverlaySnap(cb: (dataUrl: string | null) => void): () => void
   askSqiril(text: string): void

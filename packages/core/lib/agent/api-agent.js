@@ -111,8 +111,27 @@ export async function askApi(prompt, cfg) {
 }
 
 /** The model names the service offers, for the picker. */
+const isLocal = (base) => { try { return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(base).hostname); } catch { return false; } };
+const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : '');
+
+/** The models Ollama has downloaded, with their size, from its own list (/api/tags). null when this is not Ollama or it did not answer. */
+export async function ollamaModels(base, { timeoutMs = 3000 } = {}) {
+  if (!base || !isLocal(base)) return null;
+  try {
+    const res = await fetch(`${new URL(base).origin}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const j = await res.json();
+    if (!Array.isArray(j?.models)) return null;
+    return j.models.map((m) => ({ id: String(m.model || m.name || ''), size: Number(m.size) || 0, params: String(m.details?.parameter_size || ''), quant: String(m.details?.quantization_level || ''), family: String(m.details?.family || '') }))
+      .filter((m) => /^[\w.:/@\[\]-]{1,120}$/.test(m.id)).slice(0, 400)
+      .map((m) => ({ id: m.id, name: m.id, note: [gb(m.size), m.params, m.quant].filter(Boolean).join(' · '), size: m.size, chat: !(/bert/i.test(m.family) || /embed/i.test(m.id)) })); // an embedding model turns text into numbers for search; it cannot answer
+  } catch { return null; }
+}
+
+/** The models a Model API connection offers. Ollama on this computer answers with the models it has downloaded and their sizes; any other server with its /models list. */
 export async function listApiModels(cfg) {
   const base = cleanApiUrl(cfg.apiUrl); if (!base) return [];
+  const own = await ollamaModels(base); if (own) return own;
   try {
     const res = await fetch(`${base}/models`, { headers: apiHeaders(cfg.apiKey), signal: AbortSignal.timeout(10000) });
     if (!res.ok) return [];

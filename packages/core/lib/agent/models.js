@@ -4,8 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { resolveCommand, envFor } from '../base/bin.js';
-import { listApiModels } from './api-agent.js';
+import { listApiModels, ollamaModels } from './api-agent.js';
 import { load as loadSettings } from '../base/settings.js';
+
+export const OLLAMA_URL = 'http://localhost:11434/v1';
 
 export const MODEL_RE = /^[A-Za-z0-9][\w.:/\[\]-]{0,79}$/; // safe to pass as one argument
 
@@ -55,4 +57,17 @@ export function args(provider, model) {
   if (provider === 'claude-code' || provider === 'opencode') return ['--model', model];
   if (provider === 'codex' || provider === 'gemini') return ['-m', model];
   return [];
+}
+
+/** The models of one saved Model API connection (not only the one in use), by its id. [] when it is gone or does not answer. */
+export async function listConnection(id) {
+  const cfg = loadSettings(), c = cfg.apiConnections.find((x) => x.id === id);
+  if (!c) return [];
+  return listApiModels({ apiUrl: c.url, apiKey: cfg.apiKeys[c.id] || '' });
+}
+
+/** Is Ollama running on this computer, and which models has it downloaded? Looks only at this computer's usual address. */
+export async function detectOllama() {
+  const models = await ollamaModels(OLLAMA_URL, { timeoutMs: 1500 });
+  return { running: !!models, url: OLLAMA_URL, models: models || [] };
 }

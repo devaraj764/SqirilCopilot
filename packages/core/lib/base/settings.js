@@ -22,11 +22,32 @@ export const validSearchUrl = (u) => { try { const s = String(u); return s.lengt
 /** The web address that searches for this text with your chosen engine. */
 export const searchUrlFor = (text) => { const t = load().searchUrl; return (validSearchUrl(t) ? t : DEFAULTS.searchUrl).replace(/%s/g, encodeURIComponent(String(text))); };
 
-export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, checkSiteRules: true, allowScripts: false, terminalMode: 'ask', commandRules: [], permissions: [], models: {}, webProjects: [], onboarded: false };
+export const DEFAULTS = { provider: 'claude-code', apiUrl: '', apiModel: '', apiConnections: [], apiActive: '', homepage: 'https://duckduckgo.com', searchUrl: 'https://duckduckgo.com/?q=%s', searchName: 'DuckDuckGo', allowExternal: false, learnFromChats: true, semanticSearch: false, speed: 'fast', embedUnloadMin: 5, embedModel: 'Xenova/bge-small-en-v1.5', rememberPages: false, restoreTabs: true, sleepTabs: true, sleepMinutes: 15, blockTrackers: true, offerPasswords: true, selectionBar: true, bookmarksBar: false, autoUpdate: true, problemAlerts: false, siteGuides: true, checkSiteRules: true, allowScripts: false, terminalMode: 'ask', commandRules: [], permissions: [], models: {}, webProjects: [], onboarded: false };
 // "kind|scope" as written by permissions.js; the kinds come from permission-kinds.js (which has no imports, unlike permissions.js)
 const PERM_KINDS = Object.fromEntries(Object.entries(PERMISSION_KINDS).filter(([, v]) => !v.strict).map(([k, v]) => [k, v.scope === 'all' ? 'a' : v.scope === 'connector' ? 'c' : 's']));
 const validPermission = (e) => { if (typeof e !== 'string') return false; const [k, s, extra] = e.split('|'); return extra === undefined && k in PERM_KINDS && (PERM_KINDS[k] === 'a' ? s === '*' : /^[a-z0-9][a-z0-9._-]{0,120}$/.test(s || '')); };
-const SECRET_KEYS = ['externalToken', 'apiKeyEnc', 'apiKey']; // stored too, but never shown to the UI
+const SECRET_KEYS = ['externalToken', 'apiKeyEnc', 'apiKey', 'apiKeys']; // stored too, but never shown to the UI
+
+// Model API connections: several saved endpoints (OpenAI, OpenRouter, Ollama on this computer...), each with its own address, model and key; one is in use.
+// Everything that runs a task reads apiUrl / apiModel / apiKey from load(), which are those of the connection in use. The keys sit in apiKeys (id -> key),
+// never in the list the panel sees. A single address saved by an older version becomes the first connection.
+const API_ID = /^[a-z0-9][a-z0-9-]{0,23}$/;
+export const MAX_CONNECTIONS = 12;
+const hostName = (u) => { try { return new URL(u).hostname; } catch { return 'Model API'; } };
+function connectionsOf(all) {
+  const list = [];
+  for (const c of Array.isArray(all.apiConnections) ? all.apiConnections : []) {
+    const url = cleanApiUrl(c?.url);
+    if (typeof c?.id === 'string' && API_ID.test(c.id) && url && !list.some((x) => x.id === c.id)) list.push({ id: c.id, name: String(c.name || '').trim().slice(0, 40) || hostName(url), url, model: String(c.model || '').trim().slice(0, 120) });
+  }
+  const keys = {};
+  if (all.apiKeys && typeof all.apiKeys === 'object') for (const [k, v] of Object.entries(all.apiKeys)) if (typeof v === 'string' && v) keys[k] = v;
+  if (!list.length && all.apiUrl) {
+    const url = cleanApiUrl(all.apiUrl);
+    if (url) { list.push({ id: 'default', name: hostName(url), url, model: String(all.apiModel || '').trim().slice(0, 120) }); if (all.apiKey) keys.default = String(all.apiKey); }
+  }
+  return { list: list.slice(0, MAX_CONNECTIONS), keys };
+}
 
 function readAll() {
   const out = {};
@@ -51,15 +72,47 @@ function writeMany(entries, removeKeys = []) {
 export function load() {
   const all = { ...DEFAULTS, ...readAll() };
   if (!['claude-code', 'codex', 'antigravity', 'opencode', 'gemini', 'api'].includes(all.provider)) all.provider = DEFAULTS.provider;
+  const { list, keys } = connectionsOf(all);
+  const act = list.find((c) => c.id === all.apiActive) || list[0];
+  all.apiConnections = list; all.apiActive = act?.id || ''; all.apiKeys = keys;
+  all.apiUrl = act?.url || ''; all.apiModel = act?.model || ''; all.apiKey = act ? keys[act.id] || '' : '';
   return all;
 }
 
 export async function save(patch) {
-  const next = { ...load() };
+  const before = load(), next = { ...before };
   for (const k of Object.keys(DEFAULTS)) if (patch[k] !== undefined) next[k] = patch[k];
   if (!['claude-code', 'codex', 'antigravity', 'opencode', 'gemini', 'api'].includes(next.provider)) next.provider = DEFAULTS.provider;
-  if (patch.apiUrl !== undefined) { const t = String(patch.apiUrl).trim(); const u = t ? cleanApiUrl(t) : ''; if (t && !u) throw new Error('The model API address must start with https:// (http:// is allowed only for this computer, like http://localhost:11434/v1).'); next.apiUrl = u; }
-  next.apiModel = String(next.apiModel || '').trim().slice(0, 120);
+  // Model API connections. The list replaces the saved one when given; the older single address, model and key change the one in use.
+  const addressError = (name) => new Error(`The address of ${name ? `"${name}"` : 'the model API'} must start with https:// (http:// is allowed only for this computer, like http://localhost:11434/v1).`);
+  let list = before.apiConnections.map((c) => ({ ...c })), keys = { ...before.apiKeys }, active = before.apiActive;
+  if (patch.apiConnections !== undefined) {
+    if (!Array.isArray(patch.apiConnections)) throw new Error('The model API connections must be a list.');
+    if (patch.apiConnections.length > MAX_CONNECTIONS) throw new Error(`At most ${MAX_CONNECTIONS} model API connections can be saved.`);
+    list = [];
+    for (const c of patch.apiConnections) {
+      const url = cleanApiUrl(c?.url);
+      if (!url) throw addressError(String(c?.name || '').trim().slice(0, 40));
+      let id = typeof c?.id === 'string' && API_ID.test(c.id) && !list.some((x) => x.id === c.id) ? c.id : '';
+      while (!id || list.some((x) => x.id === id)) id = `c${crypto.randomBytes(4).toString('hex')}`;
+      list.push({ id, name: String(c?.name || '').trim().slice(0, 40) || hostName(url), url, model: String(c?.model || '').trim().slice(0, 120) });
+    }
+  }
+  if (patch.apiActive !== undefined && list.some((c) => c.id === patch.apiActive)) active = patch.apiActive;
+  if (patch.apiUrl !== undefined) {
+    const t = String(patch.apiUrl).trim(), u = t ? cleanApiUrl(t) : '';
+    if (t && !u) throw addressError('');
+    const cur = list.find((c) => c.id === active);
+    if (!u) { if (cur) { list = list.filter((c) => c !== cur); delete keys[cur.id]; active = ''; } }
+    else if (cur) cur.url = u;
+    else if (list.length < MAX_CONNECTIONS) { const id = list.some((c) => c.id === 'default') ? `c${crypto.randomBytes(4).toString('hex')}` : 'default'; list.push({ id, name: hostName(u), url: u, model: '' }); active = id; }
+  }
+  const inUse = list.find((c) => c.id === active) || list[0];
+  if (patch.apiModel !== undefined && inUse) inUse.model = String(patch.apiModel || '').trim().slice(0, 120);
+  if (typeof patch.apiKey === 'string' && inUse) { const k = patch.apiKey.trim().slice(0, 400); if (k) keys[inUse.id] = k; else delete keys[inUse.id]; }
+  if (patch.apiKeys && typeof patch.apiKeys === 'object') for (const [id, v] of Object.entries(patch.apiKeys)) if (list.some((c) => c.id === id) && typeof v === 'string') { const k = v.trim().slice(0, 400); if (k) keys[id] = k; else delete keys[id]; }
+  for (const id of Object.keys(keys)) if (!list.some((c) => c.id === id)) delete keys[id];
+  next.apiConnections = list; next.apiActive = inUse?.id || ''; next.apiKeys = keys;
   if (patch.homepage !== undefined) {
     let h = String(next.homepage).trim();
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(h)) h = 'https://' + h; // "example.org" -> https://example.org
@@ -96,10 +149,10 @@ export async function save(patch) {
   next.webProjects = Array.isArray(next.webProjects) ? next.webProjects.filter((p) => p && typeof p.path === 'string' && p.path).map((p) => ({ path: p.path, via: ['agent', 'manual', 'pack'].includes(p.via) ? p.via : 'manual', added: Number(p.added) || 0, seen: Number(p.seen) || 0 })).slice(-30) : [];
   next.models = Object.fromEntries(Object.entries(next.models && typeof next.models === 'object' ? next.models : {}).filter(([k, v]) => ['claude-code', 'codex', 'antigravity', 'opencode', 'gemini'].includes(k) && typeof v === 'string' && /^[A-Za-z0-9][\w.:/\[\]-]{0,79}$/.test(v)));
 
-  const entries = {}, remove = ['apiKeyEnc', 'model', 'effort', 'maxSteps']; // leftovers from the removed API-key provider
+  const entries = {}, remove = ['apiKeyEnc', 'model', 'effort', 'maxSteps', 'apiKey']; // leftovers from the removed API-key provider, and the single key an older version kept
   for (const k of Object.keys(DEFAULTS)) entries[k] = next[k];
-  const keyPatch = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : undefined; // the key is stored, never sent back to the panel
-  if (keyPatch) entries.apiKey = keyPatch.slice(0, 400); else if (patch.apiKey === '') remove.push('apiKey');
+  entries.apiUrl = ''; entries.apiModel = ''; // the connections hold them now; load() shows the ones in use
+  entries.apiKeys = next.apiKeys; // never sent back to the panel
   writeMany(entries, remove);
   return load();
 }
@@ -107,7 +160,7 @@ export async function save(patch) {
 // What the UI may see: never the token.
 export function publicView() {
   const all = load();
-  return { ...Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_KEYS.includes(k))), apiKeySet: !!all.apiKey };
+  return { ...Object.fromEntries(Object.entries(all).filter(([k]) => !SECRET_KEYS.includes(k))), apiKeySet: !!all.apiKey, apiConnections: all.apiConnections.map((c) => ({ ...c, keySet: !!all.apiKeys[c.id] })) };
 }
 
 /** Stable token for the optional always-on connection, created on first use. */

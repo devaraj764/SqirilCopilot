@@ -1,6 +1,6 @@
 import { Check, Sparkles, ChevronDown } from "lucide-react"
 import { useEffect, useState } from "react"
-import type { Provider } from "@/env"
+import type { Provider, PublicSettings } from "@/env"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 export const AGENT_LIST: { id: string; name: string; note: string }[] = [
@@ -42,7 +42,50 @@ export function ModelPick({ provider, found, disabled }: { provider?: Provider; 
 }
 
 // Which model the chosen agent uses. "Default" passes nothing, so the agent's own setting applies.
+/** The model dropdown beside the agent picker: the Model API gets its connections and their models, the coding agents their own list. */
 export function SubModelPick({ provider, models, disabled }: { provider?: Provider; models?: Partial<Record<Provider, string>>; disabled: boolean }) {
+  return provider === "api" ? <ApiModelPick disabled={disabled} /> : <AgentModelPick provider={provider} models={models} disabled={disabled} />
+}
+
+/** Model API: pick the connection in use (OpenAI, Ollama...) and one of the models it offers. Saved connections come from Settings. */
+function ApiModelPick({ disabled }: { disabled: boolean }) {
+  const [s, setS] = useState<PublicSettings | null>(null)
+  const [list, setList] = useState<{ id: string; name: string; note: string }[] | null>(null)
+  const load = () => { void window.sqiril.getSettings().then((x) => { setS(x); setList(null); window.sqiril.agentModels("api").then(setList).catch(() => setList([])) }) }
+  useEffect(() => { void window.sqiril.getSettings().then(setS) }, [])
+  const conns = s?.apiConnections ?? []
+  const act = conns.find((c) => c.id === s?.apiActive)
+  const label = act ? act.model ? act.model : "Choose a model" : "Set up a model"
+  const change = async (patch: Parameters<typeof window.sqiril.setSettings>[0]) => { const r = await window.sqiril.setSettings(patch); if (r.ok && r.settings) { setS(r.settings); setList(null); window.sqiril.agentModels("api").then(setList).catch(() => setList([])) } }
+  return (
+    <DropdownMenu onOpenChange={(o) => { if (o) load() }}>
+      <DropdownMenuTrigger disabled={disabled} render={<button type="button" aria-label="Choose the model" title={disabled ? "Wait for the current task to finish" : act ? `${act.name}: ${act.url}` : "Add a model connection in Settings"}
+        className="flex h-7 max-w-[11rem] min-w-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50" />}>
+        <span className="truncate">{act && conns.length > 1 ? `${act.name} · ${label}` : label}</span><ChevronDown className="size-3 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="max-h-96 overflow-y-auto">
+        {conns.length === 0 && <DropdownMenuItem onClick={() => void window.sqiril.openApp("ai")}><span className="size-4" />Add a model connection in Settings</DropdownMenuItem>}
+        {conns.length > 1 && <DropdownMenuLabel>Connection</DropdownMenuLabel>}
+        {conns.length > 1 && conns.map((c) => (
+          <DropdownMenuItem key={c.id} onClick={() => { if (c.id !== s?.apiActive) void change({ apiActive: c.id }) }}>
+            <span className="grid size-4 place-items-center">{c.id === s?.apiActive && <Check className="size-3.5 text-primary" />}</span>
+            <span className="grid"><span>{c.name}</span><span className="max-w-[16rem] truncate text-[11px] text-muted-foreground">{c.model || c.url}</span></span>
+          </DropdownMenuItem>))}
+        {act && <DropdownMenuLabel>Model{conns.length > 1 ? ` · ${act.name}` : ""}</DropdownMenuLabel>}
+        {act && (list ?? []).map((m) => (
+          <DropdownMenuItem key={m.id} onClick={() => { if (m.id !== act.model) void change({ apiModel: m.id }) }}>
+            <span className="grid size-4 place-items-center">{m.id === act.model && <Check className="size-3.5 text-primary" />}</span>
+            <span className="grid"><span>{m.name}</span>{m.note && <span className="max-w-[16rem] truncate text-[11px] text-muted-foreground">{m.note}</span>}</span>
+          </DropdownMenuItem>))}
+        {act && act.model && list && !list.some((m) => m.id === act.model) && <DropdownMenuItem disabled><span className="size-4" />{act.model}</DropdownMenuItem>}
+        {act && list === null && <DropdownMenuItem disabled><span className="size-4" />Reading the model list…</DropdownMenuItem>}
+        {act && list?.length === 0 && <DropdownMenuItem disabled><span className="size-4" />This connection gave no model list. Set the model in Settings.</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function AgentModelPick({ provider, models, disabled }: { provider?: Provider; models?: Partial<Record<Provider, string>>; disabled: boolean }) {
   const [list, setList] = useState<{ id: string; name: string; note: string }[]>([])
   const [loading, setLoading] = useState(false)
   useEffect(() => {

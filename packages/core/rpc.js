@@ -118,6 +118,8 @@ export function createRpc({ runner, push, callExt = async () => { throw new Erro
     },
     "settings:detect": () => detectAgents(),
     "settings:models": (provider) => models.list(provider),
+    "settings:connectionModels": (id) => models.listConnection(String(id || "")),
+    "settings:detectOllama": () => models.detectOllama(),
     "search:engines": () => settings.SEARCH_ENGINES,
     "recordings:list": () => recorder.listRecordings(),
     "recordings:get": (name) => { const r = recorder.loadRecording(String(name)); return r ? { ...r, text: recorder.describe(r.steps) } : null; },

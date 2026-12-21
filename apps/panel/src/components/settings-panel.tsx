@@ -9,8 +9,11 @@ import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { InstallAgent } from "@/components/install-agent"
-import type { Provider, PublicSettings } from "@/env"
+import type { ModelInfo, Provider, PublicSettings } from "@/env"
 import { cn } from "@/lib/utils"
+import { API_PRESETS, isLocalUrl } from "@/lib/api-presets"
+import { AgentModelCard, ConnectionList, OllamaCard } from "@/components/model-connections"
+export { isLocalUrl }
 import { navigate } from "@/lib/route"
 
 type Found = Record<Provider, string | null> | null
@@ -24,26 +27,14 @@ export const PROVIDERS: { id: Provider; title: string; cmd: string; install: str
   { id: "opencode", title: "OpenCode", cmd: "opencode", install: "curl -fsSL https://opencode.ai/install | bash", blurb: "Uses OpenCode with whichever model you set up there.", limits: "Its shell, file editing and web fetch are denied." },
 ]
 
-const API_PRESETS = [
-  { name: "OpenAI", url: "https://api.openai.com/v1", key: true },
-  { name: "OpenRouter (hundreds of models)", url: "https://openrouter.ai/api/v1", key: true },
-  { name: "Groq", url: "https://api.groq.com/openai/v1", key: true },
-  { name: "DeepSeek", url: "https://api.deepseek.com/v1", key: true },
-  { name: "Mistral", url: "https://api.mistral.ai/v1", key: true },
-  { name: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", key: true },
-  { name: "Ollama (on this computer)", url: "http://localhost:11434/v1", key: false },
-  { name: "LM Studio (on this computer)", url: "http://localhost:1234/v1", key: false },
-]
-
 /** Address, key and model for the Model API provider. Saved on its own; the key is kept by the core and never shown again. */
-export const isLocalUrl = (u: string) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])/i.test(u)
 
 export function ModelApiCard({ s, mode, onSaved }: { s: PublicSettings; mode: "hosted" | "local"; onSaved: (x: PublicSettings) => void }) {
   const presets = API_PRESETS.filter((p) => (mode === "local") === !p.key)
   const [url, setUrl] = useState(s.apiUrl && isLocalUrl(s.apiUrl) === (mode === "local") ? s.apiUrl : presets[0].url) // shown, not saved, until you press Save
   const [model, setModel] = useState(s.apiModel)
   const [key, setKey] = useState("")
-  const [models, setModels] = useState<{ id: string }[]>([])
+  const [models, setModels] = useState<ModelInfo[]>([])
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const preset = presets.find((p) => p.url === url)
@@ -73,8 +64,15 @@ export function ModelApiCard({ s, mode, onSaved }: { s: PublicSettings; mode: "h
         <Input id="api-key" type="password" autoComplete="off" value={key} placeholder={s.apiKeySet ? "Leave empty to keep the saved key" : "sk-…"} onChange={(e) => { setKey(e.target.value); setMsg(null) }} />
         <p className={hint}>Kept on this computer and sent only to the address above. Sqiril never shows it again.</p></div>}
       <div className="grid gap-1.5"><Label htmlFor="api-model">Model</Label>
-        <Input id="api-model" list="api-models" value={model} placeholder={mode === "local" ? "for example qwen3:8b (ollama pull qwen3:8b)" : "for example gpt-4.1"} onChange={(e) => { setModel(e.target.value); setMsg(null) }} spellCheck={false} />
-        <datalist id="api-models">{models.map((m) => <option key={m.id} value={m.id} />)}</datalist></div>
+        <Input id="api-model" value={model} placeholder={mode === "local" ? "for example qwen3:8b (ollama pull qwen3:8b)" : "for example gpt-4.1"} onChange={(e) => { setModel(e.target.value); setMsg(null) }} spellCheck={false} />
+        {models.length > 0 && (
+          <div className="grid max-h-48 gap-0.5 overflow-y-auto rounded-lg border p-1" role="listbox" aria-label="Models found">
+            {models.map((m) => (
+              <button type="button" key={m.id} role="option" aria-selected={m.id === model} onClick={() => { setModel(m.id); setMsg(null) }}
+                className={cn("flex items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted", m.id === model && "bg-primary/10")}>
+                <span className="truncate">{m.id}</span><span className="shrink-0 text-muted-foreground">{m.note}</span>
+              </button>))}
+          </div>)}</div>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy || !url.trim() || !model.trim()} onClick={() => save(key ? { apiKey: key } : {})}>Save</Button>
         <Button size="sm" variant="outline" disabled={busy || !url.trim()} onClick={load}>Find models</Button>
@@ -213,9 +211,20 @@ export function SettingsPanel({ section, onClose, onSaved, onDirty }: { section:
           </Section>
           )}
 
+          {kind === "agent" && agentId !== "api" && (
+            <Section title={`Which ${cliName} model?`}>
+              <AgentModelCard provider={agentId as Exclude<Provider, "api">} s={s} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />
+            </Section>
+          )}
+
           {kind !== "agent" ? (
             <Section title={kind === "local" ? "Your local model" : "Your model API"}>
-              <ModelApiCard key={kind} s={s} mode={kind} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />
+              {kind === "local" && <OllamaCard s={s} onUsed={() => setKindSel(null)} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />}
+              <ConnectionList s={s} mode={kind} onUsed={() => setKindSel(null)} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />
+              {!s.apiActive || isLocalUrl(s.apiUrl) === (kind === "local")
+                ? <ModelApiCard key={`${kind}-${s.apiActive}`} s={s} mode={kind} onSaved={(x) => { setSaved(x); setS(x); onSaved(x) }} />
+                : <p className={hint}>The connection in use is {s.apiConnections.find((c) => c.id === s.apiActive)?.name ?? "another one"}. Choose or add one above to set up its {kind === "local" ? "model" : "key and model"} here.</p>}
+              {!!s.apiActive && isLocalUrl(s.apiUrl) === (kind === "local") && <p className={hint}>The card above edits the connection in use: its address, key and model.</p>}
               <p className={hint}>{PROVIDERS.find((p) => p.id === "api")!.limits}</p>
             </Section>
           ) : (
