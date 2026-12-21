@@ -26,6 +26,8 @@ const RUNS = Math.max(1, Number(arg('runs', 3)) || 3);
 const GAP = Number(arg('gap', 2200)) || 2200;
 const ONLY = arg('only', '') === true ? [] : String(arg('only', '')).split(',').filter(Boolean);
 const OUT = arg('out', '');
+const STYLE = arg('style', '') === true ? '' : String(arg('style', '')); // single, batch or script: only that way of calling the tools
+const VERBOSE = arg('verbose', false) === true; // print every call's time as it finishes
 const KEEP = arg('keep', false) === true;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
@@ -49,12 +51,36 @@ function site(req, res) {
     <script>const q=document.getElementById('q');q.addEventListener('keydown',e=>{if(e.key==='Enter'){const v=q.value.toLowerCase();document.getElementById('r').innerHTML=
     [1,2,3,4,5,6,7,8,9,10].filter(n=>('item '+n).includes(v)).map(n=>'<li><a href="/item/'+n+'">Item '+n+'</a></li>').join('')}})</script>`));
   if (p === '/note') return send(page('Note', `<h1>Note</h1><label>Your note <textarea id="t" rows="8" cols="60" oninput="document.getElementById('len').textContent=this.value.length"></textarea></label><p>Length: <span id="len">0</span></p>`));
+  // A change-your-plan flow like a billing page (its buttons avoid words like cancel or confirm, which make Sqiril ask the person first, and this rig has none): each click draws the next screen after `delay` ms (default 700), and with ?hang=1 the page also keeps
+  // a picture that never finishes loading and a request that is never answered, as pages with analytics or live chat do. For the "why is each click slow" question.
+  if (p === '/hang.png') { res.writeHead(200, { 'content-type': 'image/png', 'content-length': '70' }); res.write(Buffer.from([0x89])); return; } // never ends
+  if (p === '/hang.json') { res.writeHead(200, { 'content-type': 'application/json' }); return; } // never ends
+  if (p === '/cancel') {
+    const delay = Math.max(0, Number(u.searchParams.get('delay') ?? 700)), hang = u.searchParams.get('hang') === '1';
+    return send(page('Subscription', `<div id="root"></div>${hang ? '<img src="/hang.png" width="1" height="1" alt="">' : ''}
+      <script>
+      const views = {
+        start: '<h1>Subscription</h1><p>Starter plan</p><button data-go="billing">Billing</button>',
+        billing: '<h1>Billing</h1><p>Starter plan, renews Jan 18</p><button data-go="reason">Manage plan</button>',
+        reason: '<h1>Before you go</h1><p>You will lose your credits.</p><button data-go="why">Next step</button>',
+        why: '<h1>Why are you leaving?</h1><button data-go="confirm">Low usage</button>',
+        confirm: '<h1>Are you sure?</h1><button data-go="done">Finish</button>',
+        done: '<h1>Plan changed</h1><p>Your Starter plan is changed.</p>'
+      };
+      const root = document.getElementById('root'); root.innerHTML = views.start;
+      document.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) setTimeout(() => { root.innerHTML = views[b.dataset.go]; }, ${delay}); });
+      ${hang ? "fetch('/hang.json').catch(() => {});" : ''}
+      </script>`));
+  }
   res.writeHead(404).end('not found');
 }
 
 // ---------------------------------------------------------------- tasks: lists of tool steps
 const items = (pre, ns) => ns.flatMap((n) => [{ tool: 'navigate', url: `{base}/${pre}/${n}` }, { tool: 'read_elements', selector: 'h1' }]);
+const cancel = (q) => [{ tool: 'navigate', url: `{base}/cancel${q}` }, ...['Billing', 'Manage plan', 'Next step', 'Low usage', 'Finish'].map((name) => ({ tool: 'click', name }))];
 const TASKS = [
+  { id: 'cancel-flow', title: 'Click through a 5-step change-your-plan flow (each click draws the next screen after 700 ms)', expect: /Plan changed/, steps: cancel('') },
+  { id: 'cancel-hang', title: 'The same flow on a page that never finishes loading a picture and keeps a request open', expect: /Plan changed/, steps: cancel('?hang=1') },
   { id: 'read-8-static', title: 'Open 8 plain pages and read each title', expect: /Item 8/, steps: items('item', [1, 2, 3, 4, 5, 6, 7, 8]) },
   { id: 'read-5-app', title: 'Open 5 app-like pages (draw after load, keep a "Loading more" bar) and read each title', expect: /Report 5/, steps: items('app', [1, 2, 3, 4, 5]) },
   { id: 'form', title: 'Fill a 4-field form and submit', expect: /Thanks, Ada Lovelace/, steps: [
@@ -127,7 +153,9 @@ async function main() {
   const call = async (name, args = {}) => {
     const t0 = performance.now(); let r;
     try { r = await client.callTool({ name, arguments: args }, undefined, { timeout: 130000 }); } catch (e) { return { ms: performance.now() - t0, ok: false, text: String(e.message || e) }; }
-    return { ms: performance.now() - t0, ok: !r.isError, text: (r.content || []).map((c) => c.text || '').join('\n') };
+    const out = { ms: performance.now() - t0, ok: !r.isError, text: (r.content || []).map((c) => c.text || '').join('\n') };
+    if (VERBOSE) log(`${name} ${JSON.stringify(args).slice(0, 60)} ${Math.round(out.ms)} ms ${out.ok ? 'ok' : 'FAILED'} ${out.text.replace(/\s+/g, ' ').slice(0, 90)}`);
+    return out;
   };
   const reset = async () => { const r = await call('new_tab', { url: `${base}/` }); if (!r.ok) throw new Error('new_tab failed: ' + r.text.slice(0, 200)); };
   await reset();
@@ -144,7 +172,7 @@ async function main() {
   };
   const results = [];
   for (const task of TASKS.filter((t) => !ONLY.length || ONLY.includes(t.id))) {
-    for (const [style, run] of Object.entries(styles)) {
+    for (const [style, run] of Object.entries(styles).filter(([k]) => !STYLE || k === STYLE)) {
       // run_script only offers some tools (see SCRIPT_TOOLS); it refuses the rest with a message, so a task that needs one is not a fair "script" run.
       if (style === 'script' && task.steps.some((s) => !SCRIPT_OK.has(s.tool))) { results.push({ task: task.id, title: task.title, style, ok: true, skipped: true, runs: 0, calls: 0, browserMs: 0, estTotalMs: 0, slowest: 'not available in run_script: ' + [...new Set(task.steps.map((s) => s.tool).filter((t) => !SCRIPT_OK.has(t)))].join(', '), error: '' }); log(task.id, style, 'skipped (a tool is not available in run_script)'); continue; }
       const runs = [];

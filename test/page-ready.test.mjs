@@ -81,3 +81,33 @@ test('a loading element that stays on, is out of sight, or is faded out no longe
     const real = await time('/real'); assert.ok(real.ms >= 1400 && real.ms < 3000, `a spinner that goes away is waited for: ${real.ms}`); assert.doesNotMatch(real.r, /indicator/);
   } finally { page.close(); server.close(); }
 });
+
+// A page can keep the browser's loading flag on for good (a picture or request that never ends, as with analytics or live chat). Every snapshot, and so
+// every action, used to wait the whole 15 s for it. Once the document has been read and has something on screen, it counts as loaded after a short grace.
+test('a page whose loading flag never goes off, but whose content is there, is waited for about 1.5 s, not for the whole limit', async () => {
+  const wc = {
+    state: { loading: true },
+    isLoading() { return true; },
+    async refreshState() { return this.state; },
+    async executeJavaScript(code) { return /readyState/.test(String(code)) && !/Promise/.test(String(code)) ? true : { ok: true, ms: 5 }; },
+  };
+  const tools = new PageTools({ wc: () => wc });
+  const t0 = Date.now();
+  await tools.waitWhileLoading(15000);
+  const took = Date.now() - t0;
+  assert.ok(took >= 1400 && took < 3000, `took ${took} ms`);
+});
+
+test('a page that is still loading and has nothing on screen yet is still waited for, up to the limit', async () => {
+  const wc = {
+    state: { loading: true },
+    isLoading() { return true; },
+    async refreshState() { return this.state; },
+    async executeJavaScript() { return false; },
+  };
+  const tools = new PageTools({ wc: () => wc });
+  const t0 = Date.now();
+  await tools.waitWhileLoading(2200);
+  const took = Date.now() - t0;
+  assert.ok(took >= 2100 && took < 4000, `took ${took} ms`);
+});

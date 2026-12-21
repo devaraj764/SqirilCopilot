@@ -26,13 +26,11 @@ class CopilotPage extends PageTools {
     return super.snapshot();
   }
   async waitForLoad(timeout = 15000) {
-    const start = Date.now();
     await new Promise((r) => setTimeout(r, 250));
-    for (;;) {
-      const s = await this.wc.refresh().catch(() => ({ loading: false }));
-      if (!s.loading || Date.now() - start > timeout) break;
-      await new Promise((r) => setTimeout(r, 150));
-    }
+    // Waits while the browser says the page is loading, but not for a picture or request that never ends (see waitWhileLoading): on such pages
+    // this used to hold every snapshot, and so every action, for the whole 15 s.
+    await this.waitWhileLoading(timeout);
+    await this.wc.refresh().catch(() => {}); // the address, title and frames, as before
     await new Promise((r) => setTimeout(r, 300));
   }
 }

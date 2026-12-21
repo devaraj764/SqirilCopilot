@@ -364,6 +364,21 @@ export class PageTools {
     return this.wc.isLoading();
   }
 
+  // Wait while the browser says the page is loading, for at most `max` ms. The browser keeps that flag on as long as a picture, a font or a request
+  // that never ends is open (analytics, live chat, video), and on such pages it stays on for the whole limit, which made every action and every
+  // snapshot wait 15 s. So after a short grace, a page whose document has been read, and has something on screen, counts as loaded.
+  async waitWhileLoading(max) {
+    const t0 = Date.now();
+    while (await this.stillLoading() && Date.now() - t0 < max) {
+      if (Date.now() - t0 > 1500 && await this.documentReady()) break;
+      await sleep(150);
+    }
+    return Date.now() - t0;
+  }
+  async documentReady() {
+    return withTimeout(this.wc.executeJavaScript(`document.readyState !== 'loading' && !!document.body && ((document.body.innerText || '').trim().length > 20 || !!document.querySelector('input,button,a[href],textarea,select'))`), 800).catch(() => false);
+  }
+
   // Wait for the page to finish loading, then for it to stop changing (apps that draw after load, such as mail or dashboards).
   // The page is ready when it has finished loading, no spinner or progress bar is showing, and it has been quiet for a moment.
   // Web apps (WhatsApp, Gmail, Slack) fire "load" long before their screen is there, so a plain load event is not enough.
@@ -374,7 +389,7 @@ export class PageTools {
   async untilReady(max = 10000) {
     const t0 = Date.now();
     await sleep(150);
-    while (await this.stillLoading() && Date.now() - t0 < max) await sleep(150);
+    await this.waitWhileLoading(max);
     const loadMs = Date.now() - t0;
     const left = Math.max(500, max - (Date.now() - t0));
     const r = await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
@@ -402,7 +417,7 @@ export class PageTools {
   async waitForLoad(timeout = 15000) {
     const start = Date.now();
     await sleep(120);
-    while (await this.stillLoading() && Date.now() - start < timeout) await sleep(150);
+    await this.waitWhileLoading(timeout);
     await withTimeout(this.wc.executeJavaScript(`new Promise((res) => {
       let t; const done = () => { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res(); };
       // An action's effect often starts a moment late (a chat opening, a list loading): wait longer for the first change,
@@ -873,7 +888,7 @@ export class PageTools {
   async wait(ms) {
     const max = Math.max(0, Math.min(Number(ms) || 0, 10000)), t0 = Date.now();
     await sleep(Math.min(300, max));
-    while (await this.stillLoading() && Date.now() - t0 < max) await sleep(150);
+    await this.waitWhileLoading(Math.max(0, max - (Date.now() - t0)));
     const left = max - (Date.now() - t0);
     let settled = false;
     if (left > 400) {
