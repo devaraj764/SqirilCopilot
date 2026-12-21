@@ -1,5 +1,6 @@
 import { Database } from "lucide-react"
 import { useEffect, useState } from "react"
+import { FactFiles } from "@/components/fact-files"
 import { HybridBrain } from "@/components/hybrid-brain"
 import { PageShell } from "@/components/page-shell"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,7 @@ export function MemoryPage() {
     <PageShell icon={Database} title="Memory" description="What Sqiril Copilot may remember, and cleaning up. Everything stays on this computer.">
       {msg && <div className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{msg}</div>}
       <div className="grid gap-4"><HybridBrain />
+          <FactFiles />
           <div className="grid gap-3 rounded-xl border bg-card p-4">
           <div className="flex items-start gap-3">
             <div className="grid flex-1 gap-0.5">

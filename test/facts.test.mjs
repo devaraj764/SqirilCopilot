@@ -157,3 +157,41 @@ test('the Copilot is offered read_file_facts only when the reader program is the
     fs.rmSync(dir, { recursive: true, force: true });
   } finally { if (had === undefined) delete process.env.SQIRIL_ONTOLOGY_BIN; else process.env.SQIRIL_ONTOLOGY_BIN = had; }
 });
+
+test('the reader is installed only when the download matches the pinned fingerprint, and only the program is kept', { skip: process.platform === 'win32' }, async () => {
+  const { execFileSync } = await import('node:child_process');
+  const crypto = await import('node:crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-reader-test-'));
+  const src = path.join(dir, 'pack', 'ontology-anything-v0.1.0-x'); fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, 'ontology-anything'), '#!/bin/sh\necho hi\n'); fs.writeFileSync(path.join(src, 'README.md'), 'not kept');
+  const tgz = path.join(dir, 'r.tar.gz'); execFileSync('tar', ['-czf', tgz, '-C', path.join(dir, 'pack'), '.']);
+  const bytes = fs.readFileSync(tgz), sha = crypto.createHash('sha256').update(bytes).digest('hex');
+  const files = { 'linux-x64': ['r.tar.gz', sha] };
+  const asked = [];
+  const fetchBytes = async (u) => { asked.push(u); return bytes; };
+  const before = facts.readerStatus('linux-x64');
+  assert.equal(before.version, 'v0.1.0'); assert.equal(before.available, true); assert.equal(facts.readerStatus('plan9-x64').available, false);
+  const r = await facts.installReader({ platformKey: 'linux-x64', files, fetchBytes });
+  assert.match(asked[0], /^https:\/\/github\.com\/gogoymh\/ontology-anything\/releases\/download\/v0\.1\.0\/r\.tar\.gz$/);
+  assert.equal(r.path, path.join(process.env.SQIRIL_DATA, 'bin', 'ontology-anything'));
+  assert.ok(fs.statSync(r.path).mode & 0o100, 'it can be run');
+  assert.deepEqual(fs.readdirSync(path.dirname(r.path)), ['ontology-anything'], 'nothing else from the download is kept');
+  assert.equal(facts.readerStatus().installed, true);
+  fs.rmSync(r.path);
+  // a swapped download is refused and leaves nothing behind
+  await assert.rejects(installBad(), /did not match the fingerprint/);
+  async function installBad() { return facts.installReader({ platformKey: 'linux-x64', files: { 'linux-x64': ['r.tar.gz', '0'.repeat(64)] }, fetchBytes }); }
+  assert.equal(fs.existsSync(path.join(process.env.SQIRIL_DATA, 'bin', 'ontology-anything')), false);
+  await assert.rejects(facts.installReader({ platformKey: 'plan9-x64', files, fetchBytes }), /no build of the reader for this computer/);
+  // an archive without the program is refused
+  fs.writeFileSync(path.join(src, 'ontology-anything'), ''); fs.rmSync(path.join(src, 'ontology-anything'));
+  execFileSync('tar', ['-czf', tgz, '-C', path.join(dir, 'pack'), '.']);
+  const empty = fs.readFileSync(tgz);
+  await assert.rejects(facts.installReader({ platformKey: 'linux-x64', files: { 'linux-x64': ['r.tar.gz', crypto.createHash('sha256').update(empty).digest('hex')] }, fetchBytes: async () => empty }), /does not hold the reader program/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the pinned fingerprints cover the five builds the release has', () => {
+  assert.deepEqual(Object.keys(facts.READER.files).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']);
+  for (const [name, sha] of Object.values(facts.READER.files)) { assert.match(sha, /^[0-9a-f]{64}$/); assert.ok(name.includes(facts.READER.version)); }
+});

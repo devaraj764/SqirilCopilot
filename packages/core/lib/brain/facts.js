@@ -16,7 +16,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import { getDb } from '../base/db.js';
+import { unzip } from './extract.js';
 import * as mem from './memory.js';
 
 export const MAX_FACTS = 500;     // entities plus relations taken from one file
@@ -212,4 +214,81 @@ export async function readFile(file, opts = {}) {
     if (s.size > MAX_BYTES) throw new Error('The reader gave more than 8 MB, so it was not used.');
     return importGraph(JSON.parse(fs.readFileSync(out, 'utf8')), { path: abs, include: opts.include });
   } finally { fs.rmSync(path.dirname(out), { recursive: true, force: true }); }
+}
+
+// ── installing the reader program ────────────────────────────────────────────────────────────────────────────────────────────────────
+// One pinned release of ontology-anything (Apache-2.0). The fingerprints below are in the code on purpose: a file from the release page is only
+// trusted if it matches what this version of Sqiril was built to expect, so a changed or swapped download is refused even if the page changes.
+export const READER = {
+  version: 'v0.1.0', repo: 'gogoymh/ontology-anything', maxBytes: 40 * 1024 * 1024, fetchMs: 120000,
+  files: {
+    'linux-x64': ['ontology-anything-v0.1.0-x86_64-unknown-linux-gnu.tar.gz', '7daccc1b2a466e73023b76978c584f3bbfd401267f955da53988951c4ff6a72f'],
+    'linux-arm64': ['ontology-anything-v0.1.0-aarch64-unknown-linux-gnu.tar.gz', '7356bc01f3a054b500097bd7970ff7db6b11689c687d957a99f7c6cc359605e8'],
+    'darwin-x64': ['ontology-anything-v0.1.0-x86_64-apple-darwin.tar.gz', 'f1282bb77a81c0519dec285dd8b68ac87634b22904eff063f856f9d88a43617f'],
+    'darwin-arm64': ['ontology-anything-v0.1.0-aarch64-apple-darwin.tar.gz', '8bab493bcc7484f08506fcf81ab34a7c7d604a897009617bdabfed9258631b87'],
+    'win32-x64': ['ontology-anything-v0.1.0-x86_64-pc-windows-msvc.zip', 'f748ed67912b49de0981079eeb2e0a46d49a89e3338273ad03baef8c265df7fa'],
+  },
+};
+const dataDir = () => process.env.SQIRIL_DATA || path.join(os.homedir(), '.sqiril-copilot');
+const binName = () => (process.platform === 'win32' ? 'ontology-anything.exe' : 'ontology-anything');
+
+/** What the panel shows: is the reader there, which version is pinned, and whether this computer has a build of it. */
+export function readerStatus(platformKey = `${process.platform}-${process.arch}`) {
+  return { installed: !!readerPath(), path: readerPath(), version: READER.version, available: !!READER.files[platformKey], repo: READER.repo };
+}
+
+async function fetchCapped(url, max) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(READER.fetchMs), redirect: 'follow', headers: { 'user-agent': 'sqiril-copilot' } });
+  if (!res.ok) throw new Error(`The download failed (${res.status}).`);
+  const len = Number(res.headers.get('content-length') || 0);
+  if (len > max) throw new Error('The download is larger than expected, so it was not used.');
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > max) throw new Error('The download is larger than expected, so it was not used.');
+  return buf;
+}
+
+/** Find the program inside an unpacked folder: a file with the program's name, however many folders down. */
+function findBin(dir, depth = 0) {
+  if (depth > 4) return '';
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isFile() && e.name === binName()) return f;
+    if (e.isDirectory() && !e.isSymbolicLink()) { const r = findBin(f, depth + 1); if (r) return r; }
+  }
+  return '';
+}
+
+/**
+ * Download the reader program for this computer, check it against the pinned fingerprint, and keep only the program itself in Sqiril's folder.
+ * `opts.fetchBytes(url)`, `opts.files` and `opts.platformKey` are for tests. Throws a plain sentence when anything is wrong; nothing is kept then.
+ */
+export async function installReader(opts = {}) {
+  const key = opts.platformKey || `${process.platform}-${process.arch}`;
+  const files = opts.files || READER.files;
+  const pin = files[key];
+  if (!pin) throw new Error(`There is no build of the reader for this computer (${key}).`);
+  const [name, sha] = pin;
+  const url = `https://github.com/${READER.repo}/releases/download/${READER.version}/${name}`;
+  const bytes = await (opts.fetchBytes || ((u) => fetchCapped(u, READER.maxBytes)))(url);
+  if (crypto.createHash('sha256').update(bytes).digest('hex') !== sha) throw new Error('The download did not match the fingerprint this version of Sqiril expects, so it was not installed.');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sqiril-reader-'));
+  try {
+    if (name.endsWith('.zip')) {
+      const all = unzip(bytes, (n) => !n.endsWith('/'));
+      for (const [n, data] of Object.entries(all)) {
+        const parts = n.split('/');
+        if (n.startsWith('/') || parts.includes('..') || /^[A-Za-z]:/.test(n)) throw new Error('The download holds a file name that is not allowed, so it was not installed.');
+        const f = path.join(tmp, ...parts); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data);
+      }
+    } else {
+      const archive = path.join(tmp, 'reader.tar.gz'), out = path.join(tmp, 'x'); fs.mkdirSync(out); fs.writeFileSync(archive, bytes);
+      await new Promise((resolve, reject) => execFile('tar', ['-xzf', archive, '-C', out], { timeout: 60000, windowsHide: true }, (err, _o, stderr) => (err ? reject(new Error(clip(stderr, 200) || 'The download could not be unpacked.')) : resolve())));
+    }
+    const found = findBin(tmp);
+    if (!found) throw new Error('The download does not hold the reader program, so it was not installed.');
+    const bin = path.join(dataDir(), 'bin'); fs.mkdirSync(bin, { recursive: true });
+    const dest = path.join(bin, binName());
+    fs.copyFileSync(found, dest + '.new'); fs.chmodSync(dest + '.new', 0o755); fs.renameSync(dest + '.new', dest);
+    return { path: dest, version: READER.version };
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
