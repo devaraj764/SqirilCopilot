@@ -82,11 +82,18 @@ echo '{"type":"result","subtype":"success","result":"answered","is_error":false}
 })
 
 test("a failure while setting up closes the tool server and removes the run's folder", async () => {
-  const mine = () => fs.readdirSync(os.tmpdir()).filter((n) => /^sqiril-[A-Za-z0-9]{6}$/.test(n))
+  // A private temp folder for this test: another test file that starts a run at the same time (map-hint) makes its own sqiril-xxxxxx folder in the shared one,
+  // which this test would otherwise count as left behind.
+  const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP }
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), "sqiril-own-"))
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = own
+  const mine = () => fs.readdirSync(own).filter((n) => /^sqiril-[A-Za-z0-9]{6}$/.test(n))
   const before = new Set(mine())
   const page = { wc: { getURL: () => "https://x.example.com/" }, hostOf: () => "", listTabs: () => "", browser: { sync: async () => {} } }
+  try {
   await assert.rejects(runCli({ provider: "nope", model: "", goal: "x", history: [], page, emit: () => {}, confirm: async () => true, signal: new AbortController().signal, noMemory: true }), /Unknown provider/)
   assert.deepEqual(mine().filter((n) => !before.has(n)), [], "no run folder left behind")
+  } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v } fs.rmSync(own, { recursive: true, force: true }) }
 })
 
 test("history keeps every file a turn names, even in old turns cut to their gist, and gives the newest turns more room", () => {
