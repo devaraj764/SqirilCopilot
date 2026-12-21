@@ -31,7 +31,7 @@ export function TimelineDialog({ task, onClose }: { task: string; onClose: () =>
             <span className={cn("font-semibold", run.state === "done" ? "text-emerald-600 dark:text-emerald-400" : run.state === "not_done" ? "text-destructive" : "")}>{END[run.state] ?? run.state}{run.reason ? `: ${run.reason}` : ""}</span>
             <span>{secs(took)}</span>
             <span>{run.steps} steps{run.failed ? `, ${run.failed} failed` : ""}</span>
-            {run.tokens ? <span title={run.turns ? `${(run.input ?? 0).toLocaleString()} new, ${(run.cache_read ?? 0).toLocaleString()} read again from the cache (about a tenth of the price), ${(run.cache_write ?? 0).toLocaleString()} written to the cache, ${(run.output ?? 0).toLocaleString()} written back` : undefined}>{run.tokens.toLocaleString()} tokens{run.turns ? ` over ${run.turns} model turns` : ""}</span> : null}
+            {run.tokens ? <span title={run.input || run.cache_read || run.cache_write || run.output ? `${(run.input ?? 0).toLocaleString()} new, ${(run.cache_read ?? 0).toLocaleString()} read again from the cache (about a tenth of the price), ${(run.cache_write ?? 0).toLocaleString()} written to the cache, ${(run.output ?? 0).toLocaleString()} written back` : undefined}>{(run.input || run.cache_read || run.cache_write || run.output ? (run.input ?? 0) + (run.output ?? 0) + (run.cache_write ?? 0) : run.tokens).toLocaleString()} costed tokens{run.turns ? ` over ${run.turns} model turns` : ""}</span> : null}
           </div>
         )}
         {data?.events?.length ? (

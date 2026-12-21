@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { fmtCost, fmtTokens } from "@/lib/usage"
+import { fmtTokens } from "@/lib/usage"
 import { describeActivity } from "@/lib/activity"
 import { cn } from "@/lib/utils"
 import type { UsageSummary } from "@/env"
@@ -150,7 +150,7 @@ export function Overview({ go }: { go: (page: string) => void }) {
         <Stat icon={Blocks} tint="emerald" title="MCP servers" value={d?.servers} sub={d && (d.servers ? "extra tools it can use" : "none yet, add one in a minute")} onClick={() => go("mcpservers")} />
         <Stat icon={FolderOpen} tint="amber" title="My files" value={d?.files} sub={d && (d.files ? "ready to attach in chat" : "drop files in to attach them")} onClick={() => go("files")} />
         <Stat icon={CalendarClock} tint="sky" title="Reminders & watchers" value={d && d.reminders + d.watchers} sub={d && `${d.reminders} reminders · ${d.watchers} watchers`} onClick={() => go("reminders")} />
-        <Stat icon={BarChart3} tint="orange" title="Used today" value={u && fmtCost(u.cost, u.partial && u.cost <= 0)} sub={u && `${fmtTokens(u.input + u.output)} tokens`} onClick={() => go("usage")} />
+        <Stat icon={BarChart3} tint="orange" title="Costed tokens today" value={u && fmtTokens(u.costed)} sub={u && `costed tokens · ${fmtTokens(u.cached)} re-read from cache`} onClick={() => go("usage")} />
         <Stat icon={Activity} tint="emerald" title="Activity" value={d?.activity.length} sub={d && (failed ? `${failed} needed attention` : "recent actions, all fine")} onClick={() => navigate("/health?tab=activity")} />
       </section>
 

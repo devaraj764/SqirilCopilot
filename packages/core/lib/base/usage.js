@@ -37,8 +37,8 @@ export function summary() {
   const db = getDb();
   const since = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
   const q = (from) => db.prepare('SELECT COALESCE(SUM(input),0) i, COALESCE(SUM(output),0) o, COALESCE(SUM(cache_read),0) r, COALESCE(SUM(cache_write),0) w, COALESCE(SUM(cost),0) c, COALESCE(SUM(priced),0) p FROM usage WHERE day >= ?').get(from);
-  const shape = (r) => ({ input: r.i, output: r.o, cached: r.r + r.w, total: r.i + r.o + r.r + r.w, cost: r.c, partial: r.p < r.i + r.o + r.r + r.w }); // partial: some tokens have no price
-  const models = db.prepare('SELECT provider, model, SUM(input + output + cache_read + cache_write) AS tokens, SUM(cost) AS cost FROM usage WHERE day >= ? GROUP BY provider, model ORDER BY tokens DESC').all(since(29));
+  const shape = (r) => ({ input: r.i, output: r.o, cached: r.r + r.w, costed: r.i + r.o + r.w, total: r.i + r.o + r.r + r.w, cost: r.c, partial: r.p < r.i + r.o + r.r + r.w }); // partial: some tokens have no price
+  const models = db.prepare('SELECT provider, model, SUM(input + output + cache_read + cache_write) AS tokens, SUM(input + output + cache_write) AS costed, SUM(cost) AS cost FROM usage WHERE day >= ? GROUP BY provider, model ORDER BY tokens DESC').all(since(29));
   return { today: shape(q(since(0))), week: shape(q(since(6))), month: shape(q(since(29))), models };
 }
 

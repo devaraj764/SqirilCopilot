@@ -187,7 +187,7 @@ export default function App() {
         {page === "apps" && <AppsPage />}
         {page === "mcp" && <PageShell icon={Plug} title="Use Sqiril from your coding agent" description="Let Claude Code, Codex and other coding agents drive your Chrome through Sqiril Copilot. (To give the Copilot tools from other MCP servers, see MCP servers.)" actions={<Button size="sm" variant="ghost" onClick={() => go("ai")}><ArrowLeft className="size-3.5" />Models & agents</Button>}><AgentsTab /></PageShell>}
         {page === "updates" && <PageShell icon={ArrowUpCircle} title="Updates and data" description="Check for a new version, move your Brain to another computer, and send problem reports."><MaintenancePanel /></PageShell>}
-        {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="What the copilot has used, and an estimate of what it cost."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}
+        {page === "usage" && <PageShell icon={BarChart3} title="Usage" description="How many tokens the copilot has used, and how many of them counted."><Card><CardContent><UsagePanel /></CardContent></Card></PageShell>}
         {page === "reminders" && <RemindersPage />}
         {page === "memory" && <MemoryPage />}
         {page === "ai" && <SettingsPanel section="ai" onClose={() => go("overview")} onSaved={() => {}} onDirty={() => {}} />}

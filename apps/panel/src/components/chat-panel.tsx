@@ -2,7 +2,7 @@ import { ControlBar } from "@/components/chat/control-bar"
 import { LayoutDashboard, CheckCheck, Clock, ArrowDown, ArrowUp, AtSign, Paperclip, Brain, Check, ChevronRight, Map as MapIcon, MessageSquare, Package, Plus, Sparkles, Square, Trash2, Workflow, X, Zap, ChevronDown } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
-import { fmtCost, fmtTokens } from "@/lib/usage"
+import { fmtTokens } from "@/lib/usage"
 import type { AgentEvent, NavInfo, Provider } from "@/env"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
@@ -81,7 +81,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     return () => clearTimeout(t)
   }, [msgs, chatId])
 
-  const newChat = (folder = "") => { if (running) return; dropPending(); startFolder.current = folder; setUsage({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
+  const newChat = (folder = "") => { if (running) return; dropPending(); startFolder.current = folder; setUsage({ tokens: 0, sent: 0, out: 0 }); setMsgs([INTRO]); setChatId(crypto.randomUUID()); setShowHistory(false) }
   const openHistory = async () => {
     if (!showHistory) {
       try { setPast(await window.sqiril.chatsList()) }
@@ -95,7 +95,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
     const m = await window.sqiril.chatsGet(id)
     if (m) { setMsgs((m as Msg[]).map((x) => { const a = x.kind === "approval" ? parseApproval(x.text) : null; return a && !a.decision ? { ...x, text: JSON.stringify({ ...a, decision: "expired" }) } : x }));  setChatId(id); setShowHistory(false) }
   }
-  const [usage, setUsage] = useState({ tokens: 0, sent: 0, out: 0, cost: 0, unpriced: false })
+  const [usage, setUsage] = useState({ tokens: 0, sent: 0, out: 0 })
   const [timelineOf, setTimelineOf] = useState("") // the task whose timeline is open
   const runningRef = useRef(false)
   runningRef.current = running
@@ -139,7 +139,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
         return
       }
       if (e.kind === "usage") {
-        try { const u = JSON.parse(e.text); setUsage((t) => ({ tokens: t.tokens + u.input + u.output + u.cacheRead + u.cacheWrite, sent: t.sent + u.input + u.cacheRead + u.cacheWrite, out: t.out + u.output, cost: t.cost + (u.cost ?? 0), unpriced: t.unpriced || u.cost == null })) } catch { /* ignore */ }
+        try { const u = JSON.parse(e.text); setUsage((t) => ({ tokens: t.tokens + u.input + u.output + u.cacheWrite, sent: t.sent + u.input + u.cacheRead + u.cacheWrite, out: t.out + u.output })) } catch { /* ignore */ }
         return
       }
       if (e.kind === "approval-done") {
@@ -606,7 +606,7 @@ export function ChatPanel({ provider, models, onClose, pack }: { models?: Partia
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[10px] text-muted-foreground">
           <span className="truncate">Enter to send · Shift+Enter for a new line</span>
-          {usage.tokens > 0 && <span className="shrink-0 tabular-nums" title={`This chat: ${usage.sent.toLocaleString()} tokens sent (including cached), ${usage.out.toLocaleString()} received. Cost is an estimate; see Settings → Usage.`}>{fmtTokens(usage.tokens)} tokens{usage.cost > 0 ? ` · ${fmtCost(usage.cost, usage.unpriced)}` : ""}</span>}
+          {usage.tokens > 0 && <span className="shrink-0 tabular-nums" title={`This chat: ${fmtTokens(usage.tokens)} costed tokens (new text, what the AI wrote, and text added to its cache). ${usage.sent.toLocaleString()} tokens were sent in all, including text re-read from the cache at a discount, and ${usage.out.toLocaleString()} came back. See Settings → Usage.`}>{fmtTokens(usage.tokens)} costed tokens</span>}
         </div>
       </form>
     </div>
