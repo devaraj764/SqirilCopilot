@@ -1,0 +1,22 @@
+{
+  "summary": "Apps open in their own window with the Copilot beside them, can be given a shortcut and read-only folders, and the Copilot uses an app's own tools before writing a script.",
+  "groups": [
+    {
+      "t": "New",
+      "items": [
+        "An app opens in its own window: the app on the left and the Copilot on the right. A file opened in it has its own address, so a reload comes back to that file.",
+        "On an app's page: a shortcut button, a file manager for its folders, and a choice of read-only or read-and-change for each folder. The Apps page now has its own page for each app, with tabs.",
+        "The Copilot uses an installed app's tools (Sheets, Docs, Slides, PDF) for that app's files before it tries writing a script.",
+        "The release workflow lists each release on the site's Updates page."
+      ]
+    },
+    {
+      "t": "Fixed",
+      "items": [
+        "A page that never stops loading no longer holds every action for 15 seconds.",
+        "When the app cannot start, it now says so instead of showing nothing.",
+        "The Chrome extension's side panel no longer opens on the app and Apps pages, which have their own Copilot."
+      ]
+    }
+  ]
+}

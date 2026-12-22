@@ -9,8 +9,8 @@ Releases are published on GitHub by one workflow, `.github/workflows/desktop.yml
 2b. Add `docs/releases/<version>.json` with the release's notes (see `docs/releases/README.md`), in the same commit as the version bump. When the release is public, the workflow lists it on the site's Updates page with them.
 3. Push a tag that matches, with a leading `v`:
    ```sh
-   git tag v0.1.0-beta.4
-   git push origin main v0.1.0-beta.4
+   git tag v0.1.0-beta.5
+   git push origin main v0.1.0-beta.5
    ```
 4. The workflow checks the tag against the three versions, runs the typecheck and the tests, then builds on Linux, macOS (Apple silicon and Intel) and Windows. It attaches the installers and `latest.json` (the update manifest) to a Release.
 

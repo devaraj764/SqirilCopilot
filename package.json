@@ -1,6 +1,6 @@
 {
   "name": "@sqiril/copilot",
-  "version": "0.1.0-beta.4",
+  "version": "0.1.0-beta.5",
   "type": "module",
   "description": "Sqiril Copilot: an AI assistant that works in your own Chrome. A desktop app (Tauri) with a local Node core, a control panel, and a Chrome extension.",
   "dependencies": {
