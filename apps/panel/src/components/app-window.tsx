@@ -7,6 +7,7 @@ import { param, segs } from "@/lib/route"
 import type { PublicSettings } from "@/env"
 
 // The window an app opens in: the app on the left and the Copilot on the right, side by side, like a browser with its side panel but with no browser.
+// That is the desktop app's window; opened in a browser tab it shows only the app.
 // The Copilot here knows which app and file are open, so "make the totals bold" needs no explaining. The divider can be dragged; the Copilot can be
 // hidden for more room, and the choice is kept for the next window.
 const KEY = "sqiril.appwindow.chat"
@@ -27,6 +28,7 @@ export function AppWindow() {
     return window.sqiril.onSettingsPush(setSettings)
   }, [])
   const [chat, setChat] = useState(load)
+  const desktop = "__TAURI_INTERNALS__" in window // the Copilot beside the app belongs to the desktop app's own window; in a browser tab there is only the app
   const save = (c: { w: number; open: boolean }) => { setChat(c); try { localStorage.setItem(KEY, JSON.stringify(c)) } catch { /* not saved */ } }
   const dragging = useRef(false)
   const widthAt = (x: number) => Math.round(Math.max(MIN, Math.min(window.innerWidth * 0.6, 720, window.innerWidth - x)))
@@ -40,7 +42,7 @@ export function AppWindow() {
       <div className="h-dvh min-w-0 flex-1">
         <AppScreen key={`${id}:${file ?? ""}`} id={id} file={file} standalone onOpened={setOpened} back={window.opener ? undefined : () => history.back()} />
       </div>
-      {chat.open ? (
+      {!desktop ? null : chat.open ? (
         <>
           <div
             role="separator" aria-orientation="vertical" aria-label="Drag to resize the Copilot" tabIndex={0}
