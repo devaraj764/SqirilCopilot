@@ -47,13 +47,13 @@ pub fn new_token() -> Option<String> {
 }
 
 /// Whether a window the control panel asks for (an app's own window) is one Sqiril allows: the panel's own address on this computer, path
-/// /app/<id> where <id> is an app id (lower-case letters, digits and dashes), and nothing else: no other host or port, no sign-in in the address,
+/// /app/<id> (an app) or /open/<id> (a file opened in an app), where <id> is an app id (lower-case letters, digits and dashes), and nothing else: no other host or port, no sign-in in the address,
 /// no other path. Anything else is refused, so a page cannot make the app open an arbitrary address in a window with Sqiril's name on it.
 pub fn is_app_window(scheme: &str, host: Option<&str>, port: Option<u16>, user: &str, path: &str, panel_port: u16) -> bool {
     if scheme != "http" || host != Some("127.0.0.1") || port != Some(panel_port) || !user.is_empty() {
         return false;
     }
-    let Some(id) = path.strip_prefix("/app/") else { return false };
+    let Some(id) = path.strip_prefix("/app/").or_else(|| path.strip_prefix("/open/")) else { return false };
     (1..=40).contains(&id.len())
         && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         && !id.starts_with('-')
@@ -148,6 +148,11 @@ mod tests {
         let ok = |s: &str, h: Option<&str>, p: Option<u16>, u: &str, path: &str| is_app_window(s, h, p, u, path, 17871);
         assert!(ok("http", Some("127.0.0.1"), Some(17871), "", "/app/sheets"));
         assert!(ok("http", Some("127.0.0.1"), Some(17871), "", "/app/file-tools"));
+        assert!(ok("http", Some("127.0.0.1"), Some(17871), "", "/open/sheets"));
+        assert!(!ok("http", Some("127.0.0.1"), Some(17871), "", "/open/sheets/x"));
+        assert!(!ok("http", Some("127.0.0.1"), Some(17871), "", "/open/"));
+        assert!(!ok("http", Some("127.0.0.1"), Some(17871), "", "/open/Sheets"));
+        assert!(!ok("http", Some("127.0.0.1"), Some(17871), "", "/openx/sheets"));
         // another address, port or scheme
         assert!(!ok("https", Some("127.0.0.1"), Some(17871), "", "/app/sheets"));
         assert!(!ok("http", Some("localhost"), Some(17871), "", "/app/sheets"));

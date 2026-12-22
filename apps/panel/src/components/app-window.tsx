@@ -16,7 +16,7 @@ const load = (): { w: number; open: boolean } => {
   return { w: 390, open: true }
 }
 
-/** /app/<id>[?file=<ref>]: one app's screen with the Copilot beside it. It is the window an app opens in. */
+/** /app/<id> (the app) or /open/<id>?file=<ref> (a file in the app): one app's screen with the Copilot beside it. It is the window an app opens in. */
 export function AppWindow() {
   const id = segs()[1] ?? ""
   const file = param("file") ?? undefined
