@@ -12,7 +12,7 @@ Releases are published on GitHub by one workflow, `.github/workflows/desktop.yml
    git tag v0.1.0-beta.5
    git push origin main v0.1.0-beta.5
    ```
-4. The workflow checks the tag against the three versions, runs the typecheck and the tests, then builds on Linux, macOS (Apple silicon and Intel) and Windows. It attaches the installers and `latest.json` (the update manifest) to a Release.
+4. The workflow checks the tag against the three versions, runs the typecheck and the tests, then builds on Linux, macOS (Apple silicon only) and Windows. It attaches the installers and `latest.json` (the update manifest) to a Release.
 
 Publish it as a normal release, never a pre-release, even for a `-beta` version. GitHub's "latest" release skips pre-releases, and both the updater (`.../releases/latest/download/latest.json`) and `packages/core/lib/base/update.js` read "latest". The workflow sets `prerelease: false`.
 

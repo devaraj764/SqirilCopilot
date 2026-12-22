@@ -1,5 +1,5 @@
 # The only release workflow. Push a version tag (git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1) and it checks the tag, runs the
-# tests, builds the desktop installers (Linux, macOS arm and Intel, Windows) and Sqiril's own apps, and publishes them together, with the
+# tests, builds the desktop installers (Linux, macOS on Apple silicon, Windows) and Sqiril's own apps, and publishes them together, with the
 # signed update files, as the release. The release is a DRAFT until every build has passed, so nobody ever sees a half-finished one.
 # Run it by hand (Actions > desktop > Run workflow) to get installers as downloadable build files without a release.
 name: desktop
@@ -37,7 +37,6 @@ jobs:
         include:
           - { os: ubuntu-22.04, args: '' }
           - { os: macos-latest, args: '--target aarch64-apple-darwin' }
-          - { os: macos-15-intel, args: '--target x86_64-apple-darwin' }
           - { os: windows-latest, args: '' }
     runs-on: ${{ matrix.os }}
     steps:
