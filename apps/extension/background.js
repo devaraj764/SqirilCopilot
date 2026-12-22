@@ -1,11 +1,22 @@
 import { NativeLink, openNative } from "./native-link.js";
 import { NetWatch } from "./netbody.js";
+import { isAppWindow } from "./app-window.js";
 // Sqiril extension bridge. Connects to the local core and runs commands on allowed tabs.
 let PORT = 17871; // can be changed with chrome.storage.local { port } if 17871 is taken
 let ws = null;
 let pingTimer = null;
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// In a Sqiril app window the Copilot is already beside the app, so the side panel is turned off for that tab (and back on when the tab goes elsewhere).
+const PANEL_PATH = "panel/sidepanel.html";
+function panelFor(tabId, url) {
+  if (tabId === undefined || tabId < 0) return;
+  chrome.sidePanel.setOptions(isAppWindow(url) ? { tabId, enabled: false } : { tabId, enabled: true, path: PANEL_PATH }).catch(() => {});
+}
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => { if (info.url !== undefined || info.status === "loading") panelFor(tabId, info.url ?? tab.url); });
+chrome.tabs.onActivated.addListener(({ tabId }) => { chrome.tabs.get(tabId).then((t) => panelFor(tabId, t.url)).catch(() => {}); });
+chrome.runtime.onStartup.addListener(async () => { for (const t of await chrome.tabs.query({}).catch(() => [])) panelFor(t.id, t.url); });
+chrome.runtime.onInstalled.addListener(async () => { for (const t of await chrome.tabs.query({}).catch(() => [])) panelFor(t.id, t.url); });
 
 async function allowed() {
   const { allowedTabs = [] } = await chrome.storage.session.get("allowedTabs");
