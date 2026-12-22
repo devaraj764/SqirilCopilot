@@ -1,3 +1,4 @@
+import { useLocation } from "react-router"
 // The Files page of the control panel: the list (My files and recent files from chats) and, one level down, a page that shows one file.
 //   /files                      the file manager
 //   /files/my/<id>              a file from My files
@@ -96,6 +97,8 @@ function FilePage({ target }: { target: Target }) {
 export function FilesRoute() {
   const [target, setTarget] = useState(targetOf)
   useEffect(() => { const f = () => setTarget(targetOf()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
+  const here = useLocation().pathname
+  useEffect(() => setTarget(targetOf()), [here]) // a link in the menu changes the address without a popstate
   const screenApps = useScreenApps() // the apps that can open a file: for "Open in" on the file's page and in the list
   return (
     <ScreenAppsContext.Provider value={screenApps}>

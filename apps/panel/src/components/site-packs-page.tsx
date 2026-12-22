@@ -1,3 +1,4 @@
+import { useLocation } from "react-router"
 import { CatalogSection } from "@/components/catalog-section"
 import { segs } from "@/lib/route"
 import { ArrowLeft, FilePlus, FolderInput, FileText, FolderOpen, Globe, Pencil, Save, Search, Trash2, X } from "lucide-react"
@@ -79,6 +80,8 @@ export function SiteKnowledgePage() {
     ready.current = true
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const on = () => applyUrl(rowsRef.current); window.addEventListener("popstate", on); return () => window.removeEventListener("popstate", on) }, [applyUrl])
+  const here = useLocation(); const hereKey = here.pathname + here.search
+  useEffect(() => { if (ready.current) applyUrl(rowsRef.current) }, [hereKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // Every change of site or tab becomes a Back/Forward step.
   useEffect(() => {
     if (!ready.current) return

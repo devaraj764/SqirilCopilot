@@ -10,6 +10,7 @@
     "@tauri-apps/plugin-notification": "^2.8.1",
     "axe-core": "^4.14.1",
     "quickjs-emscripten": "^0.32.0",
+    "react-router": "^8.5.5",
     "ws": "^8.23.1"
   },
   "scripts": {

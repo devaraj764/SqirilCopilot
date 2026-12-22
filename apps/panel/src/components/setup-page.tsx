@@ -1,3 +1,4 @@
+import { useLocation } from "react-router"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Activity, CircleAlert, CircleCheck, CircleX, HeartPulse, RefreshCw } from "lucide-react"
 import { PageShell } from "@/components/page-shell"
@@ -95,6 +96,8 @@ export function HealthPage() {
   const fromUrl = () => (param("tab") === "activity" || segs()[0] === "activity" ? "activity" : "health")
   const [tab, setTab] = useState<"health" | "activity">(fromUrl)
   useEffect(() => { const f = () => setTab(fromUrl()); window.addEventListener("popstate", f); return () => window.removeEventListener("popstate", f) }, [])
+  const here = useLocation(); const hereKey = here.pathname + here.search
+  useEffect(() => setTab(fromUrl()), [hereKey])
   const pick = (t: "health" | "activity") => { setTab(t); history.replaceState(null, "", t === "health" ? "/health" : "/health?tab=activity") }
   return (
     <PageShell icon={HeartPulse} title="Health & activity" description="Checks that everything Sqiril Copilot needs is working, and a log of what it did in your tabs.">
