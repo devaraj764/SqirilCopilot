@@ -1,6 +1,7 @@
 import { ArrowLeft, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { appWindowUrl } from "@/lib/app-window"
 import { core } from "@/lib/core"
 import { cn } from "@/lib/utils"
 
@@ -10,6 +11,8 @@ import { cn } from "@/lib/utils"
 //   app -> window   { sqiril: 1, id, type: "hello" }                          the screen is ready
 //   window -> app   { sqiril: 1, type: "init", opens, tools, dark, file? }  file: { path, name } when the window was asked to open one file of the Files page
 //   app -> window   { sqiril: 1, id, type: "call", tool, args }               ask one of the app's own tools
+//   app -> window   { sqiril: 1, type: "location", file }                      the screen opened a file (its full path) or went back to its list (null): a window of its own
+//                                                                              puts that in its address (/open/<id>?file=at:<path>), so a reload comes back to the same file
 //   window -> app   { sqiril: 1, id, ok, text, isError } | { sqiril: 1, id, ok: false, error }
 //
 // The core checks again that the tool is one this app listed and has switched on, so nothing here widens what the app may do.
@@ -40,6 +43,10 @@ export function AppScreen({ id, name, back, file, standalone, onOpened }: { id: 
       if (!win || e.source !== win || !m || typeof m !== "object" || m.sqiril !== 1) return // only the frame this window made
       const reply = (x: object) => win.postMessage({ sqiril: 1, ...x }, "*") // the frame has no origin of its own, so "*"; it is checked above who is asking
       if (m.type === "hello") { reply({ type: "init", opens: o.opens, tools: o.tools, dark: document.documentElement.classList.contains("dark"), ...(o.file ? { file: o.file } : {}) }); return }
+      if (m.type === "location") { // the address follows the file the screen shows; replaced in place, so Back does not step through every file
+        if (standalone && (m.file === null || (typeof m.file === "string" && m.file.length > 0 && m.file.length < 4096))) history.replaceState(null, "", m.file ? appWindowUrl(id, `at:${m.file}`) : appWindowUrl(id))
+        return
+      }
       if (m.type === "call" && (typeof m.id === "number" || typeof m.id === "string") && typeof m.tool === "string") {
         rpc<Reply>("apps:screen-call", id, m.tool, m.args && typeof m.args === "object" ? m.args : {})
           .then((r) => reply(r.ok ? { id: m.id, ok: true, text: r.text ?? "", isError: !!r.isError } : { id: m.id, ok: false, error: r.error || "The app did not answer." }))
@@ -48,7 +55,7 @@ export function AppScreen({ id, name, back, file, standalone, onOpened }: { id: 
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
-  }, [o, id])
+  }, [o, id, standalone])
 
   return (
     <div className={standalone ? "flex h-dvh flex-col" : "flex h-[calc(100dvh-7rem)] min-h-96 flex-col gap-3 px-6 py-4"}>
